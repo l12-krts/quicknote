@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  IMAGE_EXTENSIONS,
   MAX_ASSET_BYTES,
+  VIDEO_EXTENSIONS,
   classifyFile,
   classifyUrl,
   dropEffectFor,
@@ -62,6 +64,10 @@ test('image URLs become image blocks, whatever the case, query or hash', () => {
   assert.equal(classifyUrl('https://cdn.example.com/a/b.png?w=300&h=200').type, 'image');
   assert.equal(classifyUrl('https://example.com/b.webp#section').type, 'image');
   assert.equal(classifyUrl('HTTPS://EXAMPLE.COM/B.GIF?X=1').type, 'image');
+  // Same renderable list as pasted files.
+  assert.equal(classifyUrl('https://example.com/favicon.ico').type, 'image');
+  assert.equal(classifyUrl('https://example.com/scan.tiff').type, 'link');
+  assert.equal(classifyUrl('https://example.com/movie.mkv').type, 'link');
 });
 
 test('video file URLs become video blocks', () => {
@@ -164,9 +170,52 @@ test('everything else is attached as a file', () => {
   assert.equal(classifyFile(null), 'file');
 });
 
-test('the MIME type wins over a misleading extension', () => {
-  assert.equal(classifyFile({ type: 'image/png', name: 'export.pdf' }), 'image');
-  assert.equal(classifyFile({ type: 'video/mp4', name: 'clip.png' }), 'video');
+test('a clipboard screenshot (image.png, image/png) is an image', () => {
+  assert.equal(classifyFile({ type: 'image/png', name: 'image.png' }), 'image');
+});
+
+test('only media the webview renders become image / video; TIFF, HEIC, AVI, MKV are files', () => {
+  assert.equal(classifyFile({ type: 'image/tiff', name: 'scan.tiff' }), 'file');
+  assert.equal(classifyFile({ type: 'image/tiff', name: 'scan.TIF' }), 'file');
+  assert.equal(classifyFile({ type: 'image/heic', name: 'IMG_0001.HEIC' }), 'file');
+  assert.equal(classifyFile({ type: 'image/heif', name: 'IMG_0002.heif' }), 'file');
+  assert.equal(classifyFile({ type: 'image/x-adobe-dng', name: 'raw.dng' }), 'file');
+  assert.equal(classifyFile({ type: 'video/x-msvideo', name: 'clip.avi' }), 'file');
+  assert.equal(classifyFile({ type: 'video/x-matroska', name: 'movie.mkv' }), 'file');
+  assert.equal(classifyFile({ type: '', name: 'movie.MKV' }), 'file');
+  assert.equal(classifyFile({ type: 'image/x-icon', name: 'favicon.ico' }), 'image');
+});
+
+test('without an extension the MIME type decides, for renderable media only', () => {
+  for (const type of [
+    'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
+    'image/bmp', 'image/avif', 'image/x-icon', 'image/vnd.microsoft.icon', 'IMAGE/PNG'
+  ]) {
+    assert.equal(classifyFile({ type, name: 'image' }), 'image', type);
+  }
+  assert.equal(classifyFile({ type: 'image/png', name: '' }), 'image');
+  assert.equal(classifyFile({ type: 'image/png' }), 'image');
+  for (const type of ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']) {
+    assert.equal(classifyFile({ type, name: 'recording' }), 'video', type);
+  }
+  assert.equal(classifyFile({ type: 'image/tiff', name: 'scan' }), 'file');
+  assert.equal(classifyFile({ type: 'image/heic' }), 'file');
+  assert.equal(classifyFile({ type: 'video/x-matroska', name: 'movie' }), 'file');
+  assert.equal(classifyFile({ type: 'application/pdf', name: 'paper' }), 'doc');
+  // A dotted suffix without letters is not an extension.
+  assert.equal(classifyFile({ type: 'image/png', name: 'Screen Shot at 10.30.45' }), 'image');
+});
+
+test('the extension decides when there is one', () => {
+  assert.equal(classifyFile({ type: 'image/png', name: 'export.pdf' }), 'doc');
+  assert.equal(classifyFile({ type: 'video/mp4', name: 'clip.png' }), 'image');
+  assert.equal(classifyFile({ type: 'image/png', name: 'photo.tiff' }), 'file');
+  assert.equal(classifyFile({ type: 'image/png', name: 'notes.txt' }), 'file');
+});
+
+test('the renderable media lists', () => {
+  assert.deepEqual([...IMAGE_EXTENSIONS], ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']);
+  assert.deepEqual([...VIDEO_EXTENSIONS], ['mp4', 'webm', 'mov', 'm4v', 'ogv']);
 });
 
 test('MAX_ASSET_BYTES is 100 MB', () => {

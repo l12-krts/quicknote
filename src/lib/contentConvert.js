@@ -5,8 +5,23 @@
 // Pasted / dropped files above this are skipped (they go through IPC in memory).
 export const MAX_ASSET_BYTES = 100 * 1024 * 1024;
 
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']);
-const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
+// Media the webview can render in an image / video chip (shared with the file
+// chip's preview in Editor.jsx). Anything else (TIFF, HEIC, AVI, MKV, …) is
+// attached as a file. The MIME types count only for files without an extension.
+export const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']);
+export const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv']);
+const IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/svg+xml',
+  'image/bmp',
+  'image/avif',
+  'image/x-icon',
+  'image/vnd.microsoft.icon'
+]);
+const VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']);
 const DOC_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'odt', 'odf', 'rtf']);
 const DOC_MIME_TYPES = new Set([
   'application/pdf',
@@ -32,10 +47,13 @@ export function getYouTubeId(value) {
   return null;
 }
 
+// The lowercase extension of a name or URL path, or '' when it has none (a
+// suffix with no letter or with spaces, e.g. `at 10.30.45`, is not one).
 function extensionOf(name) {
   const last = String(name || '').split('/').pop();
   const dot = last.lastIndexOf('.');
-  return dot === -1 ? '' : last.slice(dot + 1).toLowerCase();
+  const extension = dot === -1 ? '' : last.slice(dot + 1).toLowerCase();
+  return /[a-z]/.test(extension) && !/\s/.test(extension) ? extension : '';
 }
 
 // ---- URLs -----------------------------------------------------------------
@@ -87,15 +105,16 @@ export function urlBlockContent(type, url) {
 
 // ---- Files ----------------------------------------------------------------
 
-// The block a pasted / dropped file becomes, from its MIME type, else its extension.
+// The block a pasted / dropped file becomes. Image / video only for media the
+// webview renders: by extension, or by MIME type when the name has none (a
+// clipboard screenshot is `image.png`, image/png). Documents by extension or
+// MIME type; everything else is a file.
 export function classifyFile(file) {
   const mime = String(file?.type || '').toLowerCase();
   const extension = extensionOf(file?.name);
-  if (mime.startsWith('image/')) return 'image';
-  if (mime.startsWith('video/')) return 'video';
-  if (DOC_MIME_TYPES.has(mime) || DOC_EXTENSIONS.has(extension)) return 'doc';
-  if (IMAGE_EXTENSIONS.has(extension)) return 'image';
-  if (VIDEO_EXTENSIONS.has(extension)) return 'video';
+  if (extension ? IMAGE_EXTENSIONS.has(extension) : IMAGE_MIME_TYPES.has(mime)) return 'image';
+  if (extension ? VIDEO_EXTENSIONS.has(extension) : VIDEO_MIME_TYPES.has(mime)) return 'video';
+  if (DOC_EXTENSIONS.has(extension) || DOC_MIME_TYPES.has(mime)) return 'doc';
   return 'file';
 }
 

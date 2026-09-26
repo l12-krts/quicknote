@@ -25,7 +25,9 @@ import {
   matchCommandQuery
 } from '../lib/blockCommands';
 import {
+  IMAGE_EXTENSIONS,
   MAX_ASSET_BYTES,
+  VIDEO_EXTENSIONS,
   classifyFile,
   dropEffectFor,
   getYouTubeId,
@@ -175,8 +177,10 @@ function getFileKind(data) {
   const title = String(data?.title || data?.src || '').toLowerCase();
   const extension = title.includes('.') ? title.split('.').pop() : '';
 
-  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(extension)) return 'image';
-  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(extension)) return 'video';
+  // Other image/* and video/* (TIFF, MKV, …) still get the IMG / VID glyph; their
+  // preview just falls back to it.
+  if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(extension)) return 'image';
+  if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(extension) || ['mkv', 'avi'].includes(extension)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'ogg', 'm4a'].includes(extension)) return 'audio';
   if (isExecutablePath(title)) return 'exe';
   if (['md', 'txt', 'pdf', 'doc', 'docx', 'rtf'].includes(extension)) return 'document';
