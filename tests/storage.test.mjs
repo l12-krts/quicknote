@@ -110,6 +110,21 @@ test('the local copy is written synchronously, before any disk work', async () =
   assert.deepEqual(syncedIds(), ['note-a']);
 });
 
+test('the local copy is exactly JSON.stringify of the list, edits included', async () => {
+  const storage = await freshStorage();
+  const alpha = note('note-a', 'Alpha', 'one "quoted" \\ line\nnext');
+  const beta = note('note-b', 'Beta', 'beta', { manuallyRenamed: true, extra: { nested: [1, null] } });
+  await storage.saveNotesToDisk([alpha, beta]);
+  assert.equal(memoryStorage.get('quicknote-notes-fallback'), JSON.stringify({ version: 2, notes: [alpha, beta] }));
+
+  const edited = { ...alpha, content: 'two', updatedAt: T1 };
+  await storage.saveNotesToDisk([edited, beta]);
+  assert.equal(memoryStorage.get('quicknote-notes-fallback'), JSON.stringify({ version: 2, notes: [edited, beta] }));
+  assert.ok(readFake('vault/notes/Alpha.md').endsWith('\ntwo'));
+  await storage.saveNotesToDisk([]);
+  assert.equal(memoryStorage.get('quicknote-notes-fallback'), JSON.stringify({ version: 2, notes: [] }));
+});
+
 test('an interrupted temp-file write leaves the note intact and its leftover is cleaned up', async (t) => {
   const storage = await freshStorage();
   const original = note('note-a', 'Alpha', 'original body');

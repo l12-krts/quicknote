@@ -89,6 +89,39 @@ test('the preview is empty when only a title exists', () => {
   assert.equal(notePreviewText(''), '');
 });
 
+// The preview as it was built before it learned to stop early: every line.
+function fullPreviewText(content, maxLength = 90) {
+  const lines = String(content || '').split('\n');
+  const titleIndex = lines.findIndex((line) => cleanLine(line));
+  if (titleIndex === -1) return '';
+  const preview = lines
+    .slice(titleIndex + 1)
+    .map((line) => cleanLine(line.replace(BLOCK_TOKEN_REGEX, (_, type) => ` [${type === 'img' ? 'image' : type}] `)))
+    .filter(Boolean)
+    .join(' · ');
+  const chars = Array.from(preview);
+  if (chars.length <= maxLength) return preview;
+  return `${chars.slice(0, Math.max(0, maxLength - 1)).join('').trimEnd()}…`;
+}
+
+test('stopping early gives the same preview as reading every line', () => {
+  const contents = [
+    '',
+    'Title only',
+    '\n\n# Title\n\nshort',
+    `Title\n${'word '.repeat(60)}`,
+    `Title\n${Array.from({ length: 50 }, (_, i) => `line ${i} 😀`).join('\n')}`,
+    `Title\nexactly\n${'x'.repeat(78)}\n`,
+    `Title\n${'a'.repeat(88)}\nb\nc`,
+    `# T\nimg+block{{"src":"x"\\}}\n- item **one**\n\n> quote ${'z'.repeat(200)}`
+  ];
+  for (const content of contents) {
+    for (const maxLength of [1, 5, 20, 88, 89, 90, 91, 400, Infinity]) {
+      assert.equal(notePreviewText(content, maxLength), fullPreviewText(content, maxLength), `${JSON.stringify(content.slice(0, 30))} @ ${maxLength}`);
+    }
+  }
+});
+
 test('long previews are truncated to maxLength with an ellipsis', () => {
   const content = `Title\n${'word '.repeat(60)}`;
   const preview = notePreviewText(content);

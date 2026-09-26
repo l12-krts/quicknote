@@ -230,12 +230,33 @@ const pathById = new Map(); // note id -> relativePath
 // What the last completed cleanup saw; the vault walk is skipped while nothing changed.
 let lastCleanupSignature = null;
 
+// What a save derives from each note, cached per note object: notes are
+// replaced on every edit, never mutated, so object identity is a valid key and
+// a pass re-derives only the notes that changed.
+const locationByNote = new WeakMap();
+const fileTextByNote = new WeakMap();
+const assetsByNote = new WeakMap();
+const fallbackJsonByNote = new WeakMap();
+
+function perNote(cache, note, derive) {
+  if (!note || typeof note !== 'object') return derive(note);
+  if (!cache.has(note)) cache.set(note, derive(note));
+  return cache.get(note);
+}
+
+const noteLocation = (note) => perNote(locationByNote, note, splitNoteLocation);
+const noteAssets = (note) => perNote(assetsByNote, note, (item) => extractAssetsFromContent(item?.content || ''));
+const noteFileText = (note, folder) => perNote(fileTextByNote, note, (item) => encodeNoteFile(item, folder));
+// JSON.stringify of each note, joined: the same text as stringifying the list.
+const noteJson = (note) => perNote(fallbackJsonByNote, note, (item) => JSON.stringify(item) ?? 'null');
+
 // `referencedContent`: extra content strings (not persisted) whose asset
 // references must stay alive, e.g. scratch notes.
 export function saveNotesToDisk(notes, referencedContent = []) {
   // Safety net first, synchronously: localStorage mirrors every requested state,
   // even while a disk pass is slow or hung (a hung IPC call never settles).
-  writeFallback(NOTES_STORAGE_KEY, JSON.stringify({ version: 2, notes: notes || [] }));
+  // Same text as JSON.stringify({ version: 2, notes }).
+  writeFallback(NOTES_STORAGE_KEY, `{"version":2,"notes":[${(notes || []).map(noteJson).join(',')}]}`);
   pendingSave = { notes, referencedContent };
   noteSaveQueue = noteSaveQueue.then(flushNoteSave).catch((error) => {
     // Keep the chain alive: a rejected link would silently skip every later save.
@@ -304,7 +325,7 @@ async function performSaveNotes(notes, referencedContent) {
   // Notes already living at their target path claim it first, so a new note with
   // the same title never takes over (and rewrites) another note's file.
   const planned = notes.map((note) => {
-    const location = splitNoteLocation(note);
+    const location = noteLocation(note);
     const currentPath = pathById.get(note?.id);
     const ownsPath = Boolean(currentPath) && pathKey(currentPath) === pathKey(location.relativePath);
     return { note, location, ownsPath };
@@ -312,7 +333,7 @@ async function performSaveNotes(notes, referencedContent) {
   planned.sort((a, b) => Number(b.ownsPath) - Number(a.ownsPath));
 
   for (const { note, location } of planned) {
-    for (const assetPath of extractAssetsFromContent(note?.content || '')) {
+    for (const assetPath of noteAssets(note)) {
       globalUsedAssets.add(assetPath);
     }
 
@@ -329,7 +350,7 @@ async function performSaveNotes(notes, referencedContent) {
       const key = pathKey(relativePath);
       usedKeys.add(key);
 
-      const text = encodeNoteFile(note, location.folder);
+      const text = noteFileText(note, location.folder);
       if (lastWrittenText.get(key) !== text) {
         const parentParts = relativePath.split('/').slice(0, -1);
         if (parentParts.length > 0) {

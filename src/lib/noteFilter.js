@@ -2,17 +2,31 @@
 // imports, so Node can test it.
 import { notePreviewText } from './noteText.js';
 
-function noteSearchText(note) {
+// How much of a note's preview text (its content after the title line) the
+// filter searches: well past the menu's 90-character cutoff, but bounded, so a
+// keystroke in the filter never scans whole long notes.
+export const SEARCH_PREVIEW_CHARS = 400;
+
+// Per note object: notes are replaced on every edit, never mutated, so each
+// note's search text is built once.
+const searchTextByNote = new WeakMap();
+
+function buildSearchText(note) {
   const path = note?.folder ? `${note.folder}/${note.title || ''}` : String(note?.title || '');
-  // Untruncated preview so a substring match isn't limited by the menu's
-  // 90-character display cutoff.
-  const preview = notePreviewText(note?.content, Infinity);
+  const preview = notePreviewText(note?.content, SEARCH_PREVIEW_CHARS);
   return `${path}\n${preview}`.toLowerCase();
 }
 
-// Case-insensitive substring match against `folder/title` or the note's
-// preview text (its content with block tokens/markup stripped). Returns
-// `notes` unchanged when the query is blank.
+function noteSearchText(note) {
+  if (!note || typeof note !== 'object') return buildSearchText(note);
+  if (!searchTextByNote.has(note)) searchTextByNote.set(note, buildSearchText(note));
+  return searchTextByNote.get(note);
+}
+
+// Case-insensitive substring match against `folder/title` or the start of the
+// note's preview text (its content with block tokens/markup stripped, first
+// SEARCH_PREVIEW_CHARS characters). Returns `notes` unchanged when the query
+// is blank.
 export function filterNotes(notes, query) {
   const needle = String(query || '').trim().toLowerCase();
   if (!needle) return notes;

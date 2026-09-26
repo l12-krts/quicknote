@@ -84,6 +84,16 @@ test('splitNotesForSave keeps note objects as-is and tolerates a missing list', 
   assert.deepEqual(splitNotesForSave([{ ...createScratchNote(NOW), content: undefined }]).referencedContent, ['']);
 });
 
+test('splitNotesForSave decides again for an edited note (a new object)', () => {
+  const empty = note('note-1', 'Untitled Note', '');
+  assert.deepEqual(splitNotesForSave([empty]).notes, []);
+  assert.deepEqual(splitNotesForSave([empty]).notes, []);
+  const typed = { ...empty, content: 'now with text' };
+  assert.deepEqual(splitNotesForSave([typed]).notes, [typed]);
+  const cleared = { ...typed, content: ' ' };
+  assert.deepEqual(splitNotesForSave([cleared, typed]).notes, [typed]);
+});
+
 test('withScratchNote puts the scratch note first and drops the note being left if blank', () => {
   const scratch = createScratchNote(NOW);
   const blank = note('note-blank', 'Untitled Note', '');

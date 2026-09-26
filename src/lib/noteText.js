@@ -50,17 +50,31 @@ export function deriveNoteTitle(content) {
 }
 
 // The text after the title line, blocks shown as [type], joined with ' · '.
+// Reads lines only until the preview is past `maxLength`, so a long note costs
+// no more than a short one.
 export function notePreviewText(content, maxLength = 90) {
-  const lines = String(content || '').split('\n');
-  const titleIndex = lines.findIndex((line) => cleanLine(line));
-  if (titleIndex === -1) return '';
+  const text = String(content || '');
+  const parts = [];
+  let length = 0; // code points so far, separators included
+  let seenTitle = false;
 
-  const preview = lines
-    .slice(titleIndex + 1)
-    .map((line) => cleanLine(line.replace(BLOCK_TOKEN_REGEX, (_, type) => ` [${PREVIEW_TYPE_ALIASES[type] || type}] `)))
-    .filter(Boolean)
-    .join(' · ');
+  for (let start = 0; start <= text.length && length <= maxLength;) {
+    const newline = text.indexOf('\n', start);
+    const end = newline === -1 ? text.length : newline;
+    const line = text.slice(start, end);
+    start = end + 1;
 
+    if (!seenTitle) {
+      seenTitle = Boolean(cleanLine(line));
+      continue;
+    }
+    const cleaned = cleanLine(line.replace(BLOCK_TOKEN_REGEX, (_, type) => ` [${PREVIEW_TYPE_ALIASES[type] || type}] `));
+    if (!cleaned) continue;
+    length += (parts.length > 0 ? 3 : 0) + Array.from(cleaned).length;
+    parts.push(cleaned);
+  }
+
+  const preview = parts.join(' · ');
   const chars = Array.from(preview);
   if (chars.length <= maxLength) return preview;
   return `${chars.slice(0, Math.max(0, maxLength - 1)).join('').trimEnd()}…`;

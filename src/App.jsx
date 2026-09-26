@@ -58,6 +58,25 @@ const MENU_ENTRANCE_ROWS = 8;
 // The last row's delay + duration, with slack for the first paint.
 const MENU_ENTRANCE_MS = (MENU_ENTRANCE_ROWS - 1) * 25 + 180 + 50;
 
+// Saves wait for a 300 ms pause in edits; continuous typing still saves at
+// least every 2 s. Closing, quitting, hiding or leaving the window saves at once.
+const SAVE_DEBOUNCE_MS = 300;
+const SAVE_MAX_WAIT_MS = 2000;
+
+// A menu row's text per note object (edits replace the object), so moving the
+// selection doesn't re-derive every row's preview.
+const menuRowTextByNote = new WeakMap();
+
+function menuRowText(note) {
+  let row = menuRowTextByNote.get(note);
+  if (!row) {
+    const hasContent = String(note.content || '').trim().length > 0;
+    row = { hasContent, preview: hasContent ? notePreviewText(note.content) : '' };
+    menuRowTextByNote.set(note, row);
+  }
+  return row;
+}
+
 // How this process was launched: `quicknote --scratchpad`, or a relaunch with it
 // that arrived before the frontend was listening. Asked once per page load:
 // launch_options hands out such a relaunch only once, and StrictMode runs init
@@ -325,6 +344,9 @@ export default function App() {
   const [hasLoadedNotes, setHasLoadedNotes] = useState(false);
   const hasLoadedNotesRef = useRef(hasLoadedNotes);
   hasLoadedNotesRef.current = hasLoadedNotes;
+  // The pending debounced save, and when its first unsaved edit happened.
+  const saveTimerRef = useRef(null);
+  const savePendingSinceRef = useRef(0);
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
@@ -508,8 +530,12 @@ export default function App() {
   const activeNote = notes.find((note) => note.id === activeNoteId) || notes[0];
 
   // Notes list, most-recently-modified first (used by the menu + its keyboard nav).
+  // Each timestamp is parsed once, not once per comparison.
   const menuNotes = useMemo(
-    () => [...notes].sort((a, b) => noteTimestamp(b) - noteTimestamp(a)),
+    () => notes
+      .map((note) => ({ note, timestamp: noteTimestamp(note) }))
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .map(({ note }) => note),
     [notes]
   );
 
@@ -520,16 +546,25 @@ export default function App() {
     [menuNotes, filterQuery]
   );
 
+  // Save the latest notes now, dropping a pending debounced save. Only refs, so
+  // a timer or listener registered in an earlier render still saves the latest.
+  const saveNotesNow = () => {
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    // Until notes have loaded the list is a placeholder; saving it would wipe the
+    // local safety-net copy.
+    if (!hasLoadedNotesRef.current) return;
+    // Scratch notes are never written; their contents keep their assets alive.
+    const { notes: notesToPersist, referencedContent } = splitNotesForSave(notesRef.current);
+    saveNotesToDisk(notesToPersist, referencedContent).catch((error) => {
+      console.error('Failed to persist notes:', error);
+    });
+  };
+
   // Persist the latest notes before the app goes away. Bounded, so a hung disk
   // can never block closing forever.
   const flushBeforeExit = async () => {
-    // Until notes have loaded the list is a placeholder; saving it would wipe the
-    // local safety-net copy.
-    if (hasLoadedNotesRef.current) {
-      // Same split as the save effect: scratch notes are not written.
-      const { notes: notesToPersist, referencedContent } = splitNotesForSave(notesRef.current);
-      saveNotesToDisk(notesToPersist, referencedContent);
-    }
+    saveNotesNow();
     await Promise.race([flushNotes(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
 
@@ -779,14 +814,33 @@ export default function App() {
     init();
   }, []);
 
+  // Debounced save (see SAVE_DEBOUNCE_MS): a burst of edits becomes one pass.
   useEffect(() => {
     if (!hasLoadedNotes) return;
-    // Scratch notes are never written; their contents keep their assets alive.
-    const { notes: notesToPersist, referencedContent } = splitNotesForSave(notes);
-    saveNotesToDisk(notesToPersist, referencedContent).catch((error) => {
-      console.error('Failed to persist notes:', error);
-    });
+    const now = Date.now();
+    if (!saveTimerRef.current) savePendingSinceRef.current = now;
+    clearTimeout(saveTimerRef.current);
+    const untilMaxWait = savePendingSinceRef.current + SAVE_MAX_WAIT_MS - now;
+    saveTimerRef.current = setTimeout(saveNotesNow, Math.max(0, Math.min(SAVE_DEBOUNCE_MS, untilMaxWait)));
   }, [notes, hasLoadedNotes]);
+
+  // A pending save goes out right away when the window is hidden or loses focus
+  // (cheap insurance against a crash or the process being killed).
+  useEffect(() => {
+    const flushPendingSave = () => {
+      if (saveTimerRef.current) saveNotesNow();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', flushPendingSave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', flushPendingSave);
+    };
+  }, []);
 
   // Flush pending saves whenever the window is asked to close (Ctrl+W, Alt+F4,
   // the OS). Tauri destroys the window once this handler resolves.
@@ -1314,8 +1368,7 @@ export default function App() {
             {filteredMenuNotes.map((note, index) => {
               const isArmed = armedDeleteId === note.id;
               const isEntering = menuEntering && index < MENU_ENTRANCE_ROWS;
-              const hasContent = String(note.content || '').trim().length > 0;
-              const preview = hasContent ? notePreviewText(note.content) : '';
+              const { hasContent, preview } = menuRowText(note);
               return (
                 <div
                   key={note.id}

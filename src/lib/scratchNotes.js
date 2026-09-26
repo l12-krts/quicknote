@@ -63,6 +63,17 @@ export function createScratchRequests() {
   };
 }
 
+// shouldPersistNote per note object, for splitNotesForSave (every save):
+// notes are replaced on each edit, never mutated, so identity is a valid key
+// and only an edited note's content is scanned again.
+const persistDecisions = new WeakMap();
+
+function cachedShouldPersist(note) {
+  if (!note || typeof note !== 'object') return shouldPersistNote(note);
+  if (!persistDecisions.has(note)) persistDecisions.set(note, shouldPersistNote(note));
+  return persistDecisions.get(note);
+}
+
 // What a save pass gets: the regular notes worth saving, and the scratch notes'
 // contents, which are never written but whose assets must survive cleanup.
 export function splitNotesForSave(notes) {
@@ -71,7 +82,7 @@ export function splitNotesForSave(notes) {
   for (const note of notes || []) {
     if (note?.scratch) {
       referencedContent.push(String(note.content || ''));
-    } else if (shouldPersistNote(note)) {
+    } else if (cachedShouldPersist(note)) {
       persisted.push(note);
     }
   }

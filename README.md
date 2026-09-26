@@ -29,7 +29,7 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 
 - `j` / `k` or `↓` / `↑` — Move the selection
 - `Enter` — Open the selected note
-- `/` — Filter notes by title/content
+- `/` — Filter notes by folder/title and the start of their content
 - `d` or `Delete` (press twice) — Delete the selected note: the first press arms it, the second confirms
 - `n` — New note
 - `s` — Open settings
