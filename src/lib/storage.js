@@ -75,8 +75,13 @@ function splitNoteLocation(note) {
 }
 
 function joinAppDataPath(root, relativePath) {
-  const separator = root.endsWith('\\') || root.endsWith('/') ? '' : '\\';
-  return `${root}${separator}${relativePath.replace(/\//g, '\\')}`;
+  // Use the platform's native separator so convertFileSrc() resolves the asset on
+  // both Windows (backslashes, drive letters) and Unix (forward slashes).
+  const usesBackslash = root.includes('\\') || /^[A-Za-z]:/.test(root);
+  const separator = usesBackslash ? '\\' : '/';
+  const trimmedRoot = root.replace(/[\\/]+$/, '');
+  const nativeRelative = relativePath.replace(/[\\/]+/g, separator);
+  return `${trimmedRoot}${separator}${nativeRelative}`;
 }
 
 function encodeNoteMetadata(note, title, folder) {
@@ -90,15 +95,25 @@ function encodeNoteMetadata(note, title, folder) {
   })} -->`;
 }
 
+// Most-recent-first ordering key for a note (modified time, then created).
+export function noteTimestamp(note) {
+  const updated = note?.updatedAt ? Date.parse(note.updatedAt) : NaN;
+  if (Number.isFinite(updated)) return updated;
+  const created = note?.createdAt ? Date.parse(note.createdAt) : NaN;
+  return Number.isFinite(created) ? created : 0;
+}
+
 function parseNoteFile(raw, relativePath) {
   const text = String(raw || '');
-  const match = text.match(/^<!--\s*quicknote:\s*(\{[\s\S]*?\})\s*-->\s*\n?/);
+  // Capture everything up to the comment close rather than the first '}', so
+  // titles that contain '}' don't truncate the metadata JSON.
+  const match = text.match(/^<!--\s*quicknote:\s*([\s\S]*?)-->\s*\n?/);
   let metadata = {};
   let content = text;
 
   if (match) {
     try {
-      metadata = JSON.parse(match[1]);
+      metadata = JSON.parse(match[1].trim());
       content = text.slice(match[0].length);
     } catch {
       metadata = {};
@@ -114,6 +129,8 @@ function parseNoteFile(raw, relativePath) {
     title: metadata.title || fallbackTitle,
     folder: metadata.folder || pathParts.join('/'),
     manuallyRenamed: metadata.manuallyRenamed || false,
+    createdAt: metadata.createdAt || null,
+    updatedAt: metadata.updatedAt || null,
     path: relativePath,
     content
   };
@@ -178,19 +195,19 @@ async function listAllFiles(dir = NOTES_DIR, prefix = '') {
 }
 
 function extractAssetsFromContent(content) {
-  const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|file|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
+  // Match any block; an asset is any block whose JSON payload carries a
+  // relativePath (image, img, video, file, doc, ...). Keeping this type-agnostic
+  // means new block types automatically participate in asset cleanup.
+  const BLOCK_REGEX = /([a-z]+)\+block\{((?:\\}|[^}])*)\}/g;
   const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
   const assets = new Set();
   let match;
 
   while ((match = BLOCK_REGEX.exec(content)) !== null) {
-    const type = match[1];
-    if (type !== 'image' && type !== 'file') continue;
-
     const blockContent = match[2].replace(/\\}/g, '}').replaceAll(BLOCK_NEWLINE_TOKEN, '\n');
     try {
       const data = JSON.parse(blockContent);
-      if (data.relativePath) {
+      if (data && data.relativePath) {
         assets.add(data.relativePath);
       }
     } catch {
@@ -227,78 +244,137 @@ async function writeJsonFile(path, fallbackKey, value) {
   writeFallback(fallbackKey, payload);
 }
 
-export async function saveNotesToDisk(notes) {
+// Disk writes are serialized and coalesced: while one save runs, only the most
+// recent requested state is kept and flushed next. This prevents the overlapping
+// saves that rapid typing would otherwise trigger (which can race and delete files
+// another pass is still writing).
+let noteSaveQueue = Promise.resolve();
+let pendingNotes = null;
+let pendingDirty = false;
+
+// Assets just copied to disk but whose referencing block may not be committed
+// into note content yet. The cleanup pass must not delete these during the gap.
+const recentlyCreatedAssets = new Map(); // relativePath -> timestamp
+const RECENT_ASSET_GRACE_MS = 60000;
+
+export function saveNotesToDisk(notes) {
+  pendingNotes = notes;
+  pendingDirty = true;
+  noteSaveQueue = noteSaveQueue.then(flushNoteSave);
+  return noteSaveQueue;
+}
+
+async function flushNoteSave() {
+  if (!pendingDirty) return;
+  const notes = pendingNotes;
+  pendingDirty = false;
+  pendingNotes = null;
+
+  // Safety net first: localStorage always mirrors the latest notes, even if
+  // every disk operation below fails.
+  writeFallback(NOTES_STORAGE_KEY, JSON.stringify({ version: 2, notes: notes || [] }, null, 2));
+
+  try {
+    await performSaveNotes(notes || []);
+  } catch (error) {
+    console.error('[Storage] Failed to persist notes to disk:', error);
+  }
+}
+
+function disambiguateRelativePath(relativePath, note, used) {
+  if (!used.has(relativePath)) return relativePath;
+  const suffix = String(note?.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(-6) || String(used.size + 1);
+  let candidate = relativePath.replace(/\.md$/i, ` (${suffix}).md`);
+  let counter = 2;
+  while (used.has(candidate)) {
+    candidate = relativePath.replace(/\.md$/i, ` (${suffix}-${counter}).md`);
+    counter += 1;
+  }
+  return candidate;
+}
+
+async function performSaveNotes(notes) {
   await ensureDir(NOTES_DIR);
+
   const persistedPaths = new Set();
-  const persistedAssetDirs = new Set();
+  const usedRelativePaths = new Set();
+  // Every asset still referenced by ANY note, keyed by its stored relativePath
+  // (e.g. "vault/notes/<dir>/<title>.assets/<file>"). Tracking globally means a
+  // rename that leaves assets in an old-named folder never orphans live files.
+  const globalUsedAssets = new Set();
 
-  for (const note of notes || []) {
-    const { title, folder, relativePath } = splitNoteLocation(note);
-    const filePath = `${NOTES_DIR}/${relativePath}`;
-    const parentParts = relativePath.split('/').slice(0, -1);
-    const noteDir = parentParts.join('/');
-    
-    if (parentParts.length > 0) {
-      await ensureDir(`${NOTES_DIR}/${noteDir}`);
-    }
-
-    const content = `${encodeNoteMetadata(note, title, folder)}\n${String(note.content || '')}`;
-    await writeTextFile(filePath, content, { baseDir: BaseDirectory.AppData });
-    persistedPaths.add(relativePath);
-
-    // Track asset directory
-    const assetDirName = `${title}.assets`;
-    const assetDirRelative = [noteDir, assetDirName].filter(Boolean).join('/');
-    const assetDirPath = `${NOTES_DIR}/${assetDirRelative}`;
-    persistedAssetDirs.add(assetDirRelative);
-
-    // Cleanup unused assets within this note's asset folder
+  for (const note of notes) {
     try {
-      const usedAssets = extractAssetsFromContent(note.content || '');
-      const existingAssets = await readDir(assetDirPath, { baseDir: BaseDirectory.AppData }).catch(() => []);
-      for (const entry of existingAssets) {
-        if (!entry.isFile) continue;
-        const assetRelativePath = `${assetDirRelative}/${entry.name}`;
-        const fullAssetPath = `${assetDirPath}/${entry.name}`;
-        if (!usedAssets.has(`${NOTES_DIR}/${assetRelativePath}`)) {
-          await remove(fullAssetPath, { baseDir: BaseDirectory.AppData }).catch(() => {});
-        }
+      const { title, folder, relativePath } = splitNoteLocation(note);
+      // Two notes can resolve to the same filename (e.g. same auto-title); give
+      // collisions a stable, unique name so neither note is overwritten.
+      const finalRelative = disambiguateRelativePath(relativePath, note, usedRelativePaths);
+      usedRelativePaths.add(finalRelative);
+
+      const filePath = `${NOTES_DIR}/${finalRelative}`;
+      const parentParts = finalRelative.split('/').slice(0, -1);
+      if (parentParts.length > 0) {
+        await ensureDir(`${NOTES_DIR}/${parentParts.join('/')}`);
+      }
+
+      const content = `${encodeNoteMetadata(note, title, folder)}\n${String(note.content || '')}`;
+      await writeTextFile(filePath, content, { baseDir: BaseDirectory.AppData });
+      persistedPaths.add(finalRelative);
+
+      for (const assetPath of extractAssetsFromContent(note.content || '')) {
+        globalUsedAssets.add(assetPath);
       }
     } catch (error) {
-      // Asset dir might not exist yet
+      console.error(`[Storage] Failed to write note '${note?.title || note?.id}':`, error);
     }
   }
 
-  // Delete notes and asset folders that are no longer referenced
-  const allFilesAndDirs = await readDir(NOTES_DIR, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => []);
-  
-  // We need a more robust way to find all files since readDir recursive might not be supported everywhere or might behave differently.
-  // Re-using listAllFiles logic but adapted.
-  const existingFiles = await listAllFiles();
-  
-  for (const path of existingFiles) {
-    if (path.endsWith('.md')) {
-      if (!persistedPaths.has(path)) {
-        await remove(`${NOTES_DIR}/${path}`, { baseDir: BaseDirectory.AppData }).catch(() => {});
-        // Also try to delete the .assets folder for this deleted note
-        const assetDirForDeletedNote = path.replace(/\.md$/i, '.assets');
-        await remove(`${NOTES_DIR}/${assetDirForDeletedNote}`, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => {});
+  // Reconcile the on-disk tree against what notes still reference.
+  try {
+    const existingFiles = await listAllFiles();
+    const assetDirs = new Set();
+
+    for (const path of existingFiles) {
+      const fullRelative = `${NOTES_DIR}/${path}`;
+
+      if (path.endsWith('.md')) {
+        if (!persistedPaths.has(path)) {
+          await remove(fullRelative, { baseDir: BaseDirectory.AppData }).catch(() => {});
+          // Note the matching folder for the empty-dir sweep below, but do NOT
+          // delete it wholesale — a renamed note still references assets that
+          // live in its old-named folder.
+          assetDirs.add(path.replace(/\.md$/i, '.assets'));
+        }
+        continue;
       }
-    } else {
-      // It's likely an asset file. Check if its parent directory is still persisted.
-      const pathParts = path.split('/');
-      const fileName = pathParts.pop();
-      const parentDir = pathParts.join('/');
-      
+
+      // Asset file: delete only when no note references it anymore.
+      const parentDir = path.split('/').slice(0, -1).join('/');
       if (parentDir.endsWith('.assets')) {
-        if (!persistedAssetDirs.has(parentDir)) {
-          await remove(`${NOTES_DIR}/${parentDir}`, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => {});
+        assetDirs.add(parentDir);
+        if (globalUsedAssets.has(fullRelative)) {
+          recentlyCreatedAssets.delete(fullRelative); // now referenced; no longer needs grace
+        } else {
+          const createdAt = recentlyCreatedAssets.get(fullRelative);
+          const withinGrace = createdAt && (Date.now() - createdAt) < RECENT_ASSET_GRACE_MS;
+          if (!withinGrace) {
+            recentlyCreatedAssets.delete(fullRelative);
+            await remove(fullRelative, { baseDir: BaseDirectory.AppData }).catch(() => {});
+          }
         }
       }
     }
-  }
 
-  writeFallback(NOTES_STORAGE_KEY, JSON.stringify({ version: 2, notes }, null, 2));
+    // Remove asset folders that are now empty (truly deleted notes, not renames).
+    for (const dir of assetDirs) {
+      const entries = await readDir(`${NOTES_DIR}/${dir}`, { baseDir: BaseDirectory.AppData }).catch(() => null);
+      if (entries && entries.length === 0) {
+        await remove(`${NOTES_DIR}/${dir}`, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => {});
+      }
+    }
+  } catch (error) {
+    console.error('[Storage] Asset/note cleanup pass failed:', error);
+  }
 }
 
 export async function copyAssetToNoteFolder(note, file) {
@@ -313,6 +389,8 @@ export async function copyAssetToNoteFolder(note, file) {
   await ensureDir(assetDir);
   const bytes = new Uint8Array(await file.arrayBuffer());
   await writeFile(relativeAssetPath, bytes, { baseDir: BaseDirectory.AppData });
+  // Protect this file from the cleanup pass until its block is committed.
+  recentlyCreatedAssets.set(relativeAssetPath, Date.now());
 
   const appDataRoot = await appDataDir();
   return {
@@ -334,7 +412,7 @@ export async function loadNotesFromDisk() {
       const raw = await readTextFile(`${NOTES_DIR}/${relativePath}`, { baseDir: BaseDirectory.AppData });
       notes.push(parseNoteFile(raw, relativePath));
     }
-    return notes.sort((a, b) => String(a.path || '').localeCompare(String(b.path || '')));
+    return notes.sort((a, b) => noteTimestamp(b) - noteTimestamp(a));
   }
 
   try {

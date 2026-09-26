@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Editor from './components/Editor';
@@ -8,6 +8,7 @@ import {
   loadAppSettingsFromDisk,
   loadNotesFromDisk,
   loadThemesFromDisk,
+  noteTimestamp,
   saveAppSettingsToDisk,
   saveNotesToDisk,
   saveThemesToDisk
@@ -251,6 +252,7 @@ export default function App() {
 
   const renameInputRef = useRef(null);
   const themeInputRef = useRef(null);
+  const menuListRef = useRef(null);
 
 
   useEffect(() => {
@@ -364,6 +366,12 @@ export default function App() {
 
   const activeNote = notes.find((note) => note.id === activeNoteId) || notes[0];
 
+  // Notes list, most-recently-modified first (used by the menu + its keyboard nav).
+  const menuNotes = useMemo(
+    () => [...notes].sort((a, b) => noteTimestamp(b) - noteTimestamp(a)),
+    [notes]
+  );
+
   const shouldPersistNote = (note) => {
     const title = String(note?.title || '').trim();
     const rawContent = String(note?.content || '');
@@ -377,7 +385,7 @@ export default function App() {
     setNotes((prev) =>
       prev.map((note) => {
         if (note.id === activeNoteId) {
-          const updatedNote = { ...note, content: nextContent };
+          const updatedNote = { ...note, content: nextContent, updatedAt: new Date().toISOString() };
           if (!note.manuallyRenamed) {
             const firstLine = nextContent.split('\n').find((l) => l.trim().length > 0) || '';
             let newTitle = 'Untitled Note';
@@ -407,7 +415,8 @@ export default function App() {
 
   const createNote = () => {
     const id = `note-${Date.now()}`;
-    const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false };
+    const now = new Date().toISOString();
+    const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
     setNotes((prev) => [newNote, ...prev]);
     setActiveNoteId(id);
     setView('editor');
@@ -418,7 +427,8 @@ export default function App() {
       const nextNotes = prev.filter((note) => note.id !== noteId);
       if (nextNotes.length === 0) {
         const freshId = `note-${Date.now()}`;
-        const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false };
+        const now = new Date().toISOString();
+        const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
         setActiveNoteId(freshId);
         return [freshNote];
       }
@@ -489,7 +499,8 @@ export default function App() {
   useEffect(() => {
     const init = async () => {
       const freshId = `note-${Date.now()}`;
-      const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '' };
+      const now = new Date().toISOString();
+      const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', createdAt: now, updatedAt: now };
 
       try {
         const [storedSettings, storedThemes] = await Promise.all([
@@ -670,25 +681,25 @@ export default function App() {
 
       if (event.key === 'ArrowDown' || event.key === 'j') {
         event.preventDefault();
-        setMenuSelectedIndex((prev) => Math.min(prev + 1, notes.length - 1));
+        setMenuSelectedIndex((prev) => Math.min(prev + 1, menuNotes.length - 1));
       } else if (event.key === 'ArrowUp' || event.key === 'k') {
         event.preventDefault();
         setMenuSelectedIndex((prev) => Math.max(prev - 1, 0));
       } else if (event.key === 'Enter') {
         event.preventDefault();
-        const selectedNote = notes[menuSelectedIndex];
+        const selectedNote = menuNotes[menuSelectedIndex];
         if (selectedNote) {
           setActiveNoteId(selectedNote.id);
           setView('editor');
         }
       } else if (event.key === 'Delete' || (event.key === 'd' && !event.ctrlKey && !event.metaKey)) {
         event.preventDefault();
-        const selectedNote = notes[menuSelectedIndex];
+        const selectedNote = menuNotes[menuSelectedIndex];
         if (selectedNote) {
           deleteNote(selectedNote.id);
-          // Selection adjustment happens naturally because notes.length changes
-          // but we might need to clamp it if we deleted the last item
-          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, notes.length - 2)));
+          // Selection adjustment happens naturally because the list shrinks;
+          // clamp in case we deleted the last item.
+          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, menuNotes.length - 2)));
         }
       } else if (event.key === 'n' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
@@ -703,7 +714,14 @@ export default function App() {
     return () => {
       window.removeEventListener('keydown', handleMenuShortcuts);
     };
-  }, [view, menuCmdOpen, notes, menuSelectedIndex]);
+  }, [view, menuCmdOpen, menuNotes, menuSelectedIndex]);
+
+  // Keep the keyboard-selected note scrolled into view in the menu list.
+  useEffect(() => {
+    if (view !== 'menu') return;
+    const selected = menuListRef.current?.querySelector(`[data-note-index="${menuSelectedIndex}"]`);
+    selected?.scrollIntoView({ block: 'nearest' });
+  }, [menuSelectedIndex, view, menuNotes]);
 
   useEffect(() => {
     if (renameOpen) {
@@ -819,12 +837,13 @@ export default function App() {
               <IoAdd/>
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
-            {notes.map((note, index) => (
+          <div ref={menuListRef} className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
+            {menuNotes.map((note, index) => (
               <div
                 key={note.id}
                 role="button"
                 tabIndex={0}
+                data-note-index={index}
                 onClick={() => {
                   setActiveNoteId(note.id);
                   setMenuSelectedIndex(index);

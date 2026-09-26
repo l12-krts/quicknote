@@ -1,5 +1,5 @@
 export function parseBlockInput(text) {
-  const regex = /(code|latex|link|video|image|file|checklist|separator)\+block\{([\s\S]*?)\}$/;
+  const regex = /(code|latex|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{([\s\S]*?)\}$/;
   const match = text.match(regex);
   if (!match) return null;
 
@@ -11,7 +11,7 @@ export function parseBlockInput(text) {
 
 // Parse entire content and split into segments (text and blocks)
 export function parseContent(content) {
-  const blockRegex = /(code|latex|link|video|image|file|checklist|separator)\+block\{([^\}]*)\}/g;
+  const blockRegex = /(code|latex|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{([^\}]*)\}/g;
   const segments = [];
   let lastIndex = 0;
   let match;

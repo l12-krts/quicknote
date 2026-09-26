@@ -7,11 +7,25 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import { copyAssetToNoteFolder } from '../lib/storage';
+import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
 
 import { IoTrash } from 'react-icons/io5';
 
-const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|file|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
+const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
 const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
+
+// Block keywords that open the modal editor when typed as `:keyword`.
+// `spoiler` is listed before the common misspelling `spoler` so both resolve.
+const BLOCK_COMMAND_PATTERN = 'code|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|spoler|embed|checklist|md|markdown';
+
+// Canonical type used for storage/rendering (collapses aliases).
+function normalizeBlockType(type) {
+  if (type === 'latex') return 'math';
+  if (type === 'img') return 'image';
+  if (type === 'document') return 'doc';
+  if (type === 'spoler') return 'spoiler';
+  return type;
+}
 
 const HELP_COMMANDS = [
   { id: 'keybindings', label: 'keybindings', hint: 'Show keyboard shortcuts' },
@@ -23,7 +37,7 @@ const CREDIT_COMMANDS = [
   { id: 'credit-author', label: 'Author', hint: 'Labros Karatasios' },
   { id: 'credit-tech', label: 'Built with', hint: 'React, Tauri, Vite' },
   { id: 'credit-libraries', label: 'Libraries', hint: 'Shiki, KaTeX, Marked' },
-  { id: 'credit-version', label: 'Version', hint: '0.1.1' }
+  { id: 'credit-version', label: 'Version', hint: '2.1.0' }
 ];
 
 const KEYBINDING_COMMANDS = [
@@ -52,11 +66,16 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph ' },
   { id: 'cheat-pie', label: ':pie Work:40, Life:35, Sleep:25', insert: ':pie Work:40, Life:35, Sleep:25' },
   { id: 'cheat-link', label: ':link link block', insert: ':link ' },
-  { id: 'cheat-image', label: ':image image block', insert: ':image ' },
+  { id: 'cheat-image', label: ':image / :img image block', insert: ':image ' },
+  { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video ' },
   { id: 'cheat-file', label: ':file file embed', insert: ':file ' },
+  { id: 'cheat-doc', label: ':doc / :document attach (pdf/doc/odt)', insert: ':doc ' },
+  { id: 'cheat-table', label: ':table interactive table', insert: ':table ' },
+  { id: 'cheat-spoiler', label: ':spoiler collapsible block', insert: ':spoiler ' },
+  { id: 'cheat-embed', label: ':embed embed a webpage', insert: ':embed ' },
   { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist ' },
   { id: 'cheat-md', label: ':md markdown block', insert: ':md ' },
-  { id: 'cheat-separator', label: ':separator separator block', insert: ':separator ' },
+  { id: 'cheat-separator', label: ':separator / :sep separator block', insert: ':sep ' },
   { id: 'cheat-quote', label: '> quote', insert: '> ' }
 ];
 
@@ -131,6 +150,85 @@ function formatBytes(size) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// ---- Table helpers -------------------------------------------------------
+// Stored as JSON: { header: bool, rows: string[][] }
+function parseTableData(value) {
+  const raw = String(value || '').trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.rows) && parsed.rows.length) {
+        return {
+          header: parsed.header !== false,
+          rows: parsed.rows.map((row) => (Array.isArray(row) ? row.map((cell) => String(cell ?? '')) : ['']))
+        };
+      }
+    } catch {
+      // Fall back to a markdown-pipe table if it isn't JSON.
+      const lines = raw.split('\n').map((line) => line.trim()).filter(Boolean);
+      const rows = lines
+        .filter((line) => !/^\|?\s*:?-{2,}/.test(line)) // drop separator row
+        .map((line) => line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
+      if (rows.length) return { header: true, rows };
+    }
+  }
+  return { header: true, rows: [['Column 1', 'Column 2'], ['', '']] };
+}
+
+function serializeTableData(data) {
+  const rows = (data?.rows || []).map((row) => row.map((cell) => String(cell ?? '')));
+  return JSON.stringify({ header: data?.header !== false, rows });
+}
+
+// Pad every row to the same width so the grid is never ragged.
+function rectangularRows(rows) {
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 1);
+  return rows.map((row) => {
+    const next = row.map((cell) => String(cell ?? ''));
+    while (next.length < width) next.push('');
+    return next;
+  });
+}
+
+// ---- Spoiler helpers -----------------------------------------------------
+// Stored as JSON: { title: string, body: string }
+function parseSpoilerData(value) {
+  const raw = String(value || '');
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && ('title' in parsed || 'body' in parsed)) {
+      return { title: String(parsed.title || ''), body: String(parsed.body || '') };
+    }
+  } catch {
+    // Legacy: first line is the title, the rest is the body.
+  }
+  const newline = raw.indexOf('\n');
+  if (newline === -1) return { title: raw, body: '' };
+  return { title: raw.slice(0, newline), body: raw.slice(newline + 1) };
+}
+
+function serializeSpoilerData(data) {
+  return JSON.stringify({ title: String(data?.title || ''), body: String(data?.body || '') });
+}
+
+// ---- Video helpers -------------------------------------------------------
+function getYouTubeId(value) {
+  const url = String(value || '').trim();
+  const patterns = [
+    /(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/
+  ];
+  for (const pattern of patterns) {
+    const match = url.match(pattern);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+function getFileExtension(value) {
+  const name = String(value || '').split(/[?#]/)[0];
+  return name.includes('.') ? name.split('.').pop().toLowerCase() : '';
 }
 
 function escapeSvgText(value) {
@@ -288,7 +386,7 @@ function renderMarkdownWithHighlighting(markdownText) {
 
 function createBlockChip(type, value) {
   const chip = document.createElement('span');
-  const normalizedType = type === 'latex' ? 'math' : type;
+  const normalizedType = normalizeBlockType(type);
   chip.setAttribute('data-block-type', normalizedType);
   chip.setAttribute('data-block-content', value);
   chip.setAttribute('contenteditable', 'false');
@@ -376,8 +474,198 @@ function createBlockChip(type, value) {
     return chip;
   }
 
-  if (type === 'video') {
-    chip.textContent = `🎬 ${preview || 'video'}`;
+  if (normalizedType === 'video') {
+    const data = parseBlockData(value, 'video');
+    const src = String(data.src || value || '').trim();
+    chip.className = 'qn-video inline-flex items-center align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-black overflow-hidden';
+    const youtubeId = getYouTubeId(src);
+
+    if (youtubeId) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-video-frame';
+      frame.src = `https://www.youtube-nocookie.com/embed/${youtubeId}`;
+      frame.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+      frame.setAttribute('allowfullscreen', 'true');
+      frame.setAttribute('loading', 'lazy');
+      chip.appendChild(frame);
+      return chip;
+    }
+
+    if (!src) {
+      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
+      chip.textContent = 'video: no source';
+      return chip;
+    }
+
+    const video = document.createElement('video');
+    video.className = 'qn-video-player';
+    video.src = asAssetSrc(src);
+    video.controls = true;
+    video.preload = 'metadata';
+    video.playsInline = true;
+    video.setAttribute('playsinline', 'true');
+    video.onerror = () => {
+      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
+      chip.textContent = `video: ${data.title || preview || 'unavailable'}`;
+    };
+    chip.appendChild(video);
+    return chip;
+  }
+
+  if (normalizedType === 'table') {
+    const data = parseTableData(value);
+    const rows = rectangularRows(data.rows);
+    const evaluator = createTableEvaluator(rows);
+    chip.className = 'qn-table-chip inline-flex items-start align-top max-w-full mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const wrap = document.createElement('span');
+    wrap.className = 'qn-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'qn-table';
+
+    rows.forEach((row, rowIndex) => {
+      const isHeader = data.header && rowIndex === 0;
+      const tr = document.createElement('tr');
+      row.forEach((cell, colIndex) => {
+        const cellEl = document.createElement(isHeader ? 'th' : 'td');
+        const raw = String(cell ?? '');
+        const display = evaluator.displayAt(rowIndex, colIndex);
+        cellEl.textContent = display;
+        if (raw.trim().startsWith('=')) {
+          cellEl.classList.add('qn-table-formula');
+          if (typeof display === 'string' && display.startsWith('#')) {
+            cellEl.classList.add('qn-table-error');
+          }
+        }
+        tr.appendChild(cellEl);
+      });
+      table.appendChild(tr);
+    });
+
+    wrap.appendChild(table);
+    chip.appendChild(wrap);
+    return chip;
+  }
+
+  if (normalizedType === 'spoiler') {
+    const data = parseSpoilerData(value);
+    chip.className = 'qn-spoiler inline-flex items-stretch align-top max-w-full mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const details = document.createElement('details');
+    details.className = 'qn-spoiler-details';
+
+    const summary = document.createElement('summary');
+    summary.className = 'qn-spoiler-summary';
+    summary.setAttribute('tabindex', '0');
+    const caret = document.createElement('span');
+    caret.className = 'qn-spoiler-caret';
+    caret.textContent = '▸';
+    const label = document.createElement('span');
+    label.className = 'qn-spoiler-title';
+    label.textContent = data.title || 'Spoiler';
+    summary.appendChild(caret);
+    summary.appendChild(label);
+
+    const body = document.createElement('span');
+    body.className = 'qn-spoiler-body';
+    body.innerHTML = renderMarkdownWithHighlighting(data.body || '');
+    body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,pre,blockquote,table').forEach((node) => {
+      node.style.margin = '0 0 6px 0';
+    });
+
+    summary.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        details.open = true;
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        details.open = false;
+      }
+    });
+
+    details.appendChild(summary);
+    details.appendChild(body);
+    chip.appendChild(details);
+    return chip;
+  }
+
+  if (normalizedType === 'embed') {
+    const url = String(value || '').trim();
+    chip.className = 'qn-embed inline-flex flex-col align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const bar = document.createElement('span');
+    bar.className = 'qn-embed-bar';
+    const dot = document.createElement('span');
+    dot.className = 'qn-embed-dot';
+    const link = document.createElement('a');
+    link.className = 'qn-embed-url';
+    link.href = asHref(url);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = url || 'empty embed';
+    bar.appendChild(dot);
+    bar.appendChild(link);
+    chip.appendChild(bar);
+
+    if (url) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-embed-frame';
+      frame.src = asHref(url);
+      frame.setAttribute('loading', 'lazy');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms');
+      chip.appendChild(frame);
+    }
+    return chip;
+  }
+
+  if (normalizedType === 'doc') {
+    const data = parseBlockData(value, 'document');
+    const href = asAssetSrc(data.src || value);
+    const extension = getFileExtension(data.title || data.src || value);
+    chip.className = 'qn-doc inline-flex flex-col align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden';
+
+    const bar = document.createElement('span');
+    bar.className = 'qn-doc-bar';
+    const glyph = document.createElement('span');
+    glyph.className = 'qn-doc-glyph';
+    glyph.textContent = (extension || 'doc').toUpperCase().slice(0, 4);
+    const titleWrap = document.createElement('span');
+    titleWrap.className = 'qn-doc-titlewrap';
+    const title = document.createElement('span');
+    title.className = 'qn-doc-title';
+    title.textContent = data.title || preview || 'document';
+    const meta = document.createElement('span');
+    meta.className = 'qn-doc-meta';
+    meta.textContent = formatBytes(data.size) || (extension ? extension.toUpperCase() : 'DOCUMENT');
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(meta);
+
+    const actions = document.createElement('span');
+    actions.className = 'qn-doc-actions';
+    const open = document.createElement('a');
+    open.href = href;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.className = 'qn-file-embed-action';
+    open.textContent = 'open';
+    const download = document.createElement('a');
+    download.href = href;
+    download.download = data.title || 'document';
+    download.className = 'qn-file-embed-action';
+    download.textContent = 'download';
+    actions.appendChild(open);
+    actions.appendChild(download);
+
+    bar.appendChild(glyph);
+    bar.appendChild(titleWrap);
+    bar.appendChild(actions);
+    chip.appendChild(bar);
+
+    if (extension === 'pdf' && href) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-doc-frame';
+      frame.src = href;
+      frame.setAttribute('loading', 'lazy');
+      chip.appendChild(frame);
+    }
     return chip;
   }
 
@@ -992,7 +1280,7 @@ function getTextBeforeCaretInBlock(selection, blockEl) {
   return probe.toString();
 }
 
-function PieEditor({ value, onChange, onCommit }) {
+function PieEditor({ value, onChange, onCommit, onCancel }) {
   const [items, setItems] = useState(() => {
     const raw = String(value || '');
     if (!raw) return [{ label: '', amount: '' }];
@@ -1098,6 +1386,11 @@ function PieEditor({ value, onChange, onCommit }) {
     if (e.key === 'Tab') {
       e.preventDefault();
       onCommit();
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onCancel?.();
       return;
     }
 
@@ -1231,6 +1524,294 @@ function PieEditor({ value, onChange, onCommit }) {
   );
 }
 
+function TableEditor({ value, onChange, onCommit, onCancel }) {
+  const [table, setTable] = useState(() => {
+    const parsed = parseTableData(value);
+    return { ...parsed, rows: rectangularRows(parsed.rows) };
+  });
+  const containerRef = useRef(null);
+  // Coordinate of the cell currently holding a formula being edited. While set,
+  // mousedown on another cell inserts that cell's reference instead of focusing it.
+  const formulaCellRef = useRef(null);
+
+  const push = (next) => {
+    const normalized = { ...next, rows: rectangularRows(next.rows) };
+    setTable(normalized);
+    onChange(serializeTableData(normalized));
+  };
+
+  const cellInput = (rowIndex, colIndex) =>
+    containerRef.current?.querySelector(`input[data-row="${rowIndex}"][data-col="${colIndex}"]`);
+
+  const focusCell = (rowIndex, colIndex) => {
+    requestAnimationFrame(() => {
+      const input = cellInput(rowIndex, colIndex);
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    });
+  };
+
+  const focusDelete = (rowIndex) => {
+    requestAnimationFrame(() => {
+      containerRef.current?.querySelector(`button[data-row-delete="${rowIndex}"]`)?.focus();
+    });
+  };
+
+  useEffect(() => {
+    focusCell(0, 0);
+  }, []);
+
+  const colCount = table.rows.reduce((max, row) => Math.max(max, row.length), 1);
+
+  const updateCell = (rowIndex, colIndex, text) => {
+    const rows = table.rows.map((row, r) => {
+      if (r !== rowIndex) return row;
+      const nextRow = [...row];
+      while (nextRow.length <= colIndex) nextRow.push('');
+      nextRow[colIndex] = text;
+      return nextRow;
+    });
+    push({ ...table, rows });
+  };
+
+  const trackFormulaCell = (rowIndex, colIndex, text) => {
+    formulaCellRef.current = String(text || '').trim().startsWith('=') ? { r: rowIndex, c: colIndex } : null;
+  };
+
+  const insertReference = (rowIndex, colIndex) => {
+    const target = formulaCellRef.current;
+    if (!target) return;
+    const input = cellInput(target.r, target.c);
+    const ref = `${columnLabel(colIndex)}${rowIndex + 1}`;
+    const current = String(table.rows[target.r]?.[target.c] ?? '');
+    const start = input?.selectionStart ?? current.length;
+    const end = input?.selectionEnd ?? start;
+    const nextValue = current.slice(0, start) + ref + current.slice(end);
+    updateCell(target.r, target.c, nextValue);
+    requestAnimationFrame(() => {
+      const refocus = cellInput(target.r, target.c);
+      refocus?.focus();
+      const caret = start + ref.length;
+      refocus?.setSelectionRange(caret, caret);
+    });
+  };
+
+  const addRow = (focus = true) => {
+    const rows = [...table.rows, Array.from({ length: colCount }, () => '')];
+    push({ ...table, rows });
+    if (focus) focusCell(rows.length - 1, 0);
+  };
+
+  const addColumn = () => {
+    const rows = table.rows.map((row) => [...row, '']);
+    push({ ...table, rows });
+    focusCell(0, colCount);
+  };
+
+  const removeRow = (rowIndex) => {
+    if (table.rows.length <= 1) return;
+    const rows = table.rows.filter((_, r) => r !== rowIndex);
+    push({ ...table, rows });
+    focusCell(Math.max(0, rowIndex - 1), 0);
+  };
+
+  const removeColumn = (colIndex) => {
+    if (colCount <= 1) return;
+    const rows = table.rows.map((row) => row.filter((_, c) => c !== colIndex));
+    push({ ...table, rows });
+    focusCell(0, Math.max(0, colIndex - 1));
+  };
+
+  const toggleHeader = () => push({ ...table, header: !table.header });
+
+  const handleKeyDown = (event, rowIndex, colIndex) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      onCommit();
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel?.();
+      return;
+    }
+
+    const input = event.currentTarget;
+    const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
+    const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+    // Vim j/k only navigate when the cell is empty (otherwise they're text).
+    const isEmptyVim = (event.key === 'j' || event.key === 'k') && !event.ctrlKey && !event.metaKey && !event.altKey && !input.value.trim();
+
+    if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'j') || (isEmptyVim && event.key === 'j')) {
+      event.preventDefault();
+      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
+      else addRow(true);
+      return;
+    }
+    if (event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'k') || (isEmptyVim && event.key === 'k')) {
+      event.preventDefault();
+      if (rowIndex > 0) focusCell(rowIndex - 1, colIndex);
+      return;
+    }
+    if (event.key === 'ArrowRight' && atEnd) {
+      event.preventDefault();
+      if (colIndex + 1 < colCount) focusCell(rowIndex, colIndex + 1);
+      else focusDelete(rowIndex);
+      return;
+    }
+    if (event.key === 'ArrowLeft' && atStart) {
+      event.preventDefault();
+      if (colIndex > 0) focusCell(rowIndex, colIndex - 1);
+      else if (rowIndex > 0) focusCell(rowIndex - 1, colCount - 1);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
+      else addRow(true);
+      return;
+    }
+    if (event.key === 'Backspace' && !input.value && table.rows[rowIndex].every((cell) => !cell)) {
+      event.preventDefault();
+      removeRow(rowIndex);
+    }
+  };
+
+  const columns = Array.from({ length: colCount }, (_, index) => index);
+
+  return (
+    <div ref={containerRef} className="flex flex-col gap-3 overflow-auto subtle-scrollbar max-h-[60vh] pr-1">
+      <div className="qn-table-editor">
+        <div className="qn-table-editor-headrow">
+          <span className="qn-table-corner" />
+          {columns.map((colIndex) => (
+            <span key={colIndex} className="qn-table-colhead">{columnLabel(colIndex)}</span>
+          ))}
+          <span className="qn-table-delspacer" />
+        </div>
+        {table.rows.map((row, rowIndex) => (
+          <div key={rowIndex} className="qn-table-editor-row animate-[fadein_150ms_linear]">
+            <span className="qn-table-rowhead">{rowIndex + 1}</span>
+            {columns.map((colIndex) => (
+              <input
+                key={colIndex}
+                data-row={rowIndex}
+                data-col={colIndex}
+                className={`qn-input qn-input-small qn-table-cell ${table.header && rowIndex === 0 ? 'qn-table-cell-head' : ''}`}
+                placeholder={rowIndex === 0 && table.header ? columnLabel(colIndex) : '—'}
+                value={row[colIndex] ?? ''}
+                onChange={(e) => { trackFormulaCell(rowIndex, colIndex, e.target.value); updateCell(rowIndex, colIndex, e.target.value); }}
+                onFocus={(e) => trackFormulaCell(rowIndex, colIndex, e.target.value)}
+                onMouseDown={(e) => {
+                  const target = formulaCellRef.current;
+                  if (target && !(target.r === rowIndex && target.c === colIndex)) {
+                    e.preventDefault();
+                    insertReference(rowIndex, colIndex);
+                  }
+                }}
+                onKeyDown={(e) => handleKeyDown(e, rowIndex, colIndex)}
+              />
+            ))}
+            <button
+              type="button"
+              data-row-delete={rowIndex}
+              aria-label={`Delete row ${rowIndex + 1}`}
+              className="qn-icon-button qn-icon-button-small qn-pie-delete text-zinc-500 hover:text-red-400 border-none bg-transparent hover:bg-zinc-800"
+              onClick={() => removeRow(rowIndex)}
+              onFocus={() => { formulaCellRef.current = null; }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  removeRow(rowIndex);
+                } else if (event.key === 'Tab') {
+                  event.preventDefault();
+                  onCommit();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  onCancel?.();
+                } else if (event.key === 'ArrowLeft' || event.key === 'h') {
+                  event.preventDefault();
+                  focusCell(rowIndex, colCount - 1);
+                } else if (event.key === 'ArrowDown' || event.key === 'j') {
+                  event.preventDefault();
+                  if (rowIndex + 1 < table.rows.length) focusDelete(rowIndex + 1);
+                } else if (event.key === 'ArrowUp' || event.key === 'k') {
+                  event.preventDefault();
+                  if (rowIndex > 0) focusDelete(rowIndex - 1);
+                }
+              }}
+            >
+              <IoTrash size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="qn-button text-xs" onClick={() => addRow(true)}>+ Row</button>
+        <button type="button" className="qn-button text-xs" onClick={addColumn}>+ Column</button>
+        <button type="button" className="qn-button text-xs" onClick={() => removeColumn(colCount - 1)}>− Column</button>
+        <button type="button" className={`qn-button text-xs ${table.header ? 'qn-button-primary' : ''}`} onClick={toggleHeader}>
+          Header row {table.header ? 'on' : 'off'}
+        </button>
+      </div>
+
+      <span className="text-[10px] text-zinc-600">
+        Start a cell with <code>=</code> for formulas (e.g. <code>=SUM(A2:A5)</code>, <code>=A1*B1</code>, <code>=MOD(A1,3)</code>).
+        Type refs like A2 B4 or click a cell while editing a formula to insert it. · Arrows to move (→ at row end selects delete) · Enter new row · Tab to insert · Esc to cancel
+      </span>
+    </div>
+  );
+}
+
+function SpoilerEditor({ value, onChange, onCommit, onCancel }) {
+  const initial = parseSpoilerData(value);
+  const [title, setTitle] = useState(initial.title);
+  const [body, setBody] = useState(initial.body);
+  const titleRef = useRef(null);
+  const bodyRef = useRef(null);
+
+  useEffect(() => {
+    requestAnimationFrame(() => titleRef.current?.focus());
+  }, []);
+
+  const push = (nextTitle, nextBody) => {
+    setTitle(nextTitle);
+    setBody(nextBody);
+    onChange(serializeSpoilerData({ title: nextTitle, body: nextBody }));
+  };
+
+  return (
+    <div className="flex flex-col gap-3 h-full">
+      <input
+        ref={titleRef}
+        value={title}
+        onChange={(e) => push(e.target.value, body)}
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') { e.preventDefault(); onCommit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); onCancel?.(); }
+          else if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); bodyRef.current?.focus(); }
+        }}
+        className="qn-input qn-input-small"
+        placeholder="Spoiler title (shown when collapsed)"
+      />
+      <textarea
+        ref={bodyRef}
+        value={body}
+        onChange={(e) => push(title, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') { e.preventDefault(); onCommit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); onCancel?.(); }
+          else if (e.key === 'ArrowUp' && e.target.selectionStart === 0) { e.preventDefault(); titleRef.current?.focus(); }
+        }}
+        className="qn-block-textarea w-full flex-1 bg-transparent outline-none text-sm resize-none leading-relaxed"
+        placeholder="Hidden content (markdown supported)..."
+      />
+      <span className="text-[10px] text-zinc-600">Arrows between fields · Tab to insert · Esc to cancel</span>
+    </div>
+  );
+}
+
 export default function Editor({ content, setContent, currentNote }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -1244,6 +1825,8 @@ export default function Editor({ content, setContent, currentNote }) {
   const blockInputRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const videoInputRef = useRef(null);
+  const docInputRef = useRef(null);
   const markerRef = useRef(null);
   const initializedRef = useRef(false);
   const forceNextRenderRef = useRef(false);
@@ -1426,6 +2009,17 @@ export default function Editor({ content, setContent, currentNote }) {
     });
   };
 
+  const cancelBlockEditing = () => {
+    const marker = markerRef.current;
+    if (!editingBlockElement && marker && marker.parentNode) marker.remove();
+    markerRef.current = null;
+    setEditingBlock(null);
+    setEditingBlockElement(null);
+    setBlockContent('');
+    syncContent();
+    requestAnimationFrame(() => editorRef.current?.focus());
+  };
+
   const handlePickedAsset = async (file, type) => {
     if (!file) return;
     try {
@@ -1448,7 +2042,7 @@ export default function Editor({ content, setContent, currentNote }) {
 
     if (type === 'separator') {
       const before = (textNode.textContent || '').slice(0, offset);
-      const separatorMatch = before.match(/:(seperator|separator)$/);
+      const separatorMatch = before.match(/:(seperator|separator|sep)$/);
       if (!separatorMatch) return;
 
       const command = separatorMatch[0];
@@ -1469,7 +2063,7 @@ export default function Editor({ content, setContent, currentNote }) {
     }
 
     const before = (textNode.textContent || '').slice(0, offset);
-    const match = before.match(/:(code|math|graph|pie|link|image|video|file|checklist|md|markdown)$/);
+    const match = before.match(new RegExp(`:(${BLOCK_COMMAND_PATTERN})$`));
     if (!match) return;
 
     const command = `:${type}`;
@@ -1493,7 +2087,7 @@ export default function Editor({ content, setContent, currentNote }) {
 
     range.insertNode(marker);
     markerRef.current = marker;
-    setEditingBlock(type === 'latex' ? 'math' : type);
+    setEditingBlock(normalizeBlockType(type));
     setEditingBlockElement(null);
     setBlockContent('');
     syncContent();
@@ -1653,14 +2247,14 @@ export default function Editor({ content, setContent, currentNote }) {
 
       if (container.nodeType === Node.TEXT_NODE) {
         const textBefore = (container.textContent || '').slice(0, offset);
-        const separatorMatch = textBefore.match(/:(seperator|separator)$/);
+        const separatorMatch = textBefore.match(/:(seperator|separator|sep)$/);
         if (separatorMatch) {
           e.preventDefault();
           openBlockEditorFromCommand('separator', container, offset);
           return;
         }
 
-        const match = textBefore.match(/:(code|math|graph|pie|link|image|video|file|checklist|md|markdown)$/);
+        const match = textBefore.match(new RegExp(`:(${BLOCK_COMMAND_PATTERN})$`));
         if (match) {
           e.preventDefault();
           openBlockEditorFromCommand(match[1], container, offset);
@@ -1712,14 +2306,7 @@ export default function Editor({ content, setContent, currentNote }) {
     if (e.key === 'Escape') {
       if (editingBlock) {
         e.preventDefault();
-        const marker = markerRef.current;
-        if (!editingBlockElement && marker && marker.parentNode) marker.remove();
-        markerRef.current = null;
-        setEditingBlock(null);
-        setEditingBlockElement(null);
-        setBlockContent('');
-        syncContent();
-        requestAnimationFrame(() => editorRef.current?.focus());
+        cancelBlockEditing();
       } else if (!cmdOpen) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
@@ -1802,34 +2389,43 @@ export default function Editor({ content, setContent, currentNote }) {
               <span>{editingBlock.toUpperCase()} BLOCK</span>
               <span>{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
             </div>
-            {(editingBlock === 'image' || editingBlock === 'file') && (
+            {(editingBlock === 'image' || editingBlock === 'file' || editingBlock === 'video' || editingBlock === 'doc') && (
               <div className="flex items-center gap-2 mb-3">
                 {editingBlock === 'image' && (
-                  <button
-                    type="button"
-                    className="qn-button text-xs"
-                    onClick={() => imageInputRef.current?.click()}
-                  >
+                  <button type="button" className="qn-button text-xs" onClick={() => imageInputRef.current?.click()}>
                     Pick image
                   </button>
                 )}
                 {editingBlock === 'file' && (
-                  <button
-                    type="button"
-                    className="qn-button text-xs"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
+                  <button type="button" className="qn-button text-xs" onClick={() => fileInputRef.current?.click()}>
                     Pick file
                   </button>
                 )}
+                {editingBlock === 'video' && (
+                  <button type="button" className="qn-button text-xs" onClick={() => videoInputRef.current?.click()}>
+                    Pick video
+                  </button>
+                )}
+                {editingBlock === 'doc' && (
+                  <button type="button" className="qn-button text-xs" onClick={() => docInputRef.current?.click()}>
+                    Pick document
+                  </button>
+                )}
                 <span className="text-xs text-zinc-500">
-                  {editingBlock === 'image' ? 'Type a URL or pick a local image.' : 'Pick a local file to copy beside this note.'}
+                  {editingBlock === 'image' ? 'Type a URL or pick a local image.'
+                    : editingBlock === 'video' ? 'Paste a YouTube link / video URL, or pick a local file.'
+                    : editingBlock === 'doc' ? 'Pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
+                    : 'Pick a local file to copy beside this note.'}
                 </span>
               </div>
             )}
-            
+
             {editingBlock === 'pie' ? (
-              <PieEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} />
+              <PieEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : editingBlock === 'table' ? (
+              <TableEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : editingBlock === 'spoiler' ? (
+              <SpoilerEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
             ) : (
               <textarea
                 ref={blockInputRef}
@@ -1839,10 +2435,14 @@ export default function Editor({ content, setContent, currentNote }) {
                 className={`qn-block-textarea w-full h-full bg-transparent outline-none text-sm resize-none leading-relaxed ${
                   (editingBlock === 'math' || editingBlock === 'graph') ? 'max-h-[32px]' : ''
                 }`}
-                placeholder={`Enter ${editingBlock} content...`}
+                placeholder={
+                  editingBlock === 'embed' ? 'Paste a webpage URL to embed...'
+                    : editingBlock === 'video' ? 'Paste a YouTube link or video URL...'
+                    : `Enter ${editingBlock} content...`
+                }
               />
             )}
-            
+
             <input
               ref={imageInputRef}
               type="file"
@@ -1862,6 +2462,28 @@ export default function Editor({ content, setContent, currentNote }) {
                 const file = event.target.files?.[0];
                 event.target.value = '';
                 handlePickedAsset(file, 'file');
+              }}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                handlePickedAsset(file, 'video');
+              }}
+            />
+            <input
+              ref={docInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.odt,.odf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                handlePickedAsset(file, 'doc');
               }}
             />
           </div>
