@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { formatBlockToken } from '../src/lib/blockTokens.js';
 import { encodeNoteFile } from '../src/lib/vaultFormat.js';
 import { createScratchNote, keepScratchNote, splitNotesForSave } from '../src/lib/scratchNotes.js';
 
@@ -364,4 +365,112 @@ test('a kept scratch note is written under its own title and keeps its assets', 
   assert.ok(readFake('vault/notes/Sketches.md').endsWith(`# Sketches\n${scratchImage}`));
   assert.ok(!readFake('vault/notes/Sketches.md').includes('"scratch"'));
   assert.deepEqual(syncedIds().sort(), [kept.id, 'note-a'].sort());
+});
+
+// ---- load / cleanup edge cases ------------------------------------------------
+
+test('first launch after upgrading (no synced ids) restores only local notes newer than the disk', async (t) => {
+  const storage = await freshStorage();
+  quietConsole(t);
+  seed(note('note-a', 'Alpha', 'disk', { updatedAt: T1 }));
+  memoryStorage.set('quicknote-notes-fallback', JSON.stringify({
+    version: 2,
+    notes: [
+      note('note-a', 'Alpha', 'disk', { updatedAt: T1 }),
+      note('note-old', 'Old', 'deleted outside the app', { updatedAt: T0 }),
+      note('note-same', 'Same', 'as old as the newest disk note', { updatedAt: T1 }),
+      note('note-new', 'New', 'written after the last disk save', { updatedAt: T2 })
+    ]
+  }));
+
+  const notes = await storage.loadNotesFromDisk();
+  assert.deepEqual(notes.map((item) => item.id), ['note-new', 'note-a']);
+});
+
+test('a note under a legacy junk folder moves to the vault root on the next save', async () => {
+  const storage = await freshStorage();
+  const junkOnDisk = 'vault/notes/table+block{{-rows-[[-Cost ';
+  const asset = `${junkOnDisk}/Budget.assets/1-a.png`;
+  const content = `# Budget\n${formatBlockToken('image', JSON.stringify({ src: 'x', relativePath: asset }))}`;
+  putFile(`${junkOnDisk}/Budget.md`, encodeNoteFile(note('note-j', 'Budget', content, { manuallyRenamed: true }), 'table+block{{"rows":[["Cost '));
+  putFile(asset, 'png');
+
+  const notes = await storage.loadNotesFromDisk();
+  assert.equal(notes[0].folder, '');
+  await storage.saveNotesToDisk(notes);
+  assert.deepEqual(listFake(), ['vault/notes/Budget.md', asset]);
+  assert.ok(readFake('vault/notes/Budget.md').includes('"folder":""'));
+});
+
+test('a failing exists() check takes a suffixed name once instead of risking an overwrite', async (t) => {
+  const storage = await freshStorage();
+  quietConsole(t);
+  putFile('vault/notes/Ideas.md', "maybe someone else's note");
+  fake.hooks.exists = () => {
+    throw new Error('IPC failed');
+  };
+
+  await storage.saveNotesToDisk([note('note-1700000000123', 'Ideas', 'Ideas\nmine')]);
+  assert.equal(readFake('vault/notes/Ideas.md'), "maybe someone else's note");
+  assert.ok(readFake('vault/notes/Ideas (000123).md').endsWith('Ideas\nmine'));
+  assert.equal(fake.calls.filter((call) => call.op === 'exists').length, 1);
+});
+
+test('a cleanup removal that fails is retried by the next pass', async (t) => {
+  const storage = await freshStorage();
+  quietConsole(t);
+  seed(note('note-a', 'Alpha', 'body'));
+  putFile('vault/notes/Alpha.assets/1-unused.png', 'png');
+  const notes = await storage.loadNotesFromDisk();
+
+  fake.hooks.remove = (path) => {
+    if (path.endsWith('1-unused.png')) throw new Error('file in use');
+  };
+  await storage.saveNotesToDisk(notes);
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.assets/1-unused.png', 'vault/notes/Alpha.md']);
+
+  delete fake.hooks.remove;
+  await storage.saveNotesToDisk(notes); // nothing changed, but the failed removal is retried
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md']);
+});
+
+test('a folder that cannot be listed during cleanup blocks asset deletion until it can', async (t) => {
+  const storage = await freshStorage();
+  quietConsole(t);
+  seed(note('note-a', 'Alpha', 'body'));
+  putFile('vault/notes/Alpha.assets/1-unused.png', 'png');
+  putFile('vault/notes/Locked/readme.txt', 'not a note');
+  const notes = await storage.loadNotesFromDisk();
+
+  fake.hooks.readDir = (path) => {
+    if (path === 'vault/notes/Locked') throw new Error('access denied');
+  };
+  await storage.saveNotesToDisk(notes);
+  assert.ok(listFake().includes('vault/notes/Alpha.assets/1-unused.png'));
+
+  delete fake.hooks.readDir;
+  await storage.saveNotesToDisk(notes);
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md', 'vault/notes/Locked/readme.txt']);
+});
+
+test('a notes folder that cannot be listed at load is never written to or cleaned that session', async (t) => {
+  const storage = await freshStorage();
+  quietConsole(t);
+  seed(note('note-a', 'Alpha', 'disk version'));
+  memoryStorage.set('quicknote-notes-fallback', JSON.stringify({ version: 2, notes: [note('note-a', 'Alpha', 'local copy')] }));
+  fake.hooks.readDir = (path) => {
+    if (path === 'vault/notes') throw new Error('access denied');
+  };
+
+  const notes = await storage.loadNotesFromDisk();
+  assert.deepEqual(notes.map((item) => item.content), ['local copy']);
+  assert.equal(storage.areVaultWritesDisabled(), true);
+
+  delete fake.hooks.readDir;
+  fake.calls.length = 0;
+  await storage.saveNotesToDisk([{ ...notes[0], content: 'edited', updatedAt: T1 }, note('note-b', 'Beta', 'new')]);
+  await storage.flushNotes();
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md']);
+  assert.deepEqual(fallbackNotes().map((item) => item.content), ['edited', 'new']);
 });

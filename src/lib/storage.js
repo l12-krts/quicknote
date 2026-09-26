@@ -18,7 +18,8 @@ import {
   parseNoteFile,
   pathKey,
   safePathSegment,
-  splitNoteLocation
+  splitNoteLocation,
+  withoutLegacyJunkFolder
 } from './vaultFormat';
 
 export { noteTimestamp };
@@ -87,11 +88,16 @@ function parentFolder(path) {
   return path.split('/').slice(0, -1).join('/');
 }
 
+// The notes folder itself must be listable: that failure is thrown, for the
+// caller to handle. An unreadable subfolder is skipped (its notes stay
+// unknown, so nothing there is ever deleted).
 async function listMarkdownFiles(dir = NOTES_DIR, prefix = '') {
   let entries = [];
   try {
     entries = await readDir(dir, { baseDir: BaseDirectory.AppData });
-  } catch {
+  } catch (error) {
+    if (!prefix) throw error;
+    console.error(`[Storage] Could not list the note folder '${prefix}':`, error);
     return [];
   }
 
@@ -117,11 +123,15 @@ async function listMarkdownFiles(dir = NOTES_DIR, prefix = '') {
   return files;
 }
 
-async function listAllFiles(dir = NOTES_DIR, prefix = '') {
+// Every file under `dir`. A folder that can't be listed is counted in
+// `problems.failures` (its files are simply missing from the result).
+async function listAllFiles(problems, dir = NOTES_DIR, prefix = '') {
   let entries = [];
   try {
     entries = await readDir(dir, { baseDir: BaseDirectory.AppData });
-  } catch {
+  } catch (error) {
+    console.error(`[Storage] Could not list '${dir}' during cleanup:`, error);
+    problems.failures += 1;
     return [];
   }
 
@@ -134,7 +144,7 @@ async function listAllFiles(dir = NOTES_DIR, prefix = '') {
     const childPath = `${dir}/${name}`;
 
     if (entry.isDirectory) {
-      files.push(...await listAllFiles(childPath, childPrefix));
+      files.push(...await listAllFiles(problems, childPath, childPrefix));
       continue;
     }
 
@@ -146,11 +156,14 @@ async function listAllFiles(dir = NOTES_DIR, prefix = '') {
   return files;
 }
 
+// true / false, or null when the check itself failed (the caller must then
+// assume the file exists: never overwrite what might be someone's note).
 async function noteFileExists(relativePath) {
   try {
     return await exists(`${NOTES_DIR}/${relativePath}`, { baseDir: BaseDirectory.AppData });
-  } catch {
-    return false;
+  } catch (error) {
+    console.error(`[Storage] Could not check whether '${relativePath}' exists:`, error);
+    return null;
   }
 }
 
@@ -229,6 +242,15 @@ const unreadablePaths = new Set(); // pathKey
 const pathById = new Map(); // note id -> relativePath
 // What the last completed cleanup saw; the vault walk is skipped while nothing changed.
 let lastCleanupSignature = null;
+// Set when the notes folder itself couldn't be listed at load. What's on disk
+// is unknown then (every note would look new and be written again beside its
+// existing file), so this session never writes or deletes in the vault; edits
+// still reach the localStorage copy, which the next launch merges.
+let vaultWritesDisabled = false;
+
+export function areVaultWritesDisabled() {
+  return vaultWritesDisabled;
+}
 
 // What a save derives from each note, cached per note object: notes are
 // replaced on every edit, never mutated, so object identity is a valid key and
@@ -257,6 +279,7 @@ export function saveNotesToDisk(notes, referencedContent = []) {
   // even while a disk pass is slow or hung (a hung IPC call never settles).
   // Same text as JSON.stringify({ version: 2, notes }).
   writeFallback(NOTES_STORAGE_KEY, `{"version":2,"notes":[${(notes || []).map(noteJson).join(',')}]}`);
+  if (vaultWritesDisabled) return noteSaveQueue;
   pendingSave = { notes, referencedContent };
   noteSaveQueue = noteSaveQueue.then(flushNoteSave).catch((error) => {
     // Keep the chain alive: a rejected link would silently skip every later save.
@@ -342,10 +365,15 @@ async function performSaveNotes(notes, referencedContent) {
     try {
       let relativePath = disambiguateRelativePath(location.relativePath, note, usedKeys);
       // Never replace a note file this session doesn't own (added outside the
-      // app, or unreadable at load); take the next free name instead.
-      while (!knownNotePaths.has(pathKey(relativePath)) && await noteFileExists(relativePath)) {
+      // app, or unreadable at load); take the next free name instead. If the
+      // check fails, assume it exists and take the next name without probing
+      // again (a failing check would otherwise loop through names).
+      while (!knownNotePaths.has(pathKey(relativePath))) {
+        const found = await noteFileExists(relativePath);
+        if (found === false) break;
         usedKeys.add(pathKey(relativePath));
         relativePath = disambiguateRelativePath(location.relativePath, note, usedKeys);
+        if (found === null) break;
       }
       const key = pathKey(relativePath);
       usedKeys.add(key);
@@ -409,8 +437,9 @@ async function performSaveNotes(notes, referencedContent) {
     || caseRenamedFrom.size > 0;
   if (needsCleanup) {
     try {
-      await cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, caseRenamedFrom });
-      lastCleanupSignature = signature;
+      const failures = await cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, caseRenamedFrom });
+      // A removal or listing that failed is retried by the next pass.
+      lastCleanupSignature = failures === 0 ? signature : null;
     } catch (error) {
       console.error('[Storage] Asset/note cleanup pass failed:', error);
     }
@@ -419,9 +448,20 @@ async function performSaveNotes(notes, referencedContent) {
   reportSaveStatus(failed, firstError);
 }
 
-// Reconcile the on-disk tree against what notes still reference.
+// Reconcile the on-disk tree against what notes still reference. Resolves to
+// the number of listings / removals that failed (0: the pass is complete).
 async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, caseRenamedFrom }) {
-  const existingFiles = await listAllFiles();
+  const problems = { failures: 0 };
+  const removeCounted = (path, options, what) => remove(path, { baseDir: BaseDirectory.AppData, ...options })
+    .then(() => true, (error) => {
+      console.error(`[Storage] Could not remove ${what} '${path}':`, error);
+      problems.failures += 1;
+      return false;
+    });
+
+  const existingFiles = await listAllFiles(problems);
+  // A folder that couldn't be listed may hold notes that reference any asset.
+  const listingIncomplete = problems.failures > 0;
   const listedPaths = new Set(existingFiles);
   const assetDirs = new Set();
   let sawExternalNotes = false;
@@ -431,7 +471,7 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
   // are neither notes nor assets for the passes below.
   for (const path of existingFiles) {
     if (!path.endsWith(TMP_NOTE_SUFFIX)) continue;
-    await remove(`${NOTES_DIR}/${path}`, { baseDir: BaseDirectory.AppData }).catch(() => {});
+    await removeCounted(`${NOTES_DIR}/${path}`, {}, 'leftover temp file');
   }
 
   // Pass 1: note files. Only files this session loaded or wrote may be deleted.
@@ -450,19 +490,14 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
       // On a case-sensitive filesystem a case-only rename leaves the old spelling
       // beside the new file; only there can both spellings be listed at once.
       if (caseRenamedFrom.has(path) && listedPaths.has(knownNotePaths.get(key))) {
-        await remove(`${NOTES_DIR}/${path}`, { baseDir: BaseDirectory.AppData }).catch((error) => {
-          console.error(`[Storage] Could not remove old note file '${path}':`, error);
-        });
+        await removeCounted(`${NOTES_DIR}/${path}`, {}, 'old note file');
       }
       continue;
     }
 
-    try {
-      await remove(`${NOTES_DIR}/${path}`, { baseDir: BaseDirectory.AppData });
+    if (await removeCounted(`${NOTES_DIR}/${path}`, {}, 'stale note file')) {
       knownNotePaths.delete(key);
       lastWrittenText.delete(key);
-    } catch (error) {
-      console.error(`[Storage] Could not remove stale note file '${path}':`, error);
     }
     // Note the matching folder for the empty-dir sweep below, but do NOT
     // delete it wholesale — a renamed note still references assets that
@@ -471,8 +506,9 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
   }
 
   // Pass 2: asset files. Delete only when no note references them anymore, and
-  // never while unknown notes exist (they may reference any asset). Compared
-  // case-insensitively: on Windows a case-only rename keeps the old folder name.
+  // never while unknown notes exist, or a folder couldn't be listed (either may
+  // reference any asset). Compared case-insensitively: on Windows a case-only
+  // rename keeps the old folder name.
   const usedAssetKeys = new Set([...globalUsedAssets].map(pathKey));
   for (const path of existingFiles) {
     const parentDir = parentFolder(path);
@@ -491,8 +527,8 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
     const createdAt = recentlyCreatedAssets.get(assetKey);
     if (createdAt && (Date.now() - createdAt) < RECENT_ASSET_GRACE_MS) continue;
     recentlyCreatedAssets.delete(assetKey);
-    if (sawExternalNotes) continue;
-    await remove(fullRelative, { baseDir: BaseDirectory.AppData }).catch(() => {});
+    if (sawExternalNotes || listingIncomplete) continue;
+    await removeCounted(fullRelative, {}, 'unused asset');
   }
 
   // Forget expired grace entries whose files are gone, so they stop forcing cleanups.
@@ -501,12 +537,15 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
   }
 
   // Remove asset folders that are now empty (truly deleted notes, not renames).
+  // A folder that can't be read is usually one that never existed.
   for (const dir of assetDirs) {
     const entries = await readDir(`${NOTES_DIR}/${dir}`, { baseDir: BaseDirectory.AppData }).catch(() => null);
     if (entries && entries.length === 0) {
-      await remove(`${NOTES_DIR}/${dir}`, { baseDir: BaseDirectory.AppData, recursive: true }).catch(() => {});
+      await removeCounted(`${NOTES_DIR}/${dir}`, { recursive: true }, 'empty asset folder');
     }
   }
+
+  return problems.failures;
 }
 
 export async function copyAssetToNoteFolder(note, file) {
@@ -545,13 +584,26 @@ function readFallbackNotes() {
   }
 }
 
+// The ids the last save pass wrote, or null if no pass ever recorded them
+// (a version before synced ids, or an unreadable record).
 function readSyncedIds() {
+  const raw = readFallback(NOTES_SYNCED_STORAGE_KEY, '');
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(readFallback(NOTES_SYNCED_STORAGE_KEY, '') || '[]');
-    return new Set(Array.isArray(parsed) ? parsed : []);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed) : null;
   } catch {
-    return new Set();
+    return null;
   }
+}
+
+// A note from localStorage or a legacy file, as a note of this session.
+function fromLocalCopy(note) {
+  return { ...note, folder: withoutLegacyJunkFolder(note.folder) };
+}
+
+function localCopies(notes) {
+  return notes.filter((note) => note && typeof note === 'object').map(fromLocalCopy);
 }
 
 // Recover edits that reached the localStorage safety net but not the disk (a
@@ -559,6 +611,7 @@ function readSyncedIds() {
 function mergeFallbackNotes(notes) {
   const syncedIds = readSyncedIds();
   const diskNotesById = new Map(notes.map((note) => [note.id, note]));
+  const newestOnDisk = notes.reduce((newest, note) => Math.max(newest, noteTimestamp(note)), 0);
 
   for (const localNote of readFallbackNotes()) {
     if (!localNote?.id) continue;
@@ -568,7 +621,7 @@ function mergeFallbackNotes(notes) {
       if (noteTimestamp(localNote) > noteTimestamp(diskNote)) {
         Object.assign(diskNote, {
           title: localNote.title,
-          folder: localNote.folder,
+          folder: withoutLegacyJunkFolder(localNote.folder),
           content: localNote.content,
           manuallyRenamed: localNote.manuallyRenamed,
           createdAt: localNote.createdAt,
@@ -576,10 +629,12 @@ function mergeFallbackNotes(notes) {
         });
         console.warn(`[Storage] Recovered newer local copy of '${diskNote.title}'`);
       }
-    } else if (!syncedIds.has(localNote.id)) {
+    } else if (syncedIds ? !syncedIds.has(localNote.id) : noteTimestamp(localNote) > newestOnDisk) {
       // It never reached the disk. (Synced ids missing on disk were deleted
-      // outside the app and stay deleted.)
-      notes.push({ ...localNote });
+      // outside the app and stay deleted.) Without a synced-id record — the
+      // first launch after upgrading — the two can't be told apart; only a note
+      // edited after everything on disk is taken as never having reached it.
+      notes.push(fromLocalCopy(localNote));
     }
   }
 }
@@ -591,7 +646,17 @@ export async function loadNotesFromDisk() {
     // Still read what's there; with no files the local copy below is used.
     console.error('[Storage] Could not create the notes folder:', error);
   }
-  const markdownFiles = await listMarkdownFiles();
+
+  let markdownFiles;
+  try {
+    markdownFiles = await listMarkdownFiles();
+  } catch (error) {
+    // Not an empty vault: an unknown one. Show the local copy, but never write
+    // or delete in the vault this session (see vaultWritesDisabled).
+    console.error('[Storage] Could not list the notes folder; vault saving is off for this session:', error);
+    vaultWritesDisabled = true;
+    return localCopies(readFallbackNotes());
+  }
 
   if (markdownFiles.length > 0) {
     const notes = [];
@@ -633,12 +698,12 @@ export async function loadNotesFromDisk() {
   try {
     const legacyRaw = await readTextFile(LEGACY_NOTES_FILE_NAME, { baseDir: BaseDirectory.AppData });
     const legacy = JSON.parse(legacyRaw);
-    if (Array.isArray(legacy?.notes)) return legacy.notes;
+    if (Array.isArray(legacy?.notes)) return localCopies(legacy.notes);
   } catch {
     // No legacy JSON file available.
   }
 
-  return readFallbackNotes();
+  return localCopies(readFallbackNotes());
 }
 
 export async function saveAppSettingsToDisk(settings) {

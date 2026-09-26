@@ -64,6 +64,15 @@ export function encodeNoteFile(note, folder = '') {
   return `<!-- quicknote: ${json} -->\n${String(note.content || '')}`;
 }
 
+// An old title-splitting bug filed notes under folders cut out of a block
+// token (a title like `table+block{… "Cost / unit" …}` became folders at its
+// '/'). A folder with such a segment is dropped on load, so the note moves back
+// to the vault root on its next save.
+export function withoutLegacyJunkFolder(folder) {
+  const value = String(folder || '');
+  return value.split(/[\\/]/).some((segment) => segment.includes('+block{')) ? '' : value;
+}
+
 export function parseNoteFile(raw, relativePath) {
   const text = String(raw || '').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   // Capture everything up to the comment close rather than the first '}', so
@@ -89,7 +98,7 @@ export function parseNoteFile(raw, relativePath) {
   return {
     id: metadata.id || `note-${relativePath}`,
     title: metadata.title || fallbackTitle,
-    folder: metadata.folder || pathParts.join('/'),
+    folder: withoutLegacyJunkFolder(metadata.folder || pathParts.join('/')),
     manuallyRenamed: metadata.manuallyRenamed || false,
     createdAt: metadata.createdAt || null,
     updatedAt: metadata.updatedAt || null,

@@ -9,7 +9,8 @@ import {
   parseNoteFile,
   pathKey,
   safePathSegment,
-  splitNoteLocation
+  splitNoteLocation,
+  withoutLegacyJunkFolder
 } from '../src/lib/vaultFormat.js';
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -148,6 +149,22 @@ test('a file without metadata takes its title and folder from the path', () => {
   assert.equal(parsed.title, 'Plan');
   assert.equal(parsed.folder, 'Work/Ideas');
   assert.equal(parsed.content, 'just text');
+});
+
+test('a folder cut out of a block token (old title-splitting bug) is dropped on load', () => {
+  assert.equal(withoutLegacyJunkFolder('table+block{{"rows":[["Cost '), '');
+  assert.equal(withoutLegacyJunkFolder('Work/math+block{\\frac{1'), '');
+  assert.equal(withoutLegacyJunkFolder('Work\\x+block{y'), '');
+  assert.equal(withoutLegacyJunkFolder('Work/Ideas'), 'Work/Ideas');
+  assert.equal(withoutLegacyJunkFolder('block{ fans'), 'block{ fans');
+  assert.equal(withoutLegacyJunkFolder(undefined), '');
+
+  const junk = 'table+block{{"rows":[["Cost ';
+  const withMetadata = parseNoteFile(encodeNoteFile({ id: 'n1', title: ' unit"]]}}', content: 'x' }, junk), `${junk}/ unit.md`);
+  assert.equal(withMetadata.folder, '');
+  assert.equal(withMetadata.title, ' unit"]]}}');
+  assert.equal(parseNoteFile('plain', `${junk}/ unit.md`).folder, '');
+  assert.equal(parseNoteFile(encodeNoteFile({ id: 'n2', title: 'Plan' }, 'Work/Ideas'), 'Work/Ideas/Plan.md').folder, 'Work/Ideas');
 });
 
 test('broken metadata JSON leaves the whole file as content', () => {

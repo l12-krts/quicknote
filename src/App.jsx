@@ -20,6 +20,7 @@ import {
 import { shouldGuardDrop } from './lib/contentConvert';
 import { toast } from './lib/toast';
 import {
+  areVaultWritesDisabled,
   flushNotes,
   loadAppSettingsFromDisk,
   loadNotesFromDisk,
@@ -347,6 +348,9 @@ export default function App() {
   // The pending debounced save, and when its first unsaved edit happened.
   const saveTimerRef = useRef(null);
   const savePendingSinceRef = useRef(0);
+  // Problems found while loading, before any <Toaster /> is on screen:
+  // message -> toast options, shown once the app renders.
+  const startupToastsRef = useRef(new Map());
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
@@ -769,11 +773,18 @@ export default function App() {
       }
 
       let storedNotes = [];
+      let notesLoaded = false;
       try {
         storedNotes = await loadNotesFromDisk();
+        notesLoaded = true;
       } catch (error) {
-        // Keep app usable even if note loading fails.
+        // Keep the app usable, but never save: a save of this (empty) list
+        // would overwrite the local safety-net copy of the real notes.
         console.error('Failed to load notes from disk:', error);
+        startupToastsRef.current.set("Couldn't load your notes — nothing will be saved until QuickNote restarts", { tone: 'error', duration: 8000 });
+      }
+      if (notesLoaded && areVaultWritesDisabled()) {
+        startupToastsRef.current.set("Couldn't read the vault folder — showing the local copy; changes are kept locally, not saved to the vault", { tone: 'error', duration: 8000 });
       }
       const { scratchpad } = await launchOptionsPromise;
 
@@ -793,7 +804,7 @@ export default function App() {
       setNotes([freshNote, ...storedNotes]);
       setActiveNoteId(freshNote.id);
 
-      setHasLoadedNotes(true);
+      if (notesLoaded) setHasLoadedNotes(true);
       // Settings + notes are loaded — render the app now. The syntax
       // highlighter finishes in the background; the editor re-renders code
       // chips itself on `quicknote:highlighter-ready`.
@@ -813,6 +824,13 @@ export default function App() {
     };
     init();
   }, []);
+
+  // Runs after the first render's <Toaster /> (a child) has started listening.
+  useEffect(() => {
+    if (!isReady) return;
+    startupToastsRef.current.forEach((options, message) => toast(message, options));
+    startupToastsRef.current.clear();
+  }, [isReady]);
 
   // Debounced save (see SAVE_DEBOUNCE_MS): a burst of edits becomes one pass.
   useEffect(() => {
