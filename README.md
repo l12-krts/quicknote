@@ -95,8 +95,8 @@ Notes menu (`Ctrl + Space`):
 
 - `newnote` — Create a new note
 - `settings` — Open settings
-- `deleteall` — Delete all notes (asks for confirmation; `h`/`l`/arrows/`Tab` move between Cancel and Delete, `Enter` confirms, `Esc` cancels)
 - `quit` — Close QuickNote
+- `deleteall` — Delete all notes (asks for confirmation; `h`/`l`/arrows/`Tab` move between Cancel and Delete, `Enter` confirms, `Esc` cancels)
 
 ## Paste & Drag-and-Drop
 
