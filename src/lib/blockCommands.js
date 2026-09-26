@@ -48,6 +48,14 @@ export function canonicalBlockType(name) {
   return CANONICAL_TYPES.get(name) ?? name;
 }
 
+const HINTS = new Map(BLOCK_COMMANDS.map(({ type, hint }) => [type, hint]));
+
+// The block editor's title for a block type or alias: its autocomplete hint
+// (`table` → `Table with formulas`).
+export function blockHint(type) {
+  return HINTS.get(canonicalBlockType(type)) ?? `${type} block`;
+}
+
 // The block type Enter accepts in the open `:` autocomplete, or null to leave
 // Enter to the editor (a new line). Ordinary text can end in a word-start colon
 // (`Liste :`, `:p`), so Enter only accepts the suggestion the user picked with

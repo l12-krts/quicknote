@@ -126,6 +126,23 @@ function assetSource(content) {
   return raw;
 }
 
+// The picked-file JSON of an image / video / file / doc block (what
+// copyAssetToNoteFolder returns: { src, relativePath, title, mime, size, … }),
+// or null for anything else — a URL, a plain path, a document link's
+// { src, title }. The block editor shows such a file as a card.
+export function assetPayload(type, content) {
+  if (!ASSET_BLOCK_TYPES.has(type)) return null;
+  try {
+    const parsed = JSON.parse(String(content ?? ''));
+    if (parsed && typeof parsed === 'object' && typeof parsed.relativePath === 'string' && parsed.relativePath.trim()) {
+      return parsed;
+    }
+  } catch {
+    // A URL or a plain path.
+  }
+  return null;
+}
+
 // What Ctrl+O / the chip's "open" action opens for a block (canonical type):
 // { kind: 'url', value } for the browser, { kind: 'path', value } for an absolute
 // file path (the asset's native path, never its asset: URL), or null.

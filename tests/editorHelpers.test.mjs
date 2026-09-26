@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EXECUTABLE_EXTENSIONS,
+  assetPayload,
   autoPairEdit,
   getBlockOpenTarget,
   headingBreakText,
@@ -245,4 +246,36 @@ test('no space is doubled after existing whitespace or the # marker', () => {
   assert.equal(headingBreakText('# foo ', true), '');
   assert.equal(headingBreakText('# foo\t', true), '');
   assert.equal(headingBreakText('# ', true), '');
+});
+// ---- picked-file card in the block editor ------------------------------------
+
+const PICKED = {
+  src: 'C:\\n\\N.assets\\1-cat.png',
+  relativePath: 'vault/notes/N.assets/1-cat.png',
+  title: 'cat.png',
+  mime: 'image/png',
+  size: 2048
+};
+
+test('a picked file of an asset block is its payload', () => {
+  for (const type of ['image', 'video', 'file', 'doc']) {
+    assert.deepEqual(assetPayload(type, JSON.stringify({ ...PICKED, kind: type })), { ...PICKED, kind: type }, type);
+  }
+});
+
+test('only asset blocks show a picked file', () => {
+  assert.equal(assetPayload('code', JSON.stringify(PICKED)), null);
+  assert.equal(assetPayload('img', JSON.stringify(PICKED)), null, 'canonical types only');
+  assert.equal(assetPayload(null, JSON.stringify(PICKED)), null);
+});
+
+test('URLs, paths, document links and broken JSON are not a picked file', () => {
+  assert.equal(assetPayload('image', 'https://example.com/cat.png'), null);
+  assert.equal(assetPayload('file', 'C:\\files\\a.zip'), null);
+  assert.equal(assetPayload('doc', JSON.stringify({ src: 'https://example.com/a.pdf', title: 'a.pdf' })), null);
+  assert.equal(assetPayload('image', '{"relativePath":'), null);
+  assert.equal(assetPayload('image', ''), null);
+  assert.equal(assetPayload('image', 'null'), null);
+  assert.equal(assetPayload('image', JSON.stringify({ ...PICKED, relativePath: '  ' })), null);
+  assert.equal(assetPayload('image', JSON.stringify({ ...PICKED, relativePath: 42 })), null);
 });

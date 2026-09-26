@@ -6,6 +6,7 @@ import {
   BLOCK_COMMAND_PATTERN,
   MAX_BLOCK_SUGGESTIONS,
   SEPARATOR_COMMAND_PATTERN,
+  blockHint,
   canonicalBlockType,
   enterAcceptType,
   matchBlockCommands,
@@ -234,4 +235,18 @@ test('BLOCK_REGEX reads every canonical type and the old alias tokens', () => {
   assert.ok(types.includes('markdown'));
   assert.ok(types.includes('img'));
   assert.ok(types.includes('document'));
+});
+
+// ---- block editor title -------------------------------------------------------
+
+test('the block editor title is the autocomplete hint of the type', () => {
+  assert.equal(blockHint('table'), 'Table with formulas');
+  assert.equal(blockHint('image'), 'Image (file or URL)');
+  for (const { type, hint } of BLOCK_COMMANDS) assert.equal(blockHint(type), hint, type);
+});
+
+test('aliases get the title of their canonical type; unknown types a plain one', () => {
+  assert.equal(blockHint('img'), 'Image (file or URL)');
+  assert.equal(blockHint('latex'), 'LaTeX math');
+  assert.equal(blockHint('mystery'), 'mystery block');
 });

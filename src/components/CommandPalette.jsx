@@ -111,8 +111,10 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
       onOpenChange={setOpen}
       className="bg-black/0"
     >
-      <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_160ms_linear] bg-black/40 backdrop-blur-[2px]'>
-      <div className="fixed inset-0 flex items-center justify-center p-4 animate-[scalein_320ms_cubic-bezier(0.16,1,0.3,1)] z-50 overflow-hidden">
+      {/* Opened from the keyboard all the time, so the panel is there at once;
+          only the dim behind it fades in (static blur, see .qn-anim-backdrop). */}
+      <div className='qn-anim-backdrop fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]' />
+      <div className="fixed inset-0 flex items-center justify-center p-4 z-50 overflow-hidden">
       <Command value={activeValue} onValueChange={setActiveValue} className="qn-command !rounded-[32px] bg-zinc-900 border border-zinc-800 text-white p-4 w-full max-w-sm shadow-lg overflow-hidden">
         <Command.Input
           ref={inputRef}
@@ -131,7 +133,7 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
                 key={command.id}
                 value={command.id}
                 onSelect={() => runCommand(command.id)}
-                className="qn-command-item p-2 data-[selected=true]:bg-zinc-800 data-[selected=true]:text-zinc-100 flex items-center justify-between transition-colors duration-100"
+                className="qn-command-item p-2 data-[selected=true]:bg-zinc-800 data-[selected=true]:text-zinc-100 flex items-center justify-between"
               >
                 <div className="flex flex-col">
                   <span className="text-sm">{command.label}</span>
@@ -141,7 +143,6 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
           </Command.Group>
         </Command.List>
       </Command>
-      </div>
       </div>
     </Command.Dialog>
     

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -50,6 +50,13 @@ const MENU_COMMANDS = [
   { id: 'quit', label: 'quit', hint: 'Close QuickNote' },
   { id: 'deleteall', label: 'deleteall', hint: 'Delete all notes' }
 ];
+
+// Entering the notes menu, its first rows fade up one after another
+// (.qn-menu-enter in styles.css: 180ms, 25ms apart). The class is only on while
+// that plays, so keyboard moves, filtering and deletes never replay it.
+const MENU_ENTRANCE_ROWS = 8;
+// The last row's delay + duration, with slack for the first paint.
+const MENU_ENTRANCE_MS = (MENU_ENTRANCE_ROWS - 1) * 25 + 180 + 50;
 
 // How this process was launched: `quicknote --scratchpad`, or a relaunch with it
 // that arrived before the frontend was listening. Asked once per page load:
@@ -200,14 +207,16 @@ function SettingsPage({
   };
 
   return (
-    <div ref={rootRef} tabIndex={-1} onKeyDown={handleSettingsKeyDown} className="qn-shell qn-settings-shell">
-      <header className="qn-topbar">
+    // No title bar: the window's edge (this padding) and the topbar move it
+    // (see the notes menu).
+    <div ref={rootRef} tabIndex={-1} onKeyDown={handleSettingsKeyDown} className="qn-shell qn-settings-shell" data-tauri-drag-region>
+      <header className="qn-topbar" data-tauri-drag-region>
         <button type="button" className="qn-icon-button" onClick={onBack} aria-label="Back">
           <IoArrowBack />
         </button>
-        <div>
-          <h1 className="qn-title">Settings</h1>
-          <p className="qn-subtitle">Appearance and input preferences</p>
+        <div data-tauri-drag-region>
+          <h1 className="qn-title" data-tauri-drag-region>Settings</h1>
+          <p className="qn-subtitle" data-tauri-drag-region>Appearance and input preferences</p>
         </div>
       </header>
 
@@ -325,6 +334,7 @@ export default function App() {
   const [armedDeleteId, setArmedDeleteId] = useState(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
+  const [menuEntering, setMenuEntering] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('quicknote-theme') || 'dark');
   const [useMonospaceNotes, setUseMonospaceNotes] = useState(() => localStorage.getItem('quicknote-notes-monospace') !== 'false');
@@ -1086,6 +1096,18 @@ export default function App() {
     selected?.scrollIntoView({ block: 'nearest' });
   }, [menuSelectedIndex, view, filteredMenuNotes]);
 
+  // The menu's row entrance, once per visit. A layout effect, so the rows have
+  // their class before the menu is first painted (no flash of settled rows).
+  useLayoutEffect(() => {
+    if (view !== 'menu') return undefined;
+    setMenuEntering(true);
+    const timer = setTimeout(() => setMenuEntering(false), MENU_ENTRANCE_MS);
+    return () => {
+      clearTimeout(timer);
+      setMenuEntering(false);
+    };
+  }, [view]);
+
   useEffect(() => {
     if (renameOpen) {
       window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
@@ -1216,12 +1238,15 @@ export default function App() {
   if (view === 'menu') {
     return (
       <div style={{ cursor: isHidden ? 'none' : 'auto', height: '100vh' }}>
-      <div className="qn-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-6">
+      {/* No title bar: the window's edge (this padding) and the topbar move it.
+          Tauri drags only from the element pressed, so the topbar's text carries
+          the attribute too. */}
+      <div className="qn-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-6" data-tauri-drag-region>
         <div className="h-full flex flex-col gap-3">
-          <div className='qn-topbar'>
-            <div>
-              <h1 className='qn-title'>QuickNote</h1>
-              <p className="qn-subtitle">{notes.length} notes</p>
+          <div className='qn-topbar' data-tauri-drag-region>
+            <div data-tauri-drag-region>
+              <h1 className='qn-title' data-tauri-drag-region>QuickNote</h1>
+              <p className="qn-subtitle" data-tauri-drag-region>{notes.length} notes</p>
             </div>
             <button
               type="button"
@@ -1261,6 +1286,7 @@ export default function App() {
             )}
             {filteredMenuNotes.map((note, index) => {
               const isArmed = armedDeleteId === note.id;
+              const isEntering = menuEntering && index < MENU_ENTRANCE_ROWS;
               const hasContent = String(note.content || '').trim().length > 0;
               const preview = hasContent ? notePreviewText(note.content) : '';
               return (
@@ -1286,7 +1312,8 @@ export default function App() {
                     disarmDelete();
                     setMenuSelectedIndex(index);
                   }}
-                  className={`qn-note-row animate-[fadeup_200ms_${index * 10}ms_cubic-bezier(0.16,1,0.3,1)] ${
+                  style={isEntering ? { '--qn-stagger': index } : undefined}
+                  className={`qn-note-row ${isEntering ? 'qn-menu-enter' : ''} ${
                     index === menuSelectedIndex ? 'is-selected' : ''
                   } ${isArmed ? 'is-armed' : ''}`}
                 >
@@ -1365,8 +1392,8 @@ export default function App() {
           }}
         />
         {deleteAllOpen && (
-          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div className="qn-dialog w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleDeleteAllKeyDown}>
+          <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleDeleteAllKeyDown}>
               <div className="text-sm text-zinc-200 mb-3">
                 Delete all {notes.length} notes? This removes their files from the vault.
               </div>
@@ -1403,8 +1430,8 @@ export default function App() {
       </div>
 
       {renameOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="qn-dialog w-full max-w-md border border-zinc-700 bg-zinc-900 p-4">
+        <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4">
             <div className="text-sm text-zinc-200 mb-3">Rename note</div>
             <input
               ref={renameInputRef}

@@ -9,6 +9,7 @@ import { copyAssetToNoteFolder } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
 import {
+  assetPayload,
   autoPairEdit,
   getBlockOpenTarget,
   headingBreakText,
@@ -19,6 +20,7 @@ import {
 import {
   BLOCK_COMMAND_PATTERN,
   SEPARATOR_COMMAND_PATTERN,
+  blockHint,
   canonicalBlockType,
   enterAcceptType,
   matchBlockCommands,
@@ -83,6 +85,7 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-open-block', label: 'ctrl+o open block target' },
   { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
   { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' },
+  { id: 'noop-clear-asset', label: 'backspace / delete clear the picked file (image/file/video/doc editor)' },
   { id: 'noop-paste-plain', label: 'ctrl+shift+v paste as plain text' }
 ];
 
@@ -187,18 +190,20 @@ function getFileKind(data) {
   return 'file';
 }
 
+// The file chip's glyph text per getFileKind() kind (also the block editor's card).
+const FILE_GLYPH_LABELS = {
+  image: 'IMG',
+  video: 'VID',
+  audio: 'AUD',
+  exe: 'EXE',
+  document: 'DOC',
+  file: 'FILE'
+};
+
 function createFileGlyph(kind) {
   const glyph = document.createElement('span');
   glyph.className = 'qn-file-embed-glyph';
-  const labels = {
-    image: 'IMG',
-    video: 'VID',
-    audio: 'AUD',
-    exe: 'EXE',
-    document: 'DOC',
-    file: 'FILE'
-  };
-  glyph.textContent = labels[kind] || 'FILE';
+  glyph.textContent = FILE_GLYPH_LABELS[kind] || 'FILE';
   return glyph;
 }
 
@@ -1735,7 +1740,7 @@ function PieEditor({ value, onChange, onCommit, onCancel }) {
   return (
     <div ref={containerRef} className="flex flex-col gap-2 overflow-y-auto subtle-scrollbar max-h-[60vh] pr-2">
       {items.map((item, index) => (
-        <div key={index} className="qn-pie-row animate-[fadein_150ms_linear]">
+        <div key={index} className="qn-pie-row">
           <input
             className="qn-input qn-input-small qn-pie-label"
             placeholder={`Slice ${index + 1}`}
@@ -1973,7 +1978,7 @@ function TableEditor({ value, onChange, onCommit, onCancel }) {
           <span className="qn-table-delspacer" />
         </div>
         {table.rows.map((row, rowIndex) => (
-          <div key={rowIndex} className="qn-table-editor-row animate-[fadein_150ms_linear]">
+          <div key={rowIndex} className="qn-table-editor-row">
             <span className="qn-table-rowhead">{rowIndex + 1}</span>
             {columns.map((colIndex) => (
               <input
@@ -2106,6 +2111,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
   const editorRef = useRef(null);
   const blockInputRef = useRef(null);
+  const assetCardRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const videoInputRef = useRef(null);
@@ -2382,6 +2388,14 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     return !content.trim() && !isFocused && !editingBlock;
   }, [content, isFocused, editingBlock]);
 
+  // The picked file of an image / video / file / doc block, shown in the block
+  // editor as a card instead of its JSON (null: the textarea, for URLs / text).
+  const assetCard = useMemo(() => assetPayload(editingBlock, blockContent), [editingBlock, blockContent]);
+  const showsAssetCard = Boolean(assetCard);
+  // The same glyph, title and size as the file chip (a doc block is always a document).
+  const assetCardKind = assetCard && (editingBlock === 'doc' ? 'document' : getFileKind(assetCard));
+  const assetCardTitle = assetCard && String(assetCard.title || assetCard.relativePath.split('/').pop() || 'file');
+
   useEffect(() => {
     const onHighlighterReady = () => {
       forceNextRenderRef.current = true;
@@ -2427,13 +2441,16 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   }, [content, highlighterRenderTick]);
 
   useEffect(() => {
-    if (editingBlock && blockInputRef.current) {
-      blockInputRef.current.focus();
+    // The asset card and the textarea take each other's place (a file is
+    // picked, Backspace clears it): whichever is showing takes the focus.
+    const input = assetCardRef.current || blockInputRef.current;
+    if (editingBlock && input) {
+      input.focus();
       window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
     } else if (!editingBlock) {
       window.dispatchEvent(new CustomEvent('quicknote:show-cursor'));
     }
-  }, [editingBlock]);
+  }, [editingBlock, showsAssetCard]);
 
   // Opening a note (first mount or switching notes) starts at the end. Declared
   // after the content effect so this frame runs after its caret restore. A note
@@ -2730,7 +2747,8 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         kind: type
       });
       setBlockContent(payload);
-      requestAnimationFrame(() => blockInputRef.current?.focus());
+      // The card (a replacement keeps it showing, so its effect doesn't run again).
+      requestAnimationFrame(() => (assetCardRef.current || blockInputRef.current)?.focus());
     } catch (error) {
       console.error('Failed to copy asset into note folder:', error);
       toast('Could not copy that file into the note folder.', { tone: 'error' });
@@ -3173,6 +3191,23 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     pickButtonRef.current.click();
   };
 
+  // The asset card: Backspace / Delete clear the picked file (back to the empty
+  // textarea, which the focus effect focuses), Tab or Enter insert the block,
+  // Esc cancels. Ctrl+O reaches handleBlockModalKeyDown to pick a replacement.
+  const handleAssetCardKeyDown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      setBlockContent('');
+    } else if (e.key === 'Tab' || e.key === 'Enter') {
+      e.preventDefault();
+      commitBlock();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelBlockEditing();
+    }
+  };
+
   // Anchors inside chips (link, embed bar, file/doc actions, links rendered in
   // md / spoiler bodies) must never navigate the webview: open them outside.
   const handleEditorClick = (e) => {
@@ -3196,7 +3231,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
   return (
     <div className={`qn-editor h-full relative overflow-hidden${dropActive ? ' qn-editor-dropping' : ''}`}>
-        <div className={`absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none transition-all duration-250 ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
+        <div className={`qn-editor-placeholder absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
           Write your note… type : for blocks · Ctrl+Space for commands
         </div>
       <div
@@ -3229,6 +3264,9 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         onScroll={() => refreshAutocomplete()}
         className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
       />
+
+      {/* No title bar: this strip along the top edge moves the window. */}
+      <div className="qn-drag-strip" data-tauri-drag-region aria-hidden="true" />
 
       {currentNote?.scratch && (
         <div className="qn-pill qn-scratch-pill">Scratchpad · not saved</div>
@@ -3264,12 +3302,12 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       )}
 
       {editingBlock && (
-        <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_190ms_linear] bg-black/50 z-50' onKeyDown={handleBlockModalKeyDown}>
-        <div className="absolute inset-0 flex items-center justify-center p-6 animate-[scalein_320ms_cubic-bezier(0.16,1,0.3,1)]">
+        <div className='qn-anim-overlay fixed inset-0 flex items-center justify-center p-4 bg-black/50 z-50' onKeyDown={handleBlockModalKeyDown}>
+        <div className="qn-anim-panel absolute inset-0 flex items-center justify-center p-6">
           <div className="qn-dialog w-full h-full border border-zinc-800 bg-zinc-900 p-6 flex flex-col">
-            <div className="text-xs text-zinc-400/70 mb-2 flex justify-between">
-              <span>{editingBlock.toUpperCase()} BLOCK</span>
-              <span>{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
+            <div className="mb-2 flex items-baseline justify-between gap-3">
+              <span className="qn-block-modal-title">{blockHint(editingBlock)}</span>
+              <span className="text-xs text-zinc-500 whitespace-nowrap">{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
             </div>
             {(editingBlock === 'image' || editingBlock === 'file' || editingBlock === 'video' || editingBlock === 'doc') && (
               <div className="flex items-center gap-2 mb-3">
@@ -3293,12 +3331,14 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
                     Pick document
                   </button>
                 )}
-                <span className="text-xs text-zinc-500">
-                  {editingBlock === 'image' ? 'Ctrl+O to pick an image, or type a URL.'
-                    : editingBlock === 'video' ? 'Ctrl+O to pick a video, or paste a YouTube link / video URL.'
-                    : editingBlock === 'doc' ? 'Ctrl+O to pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
-                    : 'Ctrl+O to pick a local file to copy beside this note.'}
-                </span>
+                {!assetCard && (
+                  <span className="text-xs text-zinc-500">
+                    {editingBlock === 'image' ? 'Ctrl+O to pick an image, or type a URL.'
+                      : editingBlock === 'video' ? 'Ctrl+O to pick a video, or paste a YouTube link / video URL.'
+                      : editingBlock === 'doc' ? 'Ctrl+O to pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
+                      : 'Ctrl+O to pick a local file to copy beside this note.'}
+                  </span>
+                )}
               </div>
             )}
 
@@ -3308,6 +3348,24 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
               <TableEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
             ) : editingBlock === 'spoiler' ? (
               <SpoilerEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : assetCard ? (
+              <div
+                ref={assetCardRef}
+                tabIndex={0}
+                role="group"
+                aria-label={`${assetCardTitle}: Ctrl+O replace, Backspace clear, Tab insert, Esc cancel`}
+                className="qn-asset-card"
+                onKeyDown={handleAssetCardKeyDown}
+              >
+                <span className={`qn-file-embed-preview qn-file-kind-${assetCardKind}`} aria-hidden="true">
+                  <span className="qn-file-embed-glyph">{FILE_GLYPH_LABELS[assetCardKind] || 'FILE'}</span>
+                </span>
+                <span className="qn-file-embed-body">
+                  <span className="qn-file-embed-title">{assetCardTitle}</span>
+                  <span className="qn-file-embed-meta">{formatBytes(assetCard.size) || assetCardKind.toUpperCase()}</span>
+                </span>
+                <span className="qn-asset-card-hint" aria-hidden="true">Ctrl+O replace · Backspace clear · Tab insert · Esc cancel</span>
+              </div>
             ) : (
               <textarea
                 ref={blockInputRef}

@@ -96,40 +96,58 @@
 @keyframes scalein {
   from {
     opacity: 0;
-    filter: blur(10px) brightness(1.7);
-    transform: scale(0.75) rotateX(-25deg);
+    transform: scale(0.96);
   }
   to {
     opacity: 1;
-    filter: blur(0) brightness(1);
-    transform: scale(1) rotateX(0);
+    transform: scale(1);
   }
 }
 
 @keyframes fadein {
   from {
     opacity: 0;
-    backdrop-filter: blur(0);
   }
   to {
     opacity: 1;
-    backdrop-filter: blur(2px);
   }
 }
-
 
 @keyframes fadeup {
   from {
     opacity: 0;
-    filter: blur(10px) brightness(1.7);
-    transform: translateY(32px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    filter: blur(0) brightness(1);
     transform: translateY(0);
   }
 }
+
+/* Occasional UI (block editor, rename / confirm dialogs): the scrim fades in,
+   the panel scales up from 0.96. They close at once (exits beat enters). */
+.qn-anim-overlay {
+  animation: fadein 150ms var(--qn-ease-out);
+}
+
+.qn-anim-panel {
+  animation: scalein 200ms var(--qn-ease-out);
+}
+
+/* Command palettes are opened from the keyboard all day: the panel is there
+   at once, only the dim behind it fades (opacity, under 100ms). */
+.qn-anim-backdrop {
+  animation: fadein 90ms var(--qn-ease-out);
+}
+
+/* Notes menu: the first 8 rows fade up once per visit to the menu. App.jsx
+   sets the class and --qn-stagger (the row index) only while the menu is being
+   entered, so keyboard moves, filtering and deletes never replay it. */
+.qn-menu-enter {
+  animation: fadeup 180ms var(--qn-ease-out) backwards;
+  animation-delay: calc(var(--qn-stagger, 0) * 25ms);
+}
+
 /* Developer-first defaults */
 
 html, body, #root {
@@ -144,7 +162,7 @@ body {
 }
 
 #root {
-  animation: fadeup var(--qn-smooth) cubic-bezier(0.22, 1, 0.36, 1);
+  animation: fadeup var(--qn-smooth) var(--qn-ease-out);
 }
 
 .qn-shell,
@@ -191,14 +209,25 @@ body {
   background: color-mix(in srgb, var(--qn-surface) 88%, var(--qn-bg));
   color: var(--qn-text-soft);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--qn-text) 7%, transparent);
-  transition: all 0.2s ease-out;
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
 }
 
 .qn-icon-button:active,
 .qn-button:active {
   background: color-mix(in srgb, var(--qn-surface));
   color: var(--qn-text);
-  transform: scale(0.9);
+  transform: scale(0.97);
+}
+
+/* The same press feedback on the other pressables. */
+.qn-theme-option:active,
+.qn-setting-row:active {
+  transform: scale(0.97);
+}
+
+/* A menu row doesn't shrink when it's its delete button that is pressed. */
+.qn-note-row:active:not(:has(button:active)) {
+  transform: scale(0.97);
 }
 
 .qn-icon-button {
@@ -230,13 +259,16 @@ body {
   border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
 }
 
-.qn-icon-button:hover,
-.qn-button:hover,
-.qn-theme-option:hover,
-.qn-setting-row:hover,
-.qn-note-row:hover {
-  background: var(--qn-surface-2);
-  color: var(--qn-text);
+/* Hover effects only where there is a real hover (not a tap that sticks). */
+@media (hover: hover) and (pointer: fine) {
+  .qn-icon-button:hover,
+  .qn-button:hover,
+  .qn-theme-option:hover,
+  .qn-setting-row:hover,
+  .qn-note-row:hover {
+    background: var(--qn-surface-2);
+    color: var(--qn-text);
+  }
 }
 
 .qn-icon-button:focus-visible,
@@ -259,6 +291,8 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 72%, transparent);
   text-align: left;
+  /* Only the press animates: j/k selection and d-arming change at once. */
+  transition: transform 140ms var(--qn-ease-out);
 }
 
 .qn-note-row.is-selected {
@@ -300,6 +334,30 @@ body {
   background: var(--qn-bg);
   pointer-events: none;
   user-select: none;
+}
+
+/* The window has no title bar: the editor's top edge moves it (in the menu and
+   settings, their padding and topbar do). 10px, inside the note's 24px top
+   padding and clear of the scrollbar; above the note only — below the pill
+   (20), the drop overlay (30), the `:` autocomplete (40) and dialogs (50). */
+.qn-drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 12px;
+  height: 10px;
+  z-index: 10;
+}
+
+/* Files dragged in over the top edge still land in the note. */
+.qn-editor-dropping .qn-drag-strip {
+  pointer-events: none;
+}
+
+/* Empty-note hint. It follows the editor's focus (palettes, blocks), so it
+   only fades, briefly. */
+.qn-editor-placeholder {
+  transition: opacity 100ms var(--qn-ease-out);
 }
 
 .qn-editor {
@@ -534,8 +592,10 @@ body {
   border-radius: var(--qn-radius-sm);
 }
 
-.qn-file-embed-inner:hover {
-  background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .qn-file-embed-inner:hover {
+    background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+  }
 }
 
 .qn-file-embed-preview {
@@ -610,16 +670,62 @@ body {
   transition: opacity var(--qn-fast) ease;
 }
 
-.qn-file-embed-inner:hover .qn-file-embed-actions,
 .qn-file-embed:focus-within .qn-file-embed-actions,
 .qn-file-embed[data-caret-adjacent] .qn-file-embed-actions {
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-file-embed-inner:hover .qn-file-embed-actions {
+    opacity: 1;
+  }
 }
 
 .qn-file-embed-action {
   color: var(--qn-accent);
   font-size: 0.72rem;
   text-decoration: underline;
+}
+
+/* ---- Block editor ------------------------------------------------------- */
+/* Header: the block's name (its `:` autocomplete hint) at the title weight. */
+.qn-block-modal-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A picked file (image / video / file / doc) in place of its JSON: the file
+   chip's glyph, title and size, plus the keys that act on it. */
+.qn-asset-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--qn-border);
+  border-radius: var(--qn-radius-sm);
+  background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+  outline: none;
+  transition: border-color var(--qn-fast) ease, box-shadow var(--qn-fast) ease;
+}
+
+/* It is the only thing to act on, so it always shows its focus (like .qn-input). */
+.qn-asset-card:focus {
+  border-color: var(--qn-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--qn-accent) 20%, transparent);
+}
+
+.qn-asset-card-hint {
+  grid-column: 1 / -1;
+  color: var(--qn-muted);
+  font-size: 0.72rem;
 }
 
 /* ---- Video block -------------------------------------------------------- */
@@ -761,9 +867,14 @@ body {
   display: none;
 }
 
-.qn-spoiler-summary:hover,
 .qn-spoiler-summary:focus-visible {
   background: var(--qn-surface-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-spoiler-summary:hover {
+    background: var(--qn-surface-2);
+  }
 }
 
 .qn-spoiler-caret {
@@ -996,6 +1107,7 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 74%, var(--qn-bg));
   color: var(--qn-text-soft);
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
 }
 
 .qn-theme-option {
@@ -1186,8 +1298,10 @@ textarea {
   border-radius: 9999px;
 }
 
-.subtle-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .subtle-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(161, 161, 170, 0.42);
+  }
 }
 
 .bg-zinc-950 { background-color: var(--qn-bg) !important; }
@@ -1204,21 +1318,27 @@ textarea {
 .border-zinc-700,
 .border-zinc-800 { border-color: var(--qn-border) !important; }
 
-.hover\:bg-zinc-700:hover,
-.hover\:bg-zinc-800:hover,
-.hover\:bg-zinc-900:hover { background-color: var(--qn-surface-2) !important; }
-
 .text-blue-300,
 .text-blue-400 { color: var(--qn-accent) !important; }
-.hover\:text-blue-300:hover,
-.hover\:text-blue-400:hover { color: var(--qn-accent-soft) !important; }
 
+/* Tailwind's own hover: variants are gated the same way (tailwind.config.js
+   future.hoverOnlyWhenSupported). */
+@media (hover: hover) and (pointer: fine) {
+  .hover\:bg-zinc-700:hover,
+  .hover\:bg-zinc-800:hover,
+  .hover\:bg-zinc-900:hover { background-color: var(--qn-surface-2) !important; }
+
+  .hover\:text-blue-300:hover,
+  .hover\:text-blue-400:hover { color: var(--qn-accent-soft) !important; }
+}
+
+/* Palette items ([cmdk-item]) are not listed: the selection moves with the
+   arrows / j / k constantly, so its highlight follows at once. */
 button,
 a,
 input,
 textarea,
 [contenteditable='true'],
-[cmdk-item],
 [cmdk-input],
 [cmdk-dialog] {
   transition:
@@ -1238,9 +1358,31 @@ textarea,
   color: var(--qn-accent) !important;
 }
 
+/* Reduced motion (the system setting, or the app's own switch below): nothing
+   moves. Dialogs only fade (opacity), menu rows just appear, presses don't
+   shrink. Toasts and the drop overlay have their own rules next to them. */
 @media (prefers-reduced-motion: reduce) {
   #root {
     animation: none;
+  }
+
+  .qn-anim-panel {
+    animation-name: fadein;
+  }
+
+  .qn-menu-enter {
+    animation: none;
+  }
+
+  .qn-icon-button:active,
+  .qn-button:active,
+  .qn-theme-option:active,
+  .qn-setting-row:active {
+    transform: none;
+  }
+
+  .qn-note-row:active:not(:has(button:active)) {
+    transform: none;
   }
 
   button,
@@ -1248,7 +1390,6 @@ textarea,
   input,
   textarea,
   [contenteditable='true'],
-  [cmdk-item],
   [cmdk-input],
   [cmdk-dialog] {
     transition: none;
@@ -1257,6 +1398,31 @@ textarea,
 
 :root[data-reduced-motion='true'] #root {
   animation: none;
+}
+
+/* The same fades as above, kept at their normal length past the 1ms rule below. */
+:root[data-reduced-motion='true'] .qn-anim-overlay {
+  animation-duration: 150ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-anim-panel {
+  animation-name: fadein;
+  animation-duration: 200ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-menu-enter {
+  animation: none;
+}
+
+:root[data-reduced-motion='true'] .qn-icon-button:active,
+:root[data-reduced-motion='true'] .qn-button:active,
+:root[data-reduced-motion='true'] .qn-theme-option:active,
+:root[data-reduced-motion='true'] .qn-setting-row:active {
+  transform: none;
+}
+
+:root[data-reduced-motion='true'] .qn-note-row:active:not(:has(button:active)) {
+  transform: none;
 }
 
 :root[data-reduced-motion='true'] *,
