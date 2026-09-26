@@ -2609,7 +2609,17 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     applyTransfer(resolveTransfer({ ...transfer, autoConvert, plainOnly }), transfer.files, range);
   };
 
-  const handleEditorDragStart = () => {
+  // A drag inside the note moves text or chips (the browser's own move). An
+  // image or link inside a chip is not dragged on its own — dropped back it
+  // would land as a stray <img> / <a> copy — unless the selection holds it.
+  const handleEditorDragStart = (e) => {
+    const source = e.target instanceof Element ? e.target : e.target?.parentElement;
+    const selection = window.getSelection();
+    const selected = Boolean(source && selection && !selection.isCollapsed && selection.containsNode(source, true));
+    if (source?.closest('[data-block-type]') && !selected) {
+      e.preventDefault();
+      return;
+    }
     internalDragRef.current = true;
   };
 
