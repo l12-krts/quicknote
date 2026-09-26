@@ -8,7 +8,14 @@ import { marked } from 'marked';
 import { copyAssetToNoteFolder } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
-import { autoPairEdit, getBlockOpenTarget, isExternalUrl, matchTrailingCommand } from '../lib/editorHelpers';
+import {
+  autoPairEdit,
+  getBlockOpenTarget,
+  headingBreakText,
+  isExecutablePath,
+  isExternalUrl,
+  matchTrailingCommand
+} from '../lib/editorHelpers';
 
 import { IoTrash } from 'react-icons/io5';
 
@@ -114,8 +121,14 @@ function asAssetSrc(value) {
 
 // Open a chip's target outside the webview (target="_blank" does nothing in
 // Tauri): URLs in the system browser, asset files with their default app.
+// Programs and scripts are never run — they are shown in their folder instead.
 async function openBlockTarget(target) {
   if (!target) return;
+  if (target.kind === 'path' && isExecutablePath(target.value)) {
+    toast('Programs are shown in their folder, not run.');
+    await revealBlockTarget(target);
+    return;
+  }
   try {
     if (target.kind === 'url') {
       await invoke('plugin:opener|open_url', { url: target.value });
@@ -147,7 +160,7 @@ function getFileKind(data) {
   if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(extension)) return 'image';
   if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(extension)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'ogg', 'm4a'].includes(extension)) return 'audio';
-  if (['exe', 'msi', 'app', 'bat', 'cmd'].includes(extension)) return 'exe';
+  if (isExecutablePath(title)) return 'exe';
   if (['md', 'txt', 'pdf', 'doc', 'docx', 'rtf'].includes(extension)) return 'document';
   return 'file';
 }
@@ -1037,6 +1050,24 @@ function parseContentToNodes(content) {
   return nodes;
 }
 
+// Whether a node shows anything: non-blank text or a block chip.
+function nodeHasContent(node) {
+  if (node.nodeType === Node.TEXT_NODE) return /\S/.test(node.textContent || '');
+  if (node.nodeType !== Node.ELEMENT_NODE) return false;
+  if (node.hasAttribute('data-block-type') || node.querySelector('[data-block-type]')) return true;
+  return /\S/.test(node.textContent || '');
+}
+
+// Whether anything with content follows `node` inside `container`.
+function hasContentAfter(node, container) {
+  for (let current = node; current && current !== container; current = current.parentNode) {
+    for (let sibling = current.nextSibling; sibling; sibling = sibling.nextSibling) {
+      if (nodeHasContent(sibling)) return true;
+    }
+  }
+  return false;
+}
+
 function serializeEditor(root) {
   if (!root) return '';
   let result = '';
@@ -1045,7 +1076,7 @@ function serializeEditor(root) {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent || '';
       // A Markdown heading is exactly one line.
-      result += context.inHeading ? text.replace(/\n/g, ' ') : text;
+      result += context.heading ? text.replace(/\n/g, ' ') : text;
       return;
     }
 
@@ -1060,7 +1091,8 @@ function serializeEditor(root) {
     }
 
     if (el.tagName === 'BR') {
-      if (!context.inHeading) result += '\n';
+      // Inside a heading a break is a space between words, nothing when trailing.
+      result += context.heading ? headingBreakText(result, hasContentAfter(el, context.heading)) : '\n';
       return;
     }
 
@@ -1103,16 +1135,24 @@ function serializeEditor(root) {
     const headingLevelAttr = el.getAttribute('data-heading-level');
     if (/^H[1-6]$/.test(el.tagName) || headingLevelAttr) {
       const level = Math.min(6, Math.max(1, Number(headingLevelAttr || el.tagName[1]) || 1));
-      // `## text` on its own line; <br>s and nested lines inside it are dropped
-      // (see inHeading) so the heading never spills onto a second line.
+      // `## text` on its own line; <br>s and nested lines inside it become
+      // spaces (see context.heading) so the heading never spills onto a second line.
       if (result && !result.endsWith('\n')) result += '\n';
       result += `${'#'.repeat(level)} `;
-      el.childNodes.forEach((child) => walk(child, { ...context, inHeading: true }));
+      el.childNodes.forEach((child) => walk(child, { ...context, heading: el }));
       result += '\n';
       return;
     }
 
-    const isLineContainer = (el.tagName === 'DIV' || el.tagName === 'P') && !context.inHeading;
+    const isLineContainer = el.tagName === 'DIV' || el.tagName === 'P';
+    if (isLineContainer && context.heading) {
+      // A nested line in a heading is set off by spaces, never newlines.
+      if (nodeHasContent(el)) result += headingBreakText(result, true);
+      el.childNodes.forEach((child) => walk(child, context));
+      result += headingBreakText(result, hasContentAfter(el, context.heading));
+      return;
+    }
+
     const before = result.length;
     el.childNodes.forEach((child) => walk(child, context));
 

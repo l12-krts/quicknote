@@ -58,6 +58,39 @@ export function autoPairEdit(value, selectionStart, selectionEnd, key) {
   return { value: text.slice(0, start) + key + close + text.slice(start), ...caret(start + 1) };
 }
 
+// ---- Heading serialization ---------------------------------------------------
+
+// What a <br> or nested line inside a heading turns into: a Markdown heading is
+// one line, so a break becomes a single space when more content follows (never
+// doubled after whitespace or the `# ` marker) and nothing when it is trailing.
+export function headingBreakText(textSoFar, contentFollows) {
+  if (!contentFollows) return '';
+  return /\s$/.test(String(textSoFar ?? '')) ? '' : ' ';
+}
+
+// ---- Executables -------------------------------------------------------------
+
+// Opening one of these hands it to the OS, which would run it. Attachments copied
+// in lose Mark-of-the-Web, so nothing would warn first.
+export const EXECUTABLE_EXTENSIONS = new Set([
+  'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'msc', 'lnk',
+  'reg', 'jar', 'app', 'sh', 'run', 'appimage', 'desktop', 'cpl', 'pif', 'url', 'appref-ms', 'chm',
+  'application', 'inf', 'scf'
+]);
+
+function extensionOf(name) {
+  const dot = name.lastIndexOf('.');
+  return dot === -1 ? '' : name.slice(dot + 1).toLowerCase();
+}
+
+// Whether a file path (or name) is a program or script the OS would execute.
+// Windows ignores trailing dots/spaces, and `name.exe:stream` is still name.exe.
+export function isExecutablePath(path) {
+  const name = String(path ?? '').replace(/[\\/.\s]+$/, '').split(/[\\/]/).pop() || '';
+  const beforeStream = name.split(':')[0].replace(/[.\s]+$/, '');
+  return EXECUTABLE_EXTENSIONS.has(extensionOf(name)) || EXECUTABLE_EXTENSIONS.has(extensionOf(beforeStream));
+}
+
 // ---- What a chip opens -------------------------------------------------------
 
 const EXTERNAL_URL = /^(?:https?:\/\/|mailto:|tel:)/i;

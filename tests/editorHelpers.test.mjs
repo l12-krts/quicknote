@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EXECUTABLE_EXTENSIONS,
   autoPairEdit,
   getBlockOpenTarget,
+  headingBreakText,
+  isExecutablePath,
   isExternalUrl,
   matchTrailingCommand,
   toExternalUrl
@@ -161,4 +164,85 @@ test('toExternalUrl mirrors the link chip href rules', () => {
   assert.equal(toExternalUrl('tel:+30210'), 'tel:+30210');
   assert.equal(toExternalUrl('asset://localhost/x'), null);
   assert.equal(toExternalUrl('   '), null);
+});
+
+// ---- executables are never opened --------------------------------------------
+
+const RULED_EXTENSIONS = [
+  'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'msc', 'lnk',
+  'reg', 'jar', 'app', 'sh', 'run', 'appimage', 'desktop', 'cpl', 'pif', 'url', 'appref-ms', 'chm',
+  'application', 'inf', 'scf'
+];
+
+test('the executable list is exactly the ruled set', () => {
+  assert.deepEqual([...EXECUTABLE_EXTENSIONS].sort(), [...RULED_EXTENSIONS].sort());
+});
+
+test('every ruled extension counts as executable, in any case', () => {
+  for (const ext of RULED_EXTENSIONS) {
+    assert.equal(isExecutablePath(`C:\\vault\\N.assets\\1-thing.${ext}`), true, ext);
+    assert.equal(isExecutablePath(`/vault/N.assets/1-thing.${ext.toUpperCase()}`), true, ext.toUpperCase());
+  }
+  assert.equal(isExecutablePath('C:\\x\\Setup.ExE'), true);
+  assert.equal(isExecutablePath('/x/Tool.AppImage'), true);
+});
+
+test('Windows and Unix asset paths use only the last segment', () => {
+  assert.equal(isExecutablePath('C:\\Users\\me\\AppData\\Roaming\\app\\vault\\notes\\N.assets\\1-setup.exe'), true);
+  assert.equal(isExecutablePath('/home/me/.local/share/app/vault/notes/N.assets/1-run.sh'), true);
+  assert.equal(isExecutablePath('C:\\odd.exe\\readme.txt'), false);
+  assert.equal(isExecutablePath('/odd.sh/notes.md'), false);
+});
+
+test('trailing dots, spaces and separators do not hide an executable', () => {
+  assert.equal(isExecutablePath('C:\\x\\evil.exe.'), true);
+  assert.equal(isExecutablePath('C:\\x\\evil.exe . .'), true);
+  assert.equal(isExecutablePath('C:\\x\\evil.bat   '), true);
+  assert.equal(isExecutablePath('/Applications/Thing.app/'), true);
+});
+
+test('an NTFS stream suffix does not hide an executable', () => {
+  assert.equal(isExecutablePath('C:\\x\\evil.exe::$DATA'), true);
+  assert.equal(isExecutablePath('C:\\x\\evil.exe:hidden'), true);
+});
+
+test('only the final extension decides', () => {
+  assert.equal(isExecutablePath('C:\\x\\report.pdf.exe'), true);
+  assert.equal(isExecutablePath('C:\\x\\setup.exe.pdf'), false);
+});
+
+test('ordinary documents and media are not executable', () => {
+  for (const name of ['a.pdf', 'b.PNG', 'c.txt', 'd.md', 'e.docx', 'f.mp4', 'g.jpeg', 'README', 'archive.tar.gz']) {
+    assert.equal(isExecutablePath(`C:\\vault\\N.assets\\1-${name}`), false, name);
+  }
+  assert.equal(isExecutablePath('C:\\x\\notjs.json'), false);
+  assert.equal(isExecutablePath('C:\\x\\.bashrc'), false);
+  assert.equal(isExecutablePath(''), false);
+  assert.equal(isExecutablePath(null), false);
+});
+
+test('asset URLs arrive decoded to a path, which is then checked', () => {
+  const path = 'C:\\notes\\N.assets\\1-installer.msi';
+  const target = getBlockOpenTarget('file', `http://asset.localhost/${encodeURIComponent(path)}`);
+  assert.deepEqual(target, { kind: 'path', value: path });
+  assert.equal(isExecutablePath(target.value), true);
+  const json = JSON.stringify({ src: 'C:\\n\\N.assets\\1-run.ps1', title: 'harmless.pdf' });
+  assert.equal(isExecutablePath(getBlockOpenTarget('file', json).value), true, 'src decides, not title');
+});
+
+// ---- line breaks inside a heading --------------------------------------------
+
+test('a line break inside a heading becomes one space before more content', () => {
+  assert.equal(headingBreakText('# foo', true), ' ');
+  assert.equal(headingBreakText('## foo **bar**', true), ' ');
+});
+
+test('a trailing heading line break adds nothing', () => {
+  assert.equal(headingBreakText('# foo', false), '');
+});
+
+test('no space is doubled after existing whitespace or the # marker', () => {
+  assert.equal(headingBreakText('# foo ', true), '');
+  assert.equal(headingBreakText('# foo\t', true), '');
+  assert.equal(headingBreakText('# ', true), '');
 });
