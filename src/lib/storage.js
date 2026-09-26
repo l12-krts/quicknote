@@ -5,6 +5,7 @@ import {
   readDir,
   readTextFile,
   remove,
+  rename,
   writeFile,
   writeTextFile
 } from '@tauri-apps/plugin-fs';
@@ -31,6 +32,9 @@ const NOTES_STORAGE_KEY = 'quicknote-notes-fallback';
 const NOTES_SYNCED_STORAGE_KEY = 'quicknote-notes-synced';
 const SETTINGS_STORAGE_KEY = 'quicknote-settings-fallback';
 const THEMES_STORAGE_KEY = 'quicknote-themes-fallback';
+// Suffix of the temp file a note is written to before it replaces the note.
+const TMP_NOTE_SUFFIX = '.qn-tmp';
+const SAVE_PASS_WATCHDOG_MS = 10000;
 
 function writeFallback(key, value) {
   try {
@@ -150,6 +154,32 @@ async function noteFileExists(relativePath) {
   }
 }
 
+// Replace a note file atomically: write '<file>.qn-tmp' beside it, then rename it
+// over the note, so an interrupted write (crash, power loss, the close timeout)
+// leaves the previous version intact instead of a truncated file. If the rename
+// fails (e.g. the note is locked by another program), fall back to writing in
+// place; `onWriteInPlace` runs first, since that write can leave a partial file.
+async function writeNoteFile(relativePath, text, onWriteInPlace) {
+  const finalPath = `${NOTES_DIR}/${relativePath}`;
+  const tmpPath = `${finalPath}${TMP_NOTE_SUFFIX}`;
+  await writeTextFile(tmpPath, text, { baseDir: BaseDirectory.AppData });
+
+  try {
+    await rename(tmpPath, finalPath, {
+      oldPathBaseDir: BaseDirectory.AppData,
+      newPathBaseDir: BaseDirectory.AppData
+    });
+  } catch (renameError) {
+    console.warn(`[Storage] Could not replace '${relativePath}' atomically, writing in place:`, renameError);
+    onWriteInPlace();
+    try {
+      await writeTextFile(finalPath, text, { baseDir: BaseDirectory.AppData });
+    } finally {
+      await remove(tmpPath, { baseDir: BaseDirectory.AppData }).catch(() => {});
+    }
+  }
+}
+
 async function readJsonFile(path, fallbackKey, fallbackValue) {
   try {
     const raw = await readTextFile(path, { baseDir: BaseDirectory.AppData });
@@ -203,6 +233,9 @@ let lastCleanupSignature = null;
 // `referencedContent`: extra content strings (not persisted) whose asset
 // references must stay alive, e.g. scratch notes.
 export function saveNotesToDisk(notes, referencedContent = []) {
+  // Safety net first, synchronously: localStorage mirrors every requested state,
+  // even while a disk pass is slow or hung (a hung IPC call never settles).
+  writeFallback(NOTES_STORAGE_KEY, JSON.stringify({ version: 2, notes: notes || [] }));
   pendingSave = { notes, referencedContent };
   noteSaveQueue = noteSaveQueue.then(flushNoteSave).catch((error) => {
     // Keep the chain alive: a rejected link would silently skip every later save.
@@ -222,15 +255,19 @@ async function flushNoteSave() {
   const { notes, referencedContent } = pendingSave;
   pendingSave = null;
 
-  // Safety net first: localStorage always mirrors the latest notes, even if
-  // every disk operation below fails.
-  writeFallback(NOTES_STORAGE_KEY, JSON.stringify({ version: 2, notes: notes || [] }, null, 2));
+  // A pass stuck on a call that never settles would otherwise fail silently.
+  // It keeps running (passes never overlap); the user just gets told.
+  const watchdog = setTimeout(() => {
+    reportSaveStatus(1, 'Saving to the vault is taking unusually long');
+  }, SAVE_PASS_WATCHDOG_MS);
 
   try {
     await performSaveNotes(notes || [], referencedContent || []);
   } catch (error) {
     console.error('[Storage] Failed to persist notes to disk:', error);
     reportSaveStatus(1, error);
+  } finally {
+    clearTimeout(watchdog);
   }
 }
 
@@ -279,11 +316,12 @@ async function performSaveNotes(notes, referencedContent) {
       globalUsedAssets.add(assetPath);
     }
 
-    let writeTarget = null;
+    // Set only if the note file itself was written in place (non-atomically).
+    let inPlaceTarget = null;
     try {
       let relativePath = disambiguateRelativePath(location.relativePath, note, usedKeys);
-      // Never overwrite a file this session doesn't own (added outside the app,
-      // or unreadable at load); take the next free name instead.
+      // Never replace a note file this session doesn't own (added outside the
+      // app, or unreadable at load); take the next free name instead.
       while (!knownNotePaths.has(pathKey(relativePath)) && await noteFileExists(relativePath)) {
         usedKeys.add(pathKey(relativePath));
         relativePath = disambiguateRelativePath(location.relativePath, note, usedKeys);
@@ -293,17 +331,19 @@ async function performSaveNotes(notes, referencedContent) {
 
       const text = encodeNoteFile(note, location.folder);
       if (lastWrittenText.get(key) !== text) {
-        writeTarget = { key, relativePath };
         const parentParts = relativePath.split('/').slice(0, -1);
         if (parentParts.length > 0) {
           await ensureDir(`${NOTES_DIR}/${parentParts.join('/')}`);
         }
-        await writeTextFile(`${NOTES_DIR}/${relativePath}`, text, { baseDir: BaseDirectory.AppData });
+        await writeNoteFile(relativePath, text, () => {
+          inPlaceTarget = { key, relativePath };
+        });
       }
 
       const previousPath = pathById.get(note.id);
       if (previousPath && previousPath !== relativePath && pathKey(previousPath) === key) {
-        // The same file on Windows/macOS, but a second file on a case-sensitive filesystem.
+        // Renaming the temp file onto the new spelling replaces the old file on
+        // Windows/macOS, but leaves it beside the new one on a case-sensitive filesystem.
         caseRenamedFrom.add(previousPath);
       }
       persistedKeys.add(key);
@@ -318,11 +358,13 @@ async function performSaveNotes(notes, referencedContent) {
       // Its previous file is now the only on-disk copy of this note.
       const previousPath = pathById.get(note?.id);
       if (previousPath) protectedKeys.add(pathKey(previousPath));
-      if (writeTarget) {
-        // The failed write may have left a partial file: own it, so the next pass
-        // rewrites it (or cleanup removes it once the note has moved on).
-        knownNotePaths.set(writeTarget.key, writeTarget.relativePath);
-        lastWrittenText.delete(writeTarget.key);
+      if (inPlaceTarget) {
+        // A failed in-place write may have left a partial note file: own it, so
+        // the next pass rewrites it (or cleanup removes it once the note has
+        // moved on). A failed temp-file write never touches the note file, and
+        // its leftover '.qn-tmp' is removed by cleanup.
+        knownNotePaths.set(inPlaceTarget.key, inPlaceTarget.relativePath);
+        lastWrittenText.delete(inPlaceTarget.key);
       }
     }
   }
@@ -362,6 +404,14 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
   const listedPaths = new Set(existingFiles);
   const assetDirs = new Set();
   let sawExternalNotes = false;
+
+  // Leftovers of interrupted atomic writes. App-owned by their suffix, and no
+  // write is in flight here (passes never overlap), so they can all go. They
+  // are neither notes nor assets for the passes below.
+  for (const path of existingFiles) {
+    if (!path.endsWith(TMP_NOTE_SUFFIX)) continue;
+    await remove(`${NOTES_DIR}/${path}`, { baseDir: BaseDirectory.AppData }).catch(() => {});
+  }
 
   // Pass 1: note files. Only files this session loaded or wrote may be deleted.
   for (const path of existingFiles) {
@@ -405,8 +455,11 @@ async function cleanupVault({ persistedKeys, protectedKeys, globalUsedAssets, ca
   const usedAssetKeys = new Set([...globalUsedAssets].map(pathKey));
   for (const path of existingFiles) {
     const parentDir = parentFolder(path);
-    if (!isAssetFolder(parentDir)) continue;
+    if (!isAssetFolder(parentDir) || path.endsWith(TMP_NOTE_SUFFIX)) continue;
     assetDirs.add(parentDir);
+    // A .md here may be a note the user filed under a folder named '*.assets';
+    // never risk deleting it as an asset (an unused .md attachment just stays).
+    if (/\.md$/i.test(path)) continue;
 
     const fullRelative = `${NOTES_DIR}/${path}`;
     const assetKey = pathKey(fullRelative);
