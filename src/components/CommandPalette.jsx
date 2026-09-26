@@ -11,7 +11,8 @@ export const COMMANDS = [
   { id: 'help', label: 'help', hint: 'Help Menu' }
 ];
 
-// Listed first in the editor's palette while the open note is a scratch note.
+// Listed last in the editor's palette while the open note is a scratch note
+// (last, so Enter on the palette's first item still runs `exit`).
 export const KEEP_COMMAND = { id: 'keep', label: 'keep', hint: 'Save scratchpad to vault' };
 
 // Commands whose own flow already puts focus where it belongs (`keep` gives the

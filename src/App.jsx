@@ -10,6 +10,7 @@ import { deriveNoteTitle, notePreviewText } from './lib/noteText';
 import { filterNotes } from './lib/noteFilter';
 import {
   createScratchNote,
+  createScratchRequests,
   isBlankNote,
   keepScratchNote,
   shouldPersistNote,
@@ -50,16 +51,23 @@ const MENU_COMMANDS = [
   { id: 'deleteall', label: 'deleteall', hint: 'Delete all notes' }
 ];
 
-// How this process was launched (`quicknote --scratchpad`). Never rejects:
-// outside Tauri, or if the command fails, it's a plain launch.
-async function loadLaunchOptions() {
-  try {
-    const options = await invoke('launch_options');
-    return { scratchpad: Boolean(options?.scratchpad) };
-  } catch (error) {
-    console.error('Failed to read launch options:', error);
-    return { scratchpad: false };
+// How this process was launched: `quicknote --scratchpad`, or a relaunch with it
+// that arrived before the frontend was listening. Asked once per page load:
+// launch_options hands out such a relaunch only once, and StrictMode runs init
+// twice. Never rejects: outside Tauri, or if the command fails, it's a plain launch.
+let launchOptionsRequest = null;
+
+function loadLaunchOptions() {
+  if (!launchOptionsRequest) {
+    launchOptionsRequest = Promise.resolve()
+      .then(() => invoke('launch_options'))
+      .then((options) => ({ scratchpad: Boolean(options?.scratchpad) }))
+      .catch((error) => {
+        console.error('Failed to read launch options:', error);
+        return { scratchpad: false };
+      });
   }
+  return launchOptionsRequest;
 }
 
 function focusEditor() {
@@ -297,10 +305,11 @@ export default function App() {
   const [activeNoteId, setActiveNoteId] = useState('note-1');
   const activeNoteIdRef = useRef(activeNoteId);
   activeNoteIdRef.current = activeNoteId;
-  // A `--scratchpad` relaunch that arrives before init has put the loaded notes
-  // in place is left to init, whose setNotes would drop a note added earlier.
-  const notesPlacedRef = useRef(false);
-  const scratchBeforeLoadRef = useRef(false);
+  // `--scratchpad` requests fold into init's first note until it has put the
+  // loaded notes in place (its setNotes would drop a note added earlier).
+  const [scratchRequests] = useState(createScratchRequests);
+  // Settles once the `--scratchpad` listener is registered (or failed to be).
+  const scratchListenerReadyRef = useRef(Promise.resolve());
   const [view, setView] = useState('editor');
   const [previousView, setPreviousView] = useState('editor');
   const [isReady, setIsReady] = useState(false);
@@ -649,9 +658,46 @@ export default function App() {
     });
   }, [customTheme, hasLoadedSettings]);
 
+  // `quicknote --scratchpad` while QuickNote is running: that second launch
+  // exits and this instance gets the event (src-tauri/src/lib.rs). Declared
+  // before init, which asks launch_options only once this is registered.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten = null;
+    const handleScratchpad = () => {
+      if (scratchRequests.request()) openScratchNote();
+    };
+
+    // Promise.resolve() first so a non-Tauri environment rejects instead of
+    // throwing; the catch lets it settle either way, so init never waits forever.
+    scratchListenerReadyRef.current = Promise.resolve()
+      .then(() => listen('quicknote://scratchpad', handleScratchpad))
+      .then((stopListening) => {
+        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to listen for scratchpad launches:', error);
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     const init = async () => {
-      const launchOptionsPromise = loadLaunchOptions();
+      // Once the `--scratchpad` listener is registered, a relaunch is either its
+      // event or still pending in launch_options. The ref is read a tick later:
+      // after StrictMode's remount, the listener that stays is the second one.
+      const launchOptionsPromise = Promise.resolve()
+        .then(() => scratchListenerReadyRef.current)
+        .then(loadLaunchOptions);
 
       try {
         const [storedSettings, storedThemes] = await Promise.all([
@@ -686,13 +732,13 @@ export default function App() {
       }
       const { scratchpad } = await launchOptionsPromise;
 
-      // No await from here to setNotes: a `--scratchpad` relaunch handled before
-      // this point is in scratchBeforeLoadRef, a later one lands on top of these notes.
-      notesPlacedRef.current = true;
-      // Launched with `--scratchpad` (or relaunched so while loading): the note
+      // No await from here to setNotes: a relaunch event before this point folds
+      // into this note (so a relaunch seen both as the event and by
+      // launch_options opens one), a later one opens its own on top of these notes.
+      // Launched with `--scratchpad` (or relaunched so while starting): the note
       // it opens on is a scratch note instead of the usual empty one.
       let freshNote;
-      if (scratchpad || scratchBeforeLoadRef.current) {
+      if (scratchRequests.place(scratchpad)) {
         freshNote = createScratchNote();
         setView('editor');
       } else {
@@ -758,40 +804,6 @@ export default function App() {
       })
       .catch((error) => {
         console.error('Failed to register the close handler:', error);
-      });
-
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
-  // `quicknote --scratchpad` while QuickNote is running: that second launch
-  // exits and this instance gets the event (src-tauri/src/lib.rs).
-  useEffect(() => {
-    let disposed = false;
-    let unlisten = null;
-    const handleScratchpad = () => {
-      if (!notesPlacedRef.current) {
-        scratchBeforeLoadRef.current = true;
-        return;
-      }
-      openScratchNote();
-    };
-
-    // Promise.resolve() first so a non-Tauri environment rejects instead of throwing.
-    Promise.resolve()
-      .then(() => listen('quicknote://scratchpad', handleScratchpad))
-      .then((stopListening) => {
-        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
-        if (disposed) {
-          stopListening();
-        } else {
-          unlisten = stopListening;
-        }
-      })
-      .catch((error) => {
-        console.error('Failed to listen for scratchpad launches:', error);
       });
 
     return () => {

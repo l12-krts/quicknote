@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   SCRATCH_TITLE,
   createScratchNote,
+  createScratchRequests,
   isBlankNote,
   keepScratchNote,
   shouldPersistNote,
@@ -152,4 +153,45 @@ test('keepScratchNote leaves a regular note untouched', () => {
   const regular = note('note-1', 'Alpha', 'Alpha');
   assert.equal(keepScratchNote(regular, LATER), regular);
   assert.equal(keepScratchNote(null, LATER), null);
+});
+
+test('scratch requests: a plain launch with no relaunch opens on a regular note', () => {
+  const requests = createScratchRequests();
+  assert.equal(requests.place(false), false);
+});
+
+test('scratch requests: launched with --scratchpad (or a relaunch the flag reported) opens on one', () => {
+  const requests = createScratchRequests();
+  assert.equal(requests.place(true), true);
+});
+
+test('scratch requests: a relaunch event before the notes are placed waits for init', () => {
+  const requests = createScratchRequests();
+  assert.equal(requests.request(), false);
+  assert.equal(requests.place(false), true);
+});
+
+test('scratch requests: one relaunch seen as both event and flag still means one scratch note', () => {
+  const requests = createScratchRequests();
+  assert.equal(requests.request(), false); // the event
+  assert.equal(requests.place(true), true); // the flag, via launch_options: init opens a single one
+});
+
+test('scratch requests: after the notes are placed every event opens a scratch note now', () => {
+  const requests = createScratchRequests();
+  requests.place(false);
+  assert.equal(requests.request(), true);
+  assert.equal(requests.request(), true);
+});
+
+test('scratch requests: placing again (StrictMode runs init twice) gives the same answer', () => {
+  const quiet = createScratchRequests();
+  assert.equal(quiet.place(false), false);
+  quiet.request(); // after placing: opened directly, not folded into init's note
+  assert.equal(quiet.place(false), false);
+
+  const early = createScratchRequests();
+  early.request();
+  assert.equal(early.place(false), true);
+  assert.equal(early.place(false), true);
 });

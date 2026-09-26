@@ -40,6 +40,29 @@ export function createScratchNote(now = Date.now()) {
   };
 }
 
+// Where `--scratchpad` requests go. Until init has put the loaded notes in
+// place, every request (the relaunch event, or launch_options reporting the
+// launch argument or a relaunch) folds into the one note init opens on; after
+// that, each relaunch event opens a new scratch note.
+export function createScratchRequests() {
+  let placed = false;
+  let pending = false;
+  return {
+    // A relaunch event: whether to open a scratch note now.
+    request() {
+      if (placed) return true;
+      pending = true;
+      return false;
+    },
+    // Init placing the notes: whether its fresh note is a scratch note. The
+    // same answer if asked again (StrictMode runs init twice).
+    place(scratchpad) {
+      placed = true;
+      return Boolean(scratchpad) || pending;
+    }
+  };
+}
+
 // What a save pass gets: the regular notes worth saving, and the scratch notes'
 // contents, which are never written but whose assets must survive cleanup.
 export function splitNotesForSave(notes) {

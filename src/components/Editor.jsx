@@ -3376,7 +3376,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       <CommandPalette
         open={cmdOpen}
         setOpen={setCmdOpen}
-        commands={currentNote?.scratch ? [KEEP_COMMAND, ...COMMANDS] : COMMANDS}
+        commands={currentNote?.scratch ? [...COMMANDS, KEEP_COMMAND] : COMMANDS}
         onCommand={(id) => {
           if (id === 'keep') {
             window.dispatchEvent(new CustomEvent('quicknote:keep-scratch'));

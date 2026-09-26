@@ -1,20 +1,30 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, LogicalSize, Manager, Size, WebviewWindow};
 
 // Opens a temporary note that is never written to the vault.
 const SCRATCHPAD_ARG: &str = "--scratchpad";
+
+// Set when a `--scratchpad` relaunch reaches this instance. Its event is lost
+// if the frontend isn't listening yet (still starting up), so `launch_options`
+// reports it too.
+#[derive(Default)]
+struct PendingScratchpad(AtomicBool);
 
 #[derive(serde::Serialize)]
 struct LaunchOptions {
     scratchpad: bool,
 }
 
-// How this process was launched; the frontend asks once, at startup.
+// How this process was launched, plus a pending `--scratchpad` relaunch (taken,
+// so it's reported once); the frontend asks once, at startup.
 #[tauri::command]
-fn launch_options() -> LaunchOptions {
+fn launch_options(pending: tauri::State<'_, PendingScratchpad>) -> LaunchOptions {
+    let relaunched = pending.0.swap(false, Ordering::SeqCst);
+    // args_os: a non-Unicode argument must not panic the command.
+    let launched = std::env::args_os().any(|arg| arg == SCRATCHPAD_ARG);
     LaunchOptions {
-        // args_os: a non-Unicode argument must not panic the command.
-        scratchpad: std::env::args_os().any(|arg| arg == SCRATCHPAD_ARG),
+        scratchpad: launched || relaunched,
     }
 }
 
@@ -124,9 +134,13 @@ pub fn run() {
                 let _ = window.set_focus();
             }
             if args.iter().any(|arg| arg == SCRATCHPAD_ARG) {
+                if let Some(pending) = app.try_state::<PendingScratchpad>() {
+                    pending.0.store(true, Ordering::SeqCst);
+                }
                 let _ = app.emit("quicknote://scratchpad", ());
             }
         }))
+        .manage(PendingScratchpad::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init()) // Register the FS plugin
         .setup(|app| {
