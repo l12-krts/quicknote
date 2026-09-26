@@ -24,6 +24,14 @@ import {
   matchBlockCommands,
   matchCommandQuery
 } from '../lib/blockCommands';
+import {
+  MAX_ASSET_BYTES,
+  classifyFile,
+  dropEffectFor,
+  getYouTubeId,
+  isDroppableTransfer,
+  resolveTransfer
+} from '../lib/contentConvert';
 
 import { IoTrash } from 'react-icons/io5';
 
@@ -72,7 +80,8 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
   { id: 'noop-open-block', label: 'ctrl+o open block target' },
   { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
-  { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' }
+  { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' },
+  { id: 'noop-paste-plain', label: 'ctrl+shift+v paste as plain text' }
 ];
 
 const CHEAT_COMMANDS = [
@@ -98,7 +107,8 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist' },
   { id: 'cheat-md', label: ':md / :markdown markdown block', insert: ':md' },
   { id: 'cheat-separator', label: ':separator / :sep separator block', insert: ':sep' },
-  { id: 'cheat-quote', label: '> quote', insert: '> ' }
+  { id: 'cheat-quote', label: '> quote', insert: '> ' },
+  { id: 'cheat-paste', label: 'paste or drop a link/file → block' }
 ];
 
 function escapeBlockContent(value) {
@@ -268,19 +278,8 @@ function serializeSpoilerData(data) {
   return JSON.stringify({ title: String(data?.title || ''), body: String(data?.body || '') });
 }
 
-// ---- Video helpers -------------------------------------------------------
-function getYouTubeId(value) {
-  const url = String(value || '').trim();
-  const patterns = [
-    /(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/
-  ];
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match) return match[1];
-  }
-  return null;
-}
-
+// ---- File helpers --------------------------------------------------------
+// (getYouTubeId lives in lib/contentConvert.js, shared with paste / drop.)
 function getFileExtension(value) {
   const name = String(value || '').split(/[?#]/)[0];
   return name.includes('.') ? name.split('.').pop().toLowerCase() : '';
@@ -461,18 +460,28 @@ function createChipFileActions(type, value, href) {
   return actions;
 }
 
-function createBlockChip(type, value) {
-  const chip = document.createElement('span');
-  const normalizedType = normalizeBlockType(type);
-  chip.setAttribute('data-block-type', normalizedType);
-  chip.setAttribute('data-block-content', value);
-  chip.setAttribute('contenteditable', 'false');
-  chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-0.5 mx-0.5 rounded-md border border-zinc-800 bg-zinc-800 text-zinc-100 text-xs whitespace-nowrap overflow-hidden';
+// Chips built by createBlockChip (or revived). A chip the browser copied
+// instead (moved by dragging it inside the note) is missing: see reviveCopiedChips.
+const LIVE_CHIPS = new WeakSet();
+
+// Double-click opens the chip's block editor.
+function listenForChipEdit(chip) {
   chip.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
     window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
   });
+}
+
+function createBlockChip(type, value) {
+  const chip = document.createElement('span');
+  LIVE_CHIPS.add(chip);
+  const normalizedType = normalizeBlockType(type);
+  chip.setAttribute('data-block-type', normalizedType);
+  chip.setAttribute('data-block-content', value);
+  chip.setAttribute('contenteditable', 'false');
+  chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-0.5 mx-0.5 rounded-md border border-zinc-800 bg-zinc-800 text-zinc-100 text-xs whitespace-nowrap overflow-hidden';
+  listenForChipEdit(chip);
 
   const preview = value.replace(/\s+/g, ' ').trim().slice(0, 56);
 
@@ -1287,6 +1296,85 @@ function getCommandQueryRect(token) {
   return { left: rect.left, top: rect.top, bottom: rect.bottom };
 }
 
+// ---- Paste / drop ----------------------------------------------------------
+
+// The parts of a clipboard / drop DataTransfer that resolveTransfer reads. A
+// pasted image can be listed only as an item, not in `files`.
+function readDataTransfer(dataTransfer) {
+  let files = Array.from(dataTransfer?.files || []);
+  if (files.length === 0 && dataTransfer?.items) {
+    files = Array.from(dataTransfer.items)
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+  }
+  return {
+    files,
+    uriList: dataTransfer?.getData('text/uri-list') || '',
+    text: dataTransfer?.getData('text/plain') || '',
+    hasHtml: Array.from(dataTransfer?.types || []).includes('text/html')
+  };
+}
+
+// Where pasted / dropped content goes: `range`, moved after a chip or [[note
+// link]] it points into (their insides are not editable), or null when it is
+// not in the editor.
+function insertionRange(editor, range) {
+  if (!editor || !range || !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  const chipAround = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)
+    ?.closest('[data-block-type], [data-note-link]');
+  const chip = chipAround(range.startContainer) || chipAround(range.endContainer);
+  return chip && editor.contains(chip) ? collapsedRangeAfter(chip) : range;
+}
+
+function endOfEditorRange(editor) {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  return range;
+}
+
+// The caret under a viewport point (a drop), or null.
+function rangeFromPoint(x, y) {
+  const range = document.caretRangeFromPoint?.(x, y);
+  if (range) return range;
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (!position?.offsetNode) return null;
+  const fallback = document.createRange();
+  fallback.setStart(position.offsetNode, position.offset);
+  fallback.collapse(true);
+  return fallback;
+}
+
+// Where the selection starts, to tell later whether it has moved.
+function selectionPosition() {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  return { node: range.startContainer, offset: range.startOffset, collapsed: range.collapsed };
+}
+
+function samePosition(a, b) {
+  if (!a || !b) return a === b;
+  return a.node === b.node && a.offset === b.offset && a.collapsed === b.collapsed;
+}
+
+// Chips the browser copied rather than createBlockChip built — moved by
+// dragging them inside the note — have lost their listeners (double-click to
+// edit, checklist boxes, spoiler arrows). Rebuild their insides in place: the
+// node itself stays, so undoing the move still finds it, and its attributes
+// (the Markdown) do not change.
+function reviveCopiedChips(editor) {
+  editor?.querySelectorAll('[data-block-type]').forEach((node) => {
+    if (LIVE_CHIPS.has(node) || node.parentElement?.closest('[data-block-type]')) return;
+    const fresh = createBlockChip(node.getAttribute('data-block-type'), node.getAttribute('data-block-content') || '');
+    node.className = fresh.className;
+    node.replaceChildren(...fresh.childNodes);
+    listenForChipEdit(node);
+    LIVE_CHIPS.add(node);
+  });
+}
+
 function setCaretAtStart(node) {
   const selection = window.getSelection();
   if (!selection || !node) return;
@@ -2003,7 +2091,7 @@ function SpoilerEditor({ value, onChange, onCommit, onCancel }) {
   );
 }
 
-export default function Editor({ content, setContent, currentNote }) {
+export default function Editor({ content, setContent, currentNote, autoConvert = true }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpDetail, setHelpDetail] = useState(null);
@@ -2035,6 +2123,18 @@ export default function Editor({ content, setContent, currentNote }) {
   const [autocomplete, setAutocomplete] = useState(null);
   const autocompleteRef = useRef(null);
   const autocompletePopoverRef = useRef(null);
+  // Paste / drop: `plainPasteRef` marks the paste Ctrl+Shift+V triggers;
+  // `insertingTextRef` is set while a paste / drop types its text (it must not
+  // open the `:` autocomplete); `internalDragRef` while a drag started inside
+  // the note; `dropDepthRef` counts dragenter/dragleave for the drop overlay.
+  const plainPasteRef = useRef(false);
+  const insertingTextRef = useRef(false);
+  const internalDragRef = useRef(false);
+  const dropDepthRef = useRef(0);
+  const [dropActive, setDropActive] = useState(false);
+  // The open note, for file copies that finish after it was switched.
+  const currentNoteIdRef = useRef(currentNote?.id);
+  currentNoteIdRef.current = currentNote?.id;
   const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
 
   const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
@@ -2155,6 +2255,36 @@ export default function Editor({ content, setContent, currentNote }) {
     window.addEventListener('quicknote:focus-editor', handleFocusEditor);
     return () => {
       window.removeEventListener('quicknote:focus-editor', handleFocusEditor);
+    };
+  }, []);
+
+  const hideDropOverlay = () => {
+    dropDepthRef.current = 0;
+    setDropActive(false);
+  };
+
+  // A drop or drag end anywhere, or Esc, ends the drop overlay and an internal
+  // drag, in case the editor's own dragleave / dragend never came.
+  useEffect(() => {
+    const handleDragFinished = () => {
+      internalDragRef.current = false;
+      hideDropOverlay();
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape' || dropDepthRef.current === 0) return;
+      // Closes the overlay only; never the notes menu.
+      event.preventDefault();
+      event.stopPropagation();
+      hideDropOverlay();
+    };
+
+    window.addEventListener('drop', handleDragFinished);
+    window.addEventListener('dragend', handleDragFinished);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('drop', handleDragFinished);
+      window.removeEventListener('dragend', handleDragFinished);
+      window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, []);
 
@@ -2348,6 +2478,187 @@ export default function Editor({ content, setContent, currentNote }) {
     syncContent();
   };
 
+  // ---- Paste & drop --------------------------------------------------------
+
+  // Insert chips at `range` (else at the end) with a single space between them,
+  // put the caret after the last one unless `placeCaret` is false, and sync
+  // once. Between top-level lines they get a line of their own.
+  const insertNodesAtRange = (range, nodes, { placeCaret = true } = {}) => {
+    const editor = editorRef.current;
+    if (!editor || nodes.length === 0) return;
+    const target = insertionRange(editor, range) || endOfEditorRange(editor);
+
+    const fragment = document.createDocumentFragment();
+    nodes.forEach((node, index) => {
+      if (index > 0) fragment.appendChild(document.createTextNode(' '));
+      fragment.appendChild(node);
+    });
+    target.deleteContents();
+    if (target.startContainer === editor) {
+      const line = document.createElement('div');
+      line.appendChild(fragment);
+      target.insertNode(line);
+    } else {
+      target.insertNode(fragment);
+    }
+
+    if (placeCaret) {
+      editor.focus({ preventScroll: true });
+      setCaretAfterNode(nodes[nodes.length - 1]);
+    }
+    syncContent();
+  };
+
+  // Type plain text at `range` (else the selection) with the browser's own
+  // insertText, so it stays on the undo stack. Flagged so a ':' in it never
+  // opens the `:` autocomplete (see handleEditorInput).
+  const insertPlainText = (text, range) => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || !text) return;
+    const live = selection.rangeCount ? selection.getRangeAt(0) : null;
+    const target = insertionRange(editor, range || live) || endOfEditorRange(editor);
+    if (target !== live) {
+      if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+      selection.removeAllRanges();
+      selection.addRange(target);
+    }
+
+    insertingTextRef.current = true;
+    try {
+      if (!document.execCommand('insertText', false, text)) insertTextAtCaret(text);
+    } finally {
+      insertingTextRef.current = false;
+    }
+  };
+
+  // Copy pasted / dropped files beside the note and insert their chips at
+  // `range` — the same payload as the block editor's "Pick …" buttons. Nothing
+  // blocks meanwhile; the caret follows only if it has not moved since.
+  const attachFiles = async (files, range) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const nameOf = (file) => file.name || 'file';
+    const accepted = files.filter((file) => {
+      if (file.size <= MAX_ASSET_BYTES) return true;
+      toast(`"${nameOf(file)}" is larger than 100 MB and was skipped`, { tone: 'error' });
+      return false;
+    });
+    if (accepted.length === 0) return;
+
+    // A copy of the spot (a live range, so it follows typing meanwhile); a
+    // selection there is replaced right away.
+    const anchor = (insertionRange(editor, range) || endOfEditorRange(editor)).cloneRange();
+    if (!anchor.collapsed) {
+      anchor.deleteContents();
+      syncContent();
+    }
+    const anchorContainer = anchor.startContainer;
+    const caretBefore = selectionPosition();
+    const note = currentNote;
+
+    const added = [];
+    for (const file of accepted) {
+      try {
+        const type = classifyFile(file);
+        const copied = await copyAssetToNoteFolder(note, file);
+        added.push({ file, chip: createBlockChip(type, JSON.stringify({ ...copied, kind: type })) });
+      } catch (error) {
+        console.error('Failed to copy a pasted / dropped file into the note folder:', error);
+        toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
+      }
+    }
+    if (added.length === 0) return;
+
+    // The note was closed or switched while copying: the chips have nowhere to
+    // go (the unreferenced copies are cleaned up later).
+    const current = editorRef.current;
+    if (!current || currentNoteIdRef.current !== note?.id) {
+      added.forEach(({ file }) => toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' }));
+      return;
+    }
+
+    // If the spot's line was rebuilt meanwhile, fall back to the caret (else the end).
+    const spotIntact = anchor.startContainer === anchorContainer && current.contains(anchorContainer);
+    const selection = window.getSelection();
+    const spot = spotIntact ? anchor : (selection?.rangeCount ? selection.getRangeAt(0) : null);
+    insertNodesAtRange(spot, added.map(({ chip }) => chip), {
+      placeCaret: !overlayOpenRef.current && samePosition(selectionPosition(), caretBefore)
+    });
+  };
+
+  // What a paste / drop resolved to (resolveTransfer), inserted at `range`.
+  const applyTransfer = (action, files, range) => {
+    if (action?.kind === 'files') attachFiles(files, range);
+    else if (action?.kind === 'block') insertNodesAtRange(range, [createBlockChip(action.type, action.content)]);
+    else if (action?.kind === 'text') insertPlainText(action.text, range);
+  };
+
+  // Files become blocks, a lone link becomes its block (when enabled), the
+  // rest is plain text: clipboard HTML never enters the note. Ctrl+Shift+V
+  // (flagged in handleEditorKeyDown) always pastes plain text.
+  const handleEditorPaste = (e) => {
+    const plainOnly = plainPasteRef.current;
+    plainPasteRef.current = false;
+    if (!e.clipboardData) return;
+    e.preventDefault();
+
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const transfer = readDataTransfer(e.clipboardData);
+    applyTransfer(resolveTransfer({ ...transfer, autoConvert, plainOnly }), transfer.files, range);
+  };
+
+  const handleEditorDragStart = () => {
+    internalDragRef.current = true;
+  };
+
+  const handleEditorDragEnd = () => {
+    internalDragRef.current = false;
+    hideDropOverlay();
+  };
+
+  // The overlay shows while an external drag with files, a link or text is
+  // over the editor; the depth counter keeps child elements from flickering it.
+  const handleEditorDragEnter = (e) => {
+    if (internalDragRef.current || !isDroppableTransfer(e.dataTransfer?.types)) return;
+    dropDepthRef.current += 1;
+    if (dropDepthRef.current === 1) setDropActive(true);
+  };
+
+  const handleEditorDragLeave = () => {
+    if (dropDepthRef.current === 0) return;
+    dropDepthRef.current -= 1;
+    if (dropDepthRef.current === 0) setDropActive(false);
+  };
+
+  // Every external drop is handled here (rich HTML never enters the note); a
+  // drag that started inside the note keeps the browser's own move.
+  const handleEditorDragOver = (e) => {
+    if (internalDragRef.current) return;
+    e.preventDefault();
+    const { dataTransfer } = e;
+    if (!dataTransfer) return;
+    dataTransfer.dropEffect = isDroppableTransfer(dataTransfer.types) ? dropEffectFor(dataTransfer.effectAllowed) : 'none';
+  };
+
+  const handleEditorDrop = (e) => {
+    hideDropOverlay();
+    if (internalDragRef.current) {
+      // Moving text or a chip inside the note: synced by onInput.
+      internalDragRef.current = false;
+      return;
+    }
+    e.preventDefault();
+
+    const editor = editorRef.current;
+    const transfer = readDataTransfer(e.dataTransfer);
+    const action = resolveTransfer({ ...transfer, autoConvert });
+    if (!editor || !action) return;
+    const range = insertionRange(editor, rangeFromPoint(e.clientX, e.clientY)) || endOfEditorRange(editor);
+    applyTransfer(action, transfer.files, range);
+  };
+
   const commitBlock = (nextContent = blockContent) => {
     const editor = editorRef.current;
     if (!editor || !editingBlock) return;
@@ -2476,6 +2787,15 @@ export default function Editor({ content, setContent, currentNote }) {
   };
 
   const handleEditorKeyDown = (e) => {
+    // Ctrl+Shift+V: the paste it triggers is plain text (handleEditorPaste runs
+    // before the timeout; the flag is dropped if no paste comes).
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+      plainPasteRef.current = true;
+      setTimeout(() => {
+        plainPasteRef.current = false;
+      }, 0);
+    }
+
     // The `:` autocomplete owns these keys while open — ahead of the Esc→menu and
     // Enter `:keyword` branches below. Letters (j/k too) keep typing the query.
     const suggestions = autocompleteRef.current;
@@ -2758,11 +3078,13 @@ export default function Editor({ content, setContent, currentNote }) {
   };
 
   const handleEditorInput = (e) => {
+    const { inputType, data } = e.nativeEvent;
+    // Chips moved by dragging inside the note arrive as the browser's copies.
+    if (inputType === 'insertFromDrop') reviveCopiedChips(editorRef.current);
     syncContent();
     // A ':' typed at a word start opens the `:` autocomplete; other input
-    // updates (or closes) an open one.
-    const { inputType, data } = e.nativeEvent;
-    refreshAutocomplete(inputType === 'insertText' && data === ':');
+    // updates (or closes) an open one. Text a paste / drop inserts never opens it.
+    refreshAutocomplete(!insertingTextRef.current && inputType === 'insertText' && data === ':');
   };
 
   const handleBlockKeyDown = (e) => {
@@ -2849,7 +3171,7 @@ export default function Editor({ content, setContent, currentNote }) {
   };
 
   return (
-    <div className="qn-editor h-full relative overflow-hidden">
+    <div className={`qn-editor h-full relative overflow-hidden${dropActive ? ' qn-editor-dropping' : ''}`}>
         <div className={`absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none transition-all duration-250 ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
           Write your note… type : for blocks · Ctrl+Space for commands
         </div>
@@ -2864,6 +3186,13 @@ export default function Editor({ content, setContent, currentNote }) {
         onClick={handleEditorClick}
         onAuxClick={handleEditorClick}
         onInput={handleEditorInput}
+        onPaste={handleEditorPaste}
+        onDragStart={handleEditorDragStart}
+        onDragEnd={handleEditorDragEnd}
+        onDragEnter={handleEditorDragEnter}
+        onDragLeave={handleEditorDragLeave}
+        onDragOver={handleEditorDragOver}
+        onDrop={handleEditorDrop}
         onFocus={() => {
           setIsFocused(true);
           updateCaretAdjacentChip();
@@ -2876,6 +3205,10 @@ export default function Editor({ content, setContent, currentNote }) {
         onScroll={() => refreshAutocomplete()}
         className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
       />
+
+      <div className="qn-drop-overlay" data-visible={dropActive} aria-hidden="true">
+        Drop to add as blocks
+      </div>
 
       {autocomplete && (
         // Mouse down anywhere on it keeps the focus (and caret) in the editor.

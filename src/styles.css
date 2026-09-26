@@ -427,6 +427,54 @@ body {
   outline-offset: 2px;
 }
 
+/* Drop target while external files / links are dragged over the editor.
+   Occasional UI: fades in (150ms) with a slight scale, out faster (100ms). */
+.qn-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 30; /* above the note, below the `:` autocomplete (40) and dialogs (50) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed color-mix(in srgb, var(--qn-accent) 60%, transparent);
+  border-radius: var(--qn-radius-md);
+  background: color-mix(in srgb, var(--qn-accent) 8%, transparent);
+  color: var(--qn-text-soft);
+  font-family: var(--qn-ui-font);
+  font-size: 0.8rem;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transform: scale(0.98);
+  transition: opacity 100ms var(--qn-ease-out), transform 100ms var(--qn-ease-out);
+}
+
+.qn-drop-overlay[data-visible='true'] {
+  opacity: 1;
+  transform: scale(1);
+  transition-duration: 150ms;
+}
+
+/* Embedded pages would swallow the drag: let it reach the editor underneath. */
+.qn-editor-dropping iframe {
+  pointer-events: none;
+}
+
+/* Reduced motion: fade only (the data-reduced-motion switch also shortens it). */
+@media (prefers-reduced-motion: reduce) {
+  .qn-drop-overlay,
+  .qn-drop-overlay[data-visible='true'] {
+    transform: none;
+    transition-property: opacity;
+  }
+}
+
+:root[data-reduced-motion='true'] .qn-drop-overlay,
+:root[data-reduced-motion='true'] .qn-drop-overlay[data-visible='true'] {
+  transform: none;
+  transition-property: opacity;
+}
+
 .qn-chart-chip {
   line-height: 0;
   vertical-align: top;

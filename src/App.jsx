@@ -7,6 +7,7 @@ import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
 import { deriveNoteTitle, notePreviewText } from './lib/noteText';
 import { filterNotes } from './lib/noteFilter';
+import { shouldGuardDrop } from './lib/contentConvert';
 import { toast } from './lib/toast';
 import {
   flushNotes,
@@ -80,6 +81,8 @@ function SettingsPage({
   setUseMonospaceNotes,
   reducedMotion,
   setReducedMotion,
+  autoConvert,
+  setAutoConvert,
   uiFont,
   setUiFont,
   notesFont,
@@ -230,6 +233,12 @@ function SettingsPage({
               placeholder={DEFAULT_NOTES_FONT}
             />
           </label>
+          <ToggleSwitch
+            checked={autoConvert}
+            onChange={setAutoConvert}
+            label="Convert pasted links and files into blocks"
+            description="YouTube links become videos, image links become images, files are attached."
+          />
         </section>
 
         <section className="qn-panel">
@@ -284,6 +293,7 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('quicknote-theme') || 'dark');
   const [useMonospaceNotes, setUseMonospaceNotes] = useState(() => localStorage.getItem('quicknote-notes-monospace') !== 'false');
   const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem('quicknote-reduced-motion') === 'true');
+  const [autoConvert, setAutoConvert] = useState(() => localStorage.getItem('quicknote-auto-convert') !== 'false');
   const [uiFont, setUiFont] = useState(() => localStorage.getItem('quicknote-ui-font') || DEFAULT_UI_FONT);
   const [notesFont, setNotesFont] = useState(() => localStorage.getItem('quicknote-notes-font') || DEFAULT_NOTES_FONT);
   const [customTheme, setCustomTheme] = useState(() => {
@@ -321,6 +331,30 @@ export default function App() {
     return () => {
       window.removeEventListener("quicknote:show-cursor", showCursor);
       window.removeEventListener("quicknote:hide-cursor", hideCursor);
+    };
+  }, []);
+
+  // Outside the editor surface (which handles its own drops) a dropped file
+  // would navigate the webview to the file and a link to its page — away from
+  // the app. Cancel those; text or a link dropped into a text field still types in.
+  useEffect(() => {
+    const guardDrop = (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const guard = shouldGuardDrop({
+        inEditor: Boolean(target?.closest('.qn-editor-surface')),
+        inTextField: Boolean(target?.closest('input, textarea')),
+        hasFiles: Array.from(event.dataTransfer?.types || []).includes('Files')
+      });
+      if (!guard) return;
+      event.preventDefault();
+      if (event.type === 'dragover' && event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    };
+
+    window.addEventListener('dragover', guardDrop);
+    window.addEventListener('drop', guardDrop);
+    return () => {
+      window.removeEventListener('dragover', guardDrop);
+      window.removeEventListener('drop', guardDrop);
     };
   }, []);
   
@@ -557,7 +591,8 @@ export default function App() {
     localStorage.setItem('quicknote-notes-font', normalizedNotesFont);
     localStorage.setItem('quicknote-notes-monospace', String(useMonospaceNotes));
     localStorage.setItem('quicknote-reduced-motion', String(reducedMotion));
-  }, [uiFont, notesFont, useMonospaceNotes, reducedMotion]);
+    localStorage.setItem('quicknote-auto-convert', String(autoConvert));
+  }, [uiFont, notesFont, useMonospaceNotes, reducedMotion, autoConvert]);
 
   useEffect(() => {
     if (!hasLoadedSettings) return;
@@ -565,12 +600,13 @@ export default function App() {
       theme,
       useMonospaceNotes,
       reducedMotion,
+      autoConvert,
       uiFont: uiFont.trim() || DEFAULT_UI_FONT,
       notesFont: notesFont.trim() || DEFAULT_NOTES_FONT
     }).catch((error) => {
       console.error('Failed to persist settings:', error);
     });
-  }, [theme, useMonospaceNotes, reducedMotion, uiFont, notesFont, hasLoadedSettings]);
+  }, [theme, useMonospaceNotes, reducedMotion, autoConvert, uiFont, notesFont, hasLoadedSettings]);
 
   useEffect(() => {
     if (!hasLoadedSettings) return;
@@ -595,6 +631,7 @@ export default function App() {
           if (storedSettings.theme) setTheme(storedSettings.theme);
           if (typeof storedSettings.useMonospaceNotes === 'boolean') setUseMonospaceNotes(storedSettings.useMonospaceNotes);
           if (typeof storedSettings.reducedMotion === 'boolean') setReducedMotion(storedSettings.reducedMotion);
+          if (typeof storedSettings.autoConvert === 'boolean') setAutoConvert(storedSettings.autoConvert);
           if (storedSettings.uiFont) setUiFont(storedSettings.uiFont);
           if (storedSettings.notesFont) setNotesFont(storedSettings.notesFont);
         }
@@ -1049,6 +1086,8 @@ export default function App() {
           setUseMonospaceNotes={setUseMonospaceNotes}
           reducedMotion={reducedMotion}
           setReducedMotion={setReducedMotion}
+          autoConvert={autoConvert}
+          setAutoConvert={setAutoConvert}
           uiFont={uiFont}
           setUiFont={setUiFont}
           notesFont={notesFont}
@@ -1249,7 +1288,7 @@ export default function App() {
   return (
     <div style={{ cursor: isHidden ? 'none' : 'auto' }} className="qn-editor-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-0">
       <div className="h-full">
-        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} />
+        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} autoConvert={autoConvert} />
       </div>
 
       {renameOpen && (

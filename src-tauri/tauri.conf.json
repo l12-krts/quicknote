@@ -16,7 +16,8 @@
         "width": 400,
         "height": 300,
         "decorations": false,
-        "resizable": false
+        "resizable": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
