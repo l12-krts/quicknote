@@ -939,6 +939,33 @@ export default function App() {
     };
   }, [notes, activeNoteId, renameValue, view, previousView]);
 
+  // The palette's `importmd`: the file becomes a new note (titled from its
+  // first line, like any note) and opens; the note that was open is untouched.
+  useEffect(() => {
+    const importNote = (event) => {
+      const text = String(event.detail?.text ?? '');
+      const now = new Date().toISOString();
+      const imported = {
+        id: `note-${Date.now()}`,
+        title: deriveNoteTitle(text),
+        folder: '',
+        content: text,
+        manuallyRenamed: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      setNotes((prev) => [imported, ...prev]);
+      setActiveNoteId(imported.id);
+      setView('editor');
+      toast(`Imported "${event.detail?.fileName || 'file'}" as a new note`);
+    };
+
+    window.addEventListener('quicknote:import-note', importNote);
+    return () => {
+      window.removeEventListener('quicknote:import-note', importNote);
+    };
+  }, []);
+
   useEffect(() => {
     const handleGlobalShortcuts = (event) => {
       if (event.ctrlKey && event.code === 'KeyW') {

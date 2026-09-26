@@ -3431,15 +3431,21 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
           }
 
           if (id === 'importmd') {
+            // Imported as a new note (App.jsx, `quicknote:import-note`): the
+            // open note is never replaced.
             const input = document.createElement('input');
             input.type = 'file';
             input.accept = '.md,text/markdown,text/plain';
             input.onchange = async (event) => {
               const file = event.target.files?.[0];
               if (!file) return;
-              const text = await file.text();
-              setContent(text);
-              requestAnimationFrame(() => focusEditorAtEnd());
+              try {
+                const text = await file.text();
+                window.dispatchEvent(new CustomEvent('quicknote:import-note', { detail: { text, fileName: file.name } }));
+              } catch (error) {
+                console.error('Failed to read the imported file:', error);
+                toast(`Could not read "${file.name}"`, { tone: 'error' });
+              }
             };
             input.click();
             return;

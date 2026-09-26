@@ -91,7 +91,7 @@ Editor (`Ctrl + Space`):
 - `rename` — Rename the current note
 - `copyall` — Copy the entire note content
 - `exportmd` — Export the current note as Markdown
-- `importmd` — Import Markdown into the current note
+- `importmd` — Import a Markdown file as a new note (the open note is left as it is)
 - `help` — Keybindings, cheats and credits
 - `keep` — Save the scratchpad to the vault (listed last, only while a scratchpad is open)
 

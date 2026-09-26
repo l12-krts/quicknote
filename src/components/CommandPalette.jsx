@@ -7,7 +7,7 @@ export const COMMANDS = [
   { id: 'rename', label: 'rename', hint: 'Rename current note' },
   { id: 'copyall', label: 'copyall', hint: 'Copy entire note' },
   { id: 'exportmd', label: 'exportmd', hint: 'Export note as Markdown' },
-  { id: 'importmd', label: 'importmd', hint: 'Import Markdown into this note' },
+  { id: 'importmd', label: 'importmd', hint: 'Import a Markdown file as a new note' },
   { id: 'help', label: 'help', hint: 'Help Menu' }
 ];
 
