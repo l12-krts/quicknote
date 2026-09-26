@@ -3262,10 +3262,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
           closeAutocomplete();
         }}
         onScroll={() => refreshAutocomplete()}
-        className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
+        className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed px-6 pb-6 whitespace-pre-wrap break-words"
       />
 
-      {/* No title bar: this strip along the top edge moves the window. */}
+      {/* No title bar: this strip moves the window. It fills the editor's 10px
+          top band, above the scrolling note (see .qn-drag-strip). */}
       <div className="qn-drag-strip" data-tauri-drag-region aria-hidden="true" />
 
       {currentNote?.scratch && (

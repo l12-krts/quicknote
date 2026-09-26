@@ -323,9 +323,10 @@ body {
   vertical-align: 1px;
 }
 
-/* Top-right of the editor: inside the note's top padding (p-6, so it never
-   covers the first line), clear of the scrollbar, and click-through. Opaque
-   so text scrolled beneath it stays out of the way. */
+/* Top-right of the editor: over the drag band and the note's top padding
+   (24px together, so it never covers the first line), clear of the scrollbar,
+   and click-through (a press on it within the band still moves the window).
+   Opaque so text scrolled beneath it stays out of the way. */
 .qn-scratch-pill {
   position: absolute;
   top: 4px;
@@ -336,20 +337,22 @@ body {
   user-select: none;
 }
 
-/* The window has no title bar: the editor's top edge moves it (in the menu and
-   settings, their padding and topbar do). 10px, inside the note's 24px top
-   padding and clear of the scrollbar; above the note only — below the pill
-   (20), the drop overlay (30), the `:` autocomplete (40) and dialogs (50). */
+/* The window has no title bar: a 10px band along the editor's top edge moves
+   it (in the menu and settings, their padding and topbar do). The band is
+   .qn-editor's own top padding, outside the scrolling note, so note text never
+   passes under it at any scroll position. It shows the note's background: both
+   are transparent over the shell's --qn-bg. Below the pill (20), the drop
+   overlay (30), the `:` autocomplete (40) and dialogs (50). */
 .qn-drag-strip {
   position: absolute;
   top: 0;
   left: 0;
-  right: 12px;
+  right: 0;
   height: 10px;
   z-index: 10;
 }
 
-/* Files dragged in over the top edge still land in the note. */
+/* Never in the way of files dragged over the note. */
 .qn-editor-dropping .qn-drag-strip {
   pointer-events: none;
 }
@@ -362,6 +365,20 @@ body {
 
 .qn-editor {
   font-family: var(--qn-ui-font);
+  padding-top: 10px; /* the drag band (.qn-drag-strip) */
+}
+
+/* The note's top padding is 24px less the 10px band above it, so at the top of
+   a note the first line stays 24px down, level with the empty-note placeholder
+   (top-6). The other sides keep Tailwind's px-6 / pb-6. */
+.qn-editor-surface {
+  padding-top: 14px;
+}
+
+/* The focus ring editable fields get used to fall outside the clipped editor,
+   unseen; with the band above the note it would draw a line across the band. */
+.qn-editor .qn-editor-surface:focus-visible {
+  outline: none;
 }
 
 .qn-editor-surface,
