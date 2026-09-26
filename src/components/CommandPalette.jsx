@@ -15,9 +15,9 @@ export const COMMANDS = [
 // (last, so Enter on the palette's first item still runs `exit`).
 export const KEEP_COMMAND = { id: 'keep', label: 'keep', hint: 'Save scratchpad to vault' };
 
-// Commands whose own flow already puts focus where it belongs (`keep` gives the
-// note a new id, and the editor focuses a newly opened note itself); the
-// palette's Enter path skips the `quicknote:focus-editor` dispatch for these ids.
+// Commands whose own flow already puts focus where it belongs (after `keep` the
+// editor hands back the caret the palette saved, as for any closing palette);
+// the palette's Enter path skips the `quicknote:focus-editor` dispatch for these ids.
 export const NO_REFOCUS_COMMANDS = ['exit', 'rename', 'settings', 'deleteall', 'keep'];
 
 export default function CommandPalette({ open, setOpen, onCommand, commands = COMMANDS, title = 'Commands' }) {

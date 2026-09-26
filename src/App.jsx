@@ -389,6 +389,8 @@ export default function App() {
   };
 
   const renameInputRef = useRef(null);
+  const renameCancelRef = useRef(null);
+  const renameSaveRef = useRef(null);
   const themeInputRef = useRef(null);
   const menuListRef = useRef(null);
   const filterInputRef = useRef(null);
@@ -987,6 +989,8 @@ export default function App() {
       const scratchNote = notes.find((note) => note.id === activeNoteId && note.scratch);
       if (!scratchNote) return;
       const kept = keepScratchNote(scratchNote);
+      // Same note, new id: the editor keeps its caret instead of treating it as a switch.
+      window.dispatchEvent(new CustomEvent('quicknote:note-id-changed', { detail: { from: scratchNote.id, to: kept.id } }));
       setNotes((prev) => prev.map((note) => (note.id === scratchNote.id ? kept : note)));
       setActiveNoteId(kept.id);
       // An empty one only reaches the vault once there is something in it.
@@ -1221,8 +1225,54 @@ export default function App() {
     }
   }, [renameOpen]);
 
+  // Both hand the caret back to the editor (where it was when rename opened).
   const submitRename = () => {
     window.dispatchEvent(new CustomEvent('quicknote:rename-submit'));
+    focusEditor();
+  };
+
+  const cancelRename = () => {
+    setRenameOpen(false);
+    focusEditor();
+  };
+
+  // On the whole dialog: Esc cancels wherever the focus is, Enter in the field
+  // saves (on a button, Enter presses that button), Tab / Shift+Tab cycle the
+  // field and buttons, and ←/→ or h/l move between the buttons.
+  const handleRenameKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelRename();
+      return;
+    }
+
+    const input = renameInputRef.current;
+    const buttons = [renameCancelRef.current, renameSaveRef.current];
+    const onButton = buttons.includes(event.target);
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.target === input) submitRename();
+      else if (onButton) event.target.click();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const controls = [input, ...buttons];
+      const direction = event.shiftKey ? -1 : 1;
+      const currentIndex = controls.indexOf(document.activeElement);
+      controls[(currentIndex + direction + controls.length) % controls.length]?.focus();
+      return;
+    }
+
+    if (!onButton) return;
+    const wantsNext = event.key === 'ArrowRight' || event.key === 'l';
+    const wantsPrev = event.key === 'ArrowLeft' || event.key === 'h';
+    if (wantsNext || wantsPrev) {
+      event.preventDefault();
+      const nextIndex = (buttons.indexOf(event.target) + (wantsNext ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[nextIndex]?.focus();
+    }
   };
 
   useEffect(() => {
@@ -1529,37 +1579,27 @@ export default function App() {
 
       {renameOpen && (
         <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4">
+          <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleRenameKeyDown}>
             <div className="text-sm text-zinc-200 mb-3">Rename note</div>
             <input
               ref={renameInputRef}
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  submitRename();
-                  // Focus the caret on the editor
-                  focusEditor();
-                }
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setRenameOpen(false);
-                  // Focus the caret on the editor
-                  focusEditor();
-                }
-              }}
               className="qn-input w-full bg-zinc-800 text-zinc-100 border border-zinc-700 p-2 outline-none"
               placeholder="Note title"
             />
             <div className="mt-3 flex items-center justify-end gap-2">
               <button
-                onClick={() => setRenameOpen(false)}
+                ref={renameCancelRef}
+                type="button"
+                onClick={cancelRename}
                 className="qn-button text-xs"
               >
                 Cancel
               </button>
               <button
+                ref={renameSaveRef}
+                type="button"
                 onClick={submitRename}
                 className="qn-button qn-button-primary text-xs"
               >

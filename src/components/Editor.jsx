@@ -82,6 +82,7 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-filter', label: '/ filter notes' },
   { id: 'noop-enter', label: 'enter select item' },
   { id: 'noop-rename', label: 'f2 or ctrl+r rename note' },
+  { id: 'noop-rename-dialog', label: 'rename dialog: enter save · esc cancel · tab next control · ← → / h l between buttons' },
   { id: 'noop-settings', label: 'ctrl+, settings' },
   { id: 'noop-menu', label: 'ctrl+shift+w notes menu' },
   { id: 'noop-close', label: 'ctrl+w close window' },
@@ -108,7 +109,7 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-code', label: ':code code block', insert: ':code' },
   { id: 'cheat-math', label: ':math / :latex math block', insert: ':math' },
   { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph' },
-  { id: 'cheat-pie', label: ':pie Work:40, Life:35, Sleep:25', insert: ':pie Work:40, Life:35, Sleep:25' },
+  { id: 'cheat-pie', label: ':pie pie chart (e.g. Work:40, Life:35, Sleep:25)', insert: ':pie' },
   { id: 'cheat-link', label: ':link link block', insert: ':link' },
   { id: 'cheat-image', label: ':image / :img image block', insert: ':image' },
   { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video' },
@@ -437,6 +438,11 @@ function createChipFileActions(type, value, href) {
     anchor.className = 'qn-file-embed-action';
     anchor.setAttribute('data-chip-action', action);
     anchor.textContent = label;
+    // A double-click on an action is not the chip's "edit" double-click.
+    anchor.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
     return anchor;
   };
 
@@ -2097,6 +2103,10 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // ("at the marker"). { range, container } — container is the node the range
   // started in, so a range the DOM moved (its line was rebuilt) is detected.
   const savedCaretRef = useRef(null);
+  // The same, kept while the rename dialog (App.jsx) is open: saved on
+  // `quicknote:open-rename`, restored by the `quicknote:focus-editor` it sends
+  // when it closes.
+  const renameCaretRef = useRef(null);
   const overlayOpenRef = useRef(false);
   const caretAdjacentRef = useRef(null);
   // The `:` block autocomplete while open: { query, items, selected, navigated,
@@ -2117,6 +2127,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // The open note, for file copies that finish after it was switched.
   const currentNoteIdRef = useRef(currentNote?.id);
   currentNoteIdRef.current = currentNote?.id;
+  // Ids a note had before a `quicknote:note-id-changed` (`keep` gives the open
+  // scratch note a new id): old id -> new id. Such a change is the same note,
+  // not a switch. `shownNoteIdRef`: the id the note-switch effect last saw.
+  const noteIdChangesRef = useRef(new Map());
+  const shownNoteIdRef = useRef(null);
   const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
 
   const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
@@ -2227,16 +2242,47 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   useEffect(() => {
     // `quicknote:focus-editor` (palette commands, rename dialog). A palette or the
     // block editor that is open, or whose caret is still being handed back, owns
-    // the caret; otherwise focus at the end.
+    // the caret; after the rename dialog the caret goes back where it was;
+    // otherwise focus at the end.
     const handleFocusEditor = () => {
       if (overlayOpenRef.current || savedCaretRef.current) return;
+      const renameCaret = renameCaretRef.current;
+      renameCaretRef.current = null;
       if (document.activeElement === editorRef.current) return;
+      if (renameCaret) {
+        // At the end instead if its line was rebuilt meanwhile.
+        savedCaretRef.current = renameCaret;
+        restoreEditorSelection();
+        return;
+      }
       focusEditorAtEnd();
     };
 
+    // The rename dialog is about to take the focus: remember the caret — the
+    // live one, or the one a palette (the `rename` command) saved when it opened.
+    const handleOpenRename = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      const live = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const range = live && editor?.contains(live.startContainer) && !overlayOpenRef.current
+        ? live.cloneRange()
+        : getSavedCaretRange()?.cloneRange();
+      renameCaretRef.current = range ? { range, container: range.startContainer } : null;
+    };
+
+    // `keep`: the open scratch note continues under a new id.
+    const handleNoteIdChanged = (event) => {
+      const { from, to } = event.detail || {};
+      if (from && to) noteIdChangesRef.current.set(from, to);
+    };
+
     window.addEventListener('quicknote:focus-editor', handleFocusEditor);
+    window.addEventListener('quicknote:open-rename', handleOpenRename);
+    window.addEventListener('quicknote:note-id-changed', handleNoteIdChanged);
     return () => {
       window.removeEventListener('quicknote:focus-editor', handleFocusEditor);
+      window.removeEventListener('quicknote:open-rename', handleOpenRename);
+      window.removeEventListener('quicknote:note-id-changed', handleNoteIdChanged);
     };
   }, []);
 
@@ -2391,7 +2437,8 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
     const current = serializeEditor(editor);
     if (!forceNextRenderRef.current && initializedRef.current && current === content) {
-      const hasHeadingMarkdown = /(^|\n)#{1,6}\s+/.test(content || '');
+      // Spaces / tabs after the #s, not a newline: a lone `#` line is no heading.
+      const hasHeadingMarkdown = /(^|\n)#{1,6}[^\S\n]+/.test(content || '');
       const hasHeadingHtml = /<h[1-6]>[\s\S]*<\/h[1-6]>/i.test(content || '');
       const hasHeadingNodes = Boolean(editor.querySelector('h1,h2,h3,h4,h5,h6,[data-heading-level]'));
       const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(getTypedText(editor));
@@ -2427,9 +2474,16 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // Opening a note (first mount or switching notes) starts at the end. Declared
   // after the content effect so this frame runs after its caret restore. A note
   // opened from outside (a `--scratchpad` relaunch) doesn't inherit a palette or
-  // block editor left open on the previous one.
+  // block editor left open on the previous one. A new id for the note that is
+  // already open (`keep`, announced by `quicknote:note-id-changed`) is not a
+  // switch: the caret and any open palette stay as they are.
   useEffect(() => {
+    const previousId = shownNoteIdRef.current;
+    shownNoteIdRef.current = currentNote?.id;
+    if (previousId && noteIdChangesRef.current.get(previousId) === currentNote?.id) return undefined;
+
     savedCaretRef.current = null;
+    renameCaretRef.current = null;
     closeAutocomplete();
     setCmdOpen(false);
     setHelpOpen(false);
@@ -2483,17 +2537,18 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
   // ---- Paste & drop --------------------------------------------------------
 
-  // Insert chips at `range` (else at the end) with a single space between them,
-  // put the caret after the last one unless `placeCaret` is false, and sync
-  // once. Between top-level lines they get a line of their own.
-  const insertNodesAtRange = (range, nodes, { placeCaret = true } = {}) => {
+  // Insert chips at `range` (else at the end) with a single space between them
+  // (and before the first with `leadingSpace`), put the caret after the last
+  // one unless `placeCaret` is false, and sync once. Between top-level lines
+  // they get a line of their own.
+  const insertNodesAtRange = (range, nodes, { placeCaret = true, leadingSpace = false } = {}) => {
     const editor = editorRef.current;
     if (!editor || nodes.length === 0) return;
     const target = insertionRange(editor, range) || endOfEditorRange(editor);
 
     const fragment = document.createDocumentFragment();
     nodes.forEach((node, index) => {
-      if (index > 0) fragment.appendChild(document.createTextNode(' '));
+      if (index > 0 || leadingSpace) fragment.appendChild(document.createTextNode(' '));
       fragment.appendChild(node);
     });
     target.deleteContents();
@@ -2535,9 +2590,15 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     }
   };
 
+  // Whether `noteId` is the open note — also under the new id `keep` gave it.
+  const isOpenNote = (noteId) => noteId === currentNoteIdRef.current
+    || noteIdChangesRef.current.get(noteId) === currentNoteIdRef.current;
+
   // Copy pasted / dropped files beside the note and insert their chips at
-  // `range` — the same payload as the block editor's "Pick …" buttons. Nothing
-  // blocks meanwhile; the caret follows only if it has not moved since.
+  // `range` — the same payload as the block editor's "Pick …" buttons. Each
+  // chip goes in as soon as its copy is done (one space after the previous
+  // one), so a long batch never outlives a copied file's cleanup grace period.
+  // Nothing blocks meanwhile; the caret follows only if it has not moved since.
   const attachFiles = async (files, range) => {
     const editor = editorRef.current;
     if (!editor) return;
@@ -2557,37 +2618,48 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       syncContent();
     }
     const anchorContainer = anchor.startContainer;
-    const caretBefore = selectionPosition();
+    let caretBefore = selectionPosition();
     const note = currentNote;
+    // The chip this batch inserted last; the next one goes right after it.
+    let previousChip = null;
 
-    const added = [];
     for (const file of accepted) {
+      let chip;
       try {
         const type = classifyFile(file);
         const copied = await copyAssetToNoteFolder(note, file);
-        added.push({ file, chip: createBlockChip(type, JSON.stringify({ ...copied, kind: type })) });
+        chip = createBlockChip(type, JSON.stringify({ ...copied, kind: type }));
       } catch (error) {
         console.error('Failed to copy a pasted / dropped file into the note folder:', error);
         toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
+        continue;
       }
-    }
-    if (added.length === 0) return;
 
-    // The note was closed or switched while copying: the chips have nowhere to
-    // go (the unreferenced copies are cleaned up later).
-    const current = editorRef.current;
-    if (!current || currentNoteIdRef.current !== note?.id) {
-      added.forEach(({ file }) => toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' }));
-      return;
-    }
+      // The note was closed or switched while copying: the chip has nowhere to
+      // go (the unreferenced copy is cleaned up later).
+      const current = editorRef.current;
+      if (!current || !isOpenNote(note?.id)) {
+        toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
+        continue;
+      }
 
-    // If the spot's line was rebuilt meanwhile, fall back to the caret (else the end).
-    const spotIntact = anchor.startContainer === anchorContainer && current.contains(anchorContainer);
-    const selection = window.getSelection();
-    const spot = spotIntact ? anchor : (selection?.rangeCount ? selection.getRangeAt(0) : null);
-    insertNodesAtRange(spot, added.map(({ chip }) => chip), {
-      placeCaret: !overlayOpenRef.current && samePosition(selectionPosition(), caretBefore)
-    });
+      const afterPrevious = Boolean(previousChip && current.contains(previousChip));
+      let spot;
+      if (afterPrevious) {
+        spot = collapsedRangeAfter(previousChip);
+      } else {
+        // The first chip goes at the spot; if its line was rebuilt meanwhile (or
+        // the previous chip is gone), at the caret, else the end.
+        const spotIntact = !previousChip && anchor.startContainer === anchorContainer && current.contains(anchorContainer);
+        const selection = window.getSelection();
+        spot = spotIntact ? anchor : (selection?.rangeCount ? selection.getRangeAt(0) : null);
+      }
+      const placeCaret = !overlayOpenRef.current && samePosition(selectionPosition(), caretBefore);
+      insertNodesAtRange(spot, [chip], { placeCaret, leadingSpace: afterPrevious });
+      // The caret we just moved keeps following the batch.
+      if (placeCaret) caretBefore = selectionPosition();
+      previousChip = chip;
+    }
   };
 
   // What a paste / drop resolved to (resolveTransfer), inserted at `range`.
@@ -2803,7 +2875,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   const handleEditorKeyDown = (e) => {
     // Ctrl+Shift+V: the paste it triggers is plain text (handleEditorPaste runs
     // before the timeout; the flag is dropped if no paste comes).
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'KeyV' || e.key.toLowerCase() === 'v')) {
       plainPasteRef.current = true;
       setTimeout(() => {
         plainPasteRef.current = false;
@@ -3188,6 +3260,8 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const chip = anchor?.closest('[data-block-type]');
     if (!chip || !editorRef.current?.contains(chip)) return;
     e.preventDefault();
+    // The second click of a double-click: the first one already opened it.
+    if (e.detail > 1) return;
 
     const action = anchor.getAttribute('data-chip-action');
     if (action) {
