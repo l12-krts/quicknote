@@ -16,26 +16,28 @@ import {
   isExternalUrl,
   matchTrailingCommand
 } from '../lib/editorHelpers';
-import { matchBlockCommands, matchCommandQuery } from '../lib/blockCommands';
+import {
+  BLOCK_COMMAND_PATTERN,
+  SEPARATOR_COMMAND_PATTERN,
+  canonicalBlockType,
+  matchBlockCommands,
+  matchCommandQuery
+} from '../lib/blockCommands';
 
 import { IoTrash } from 'react-icons/io5';
 
 const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
 const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
 
-// Block keywords that open the modal editor when typed as `:keyword`.
-// `spoiler` is listed before the common misspelling `spoler` so both resolve.
-const BLOCK_COMMAND_PATTERN = 'code|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|spoler|embed|checklist|md|markdown';
-// `:sep` and friends insert a separator directly (no modal).
-const SEPARATOR_COMMAND_PATTERN = 'seperator|separator|sep';
+// The `:keyword` names that open the modal editor (BLOCK_COMMAND_PATTERN) and
+// that insert a separator directly (SEPARATOR_COMMAND_PATTERN, `:sep` and
+// friends) come from BLOCK_COMMANDS in lib/blockCommands.js, the same list as
+// the `:` autocomplete, so both accept the same names and aliases.
 
-// Canonical type used for storage/rendering (collapses aliases).
+// Canonical type used for storage/rendering (collapses aliases: latex → math,
+// markdown → md, img → image, document → doc, spoler → spoiler).
 function normalizeBlockType(type) {
-  if (type === 'latex') return 'math';
-  if (type === 'img') return 'image';
-  if (type === 'document') return 'doc';
-  if (type === 'spoler') return 'spoiler';
-  return type;
+  return canonicalBlockType(type);
 }
 
 const HELP_COMMANDS = [
@@ -80,21 +82,21 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-list', label: '- list item', insert: '- ' },
   { id: 'cheat-ordered', label: '1. ordered item', insert: '1. ' },
   { id: 'cheat-wikilink', label: '[[note title]] note link', insert: '[[note title]]' },
-  { id: 'cheat-code', label: ':code code block', insert: ':code ' },
-  { id: 'cheat-math', label: ':math math block', insert: ':math ' },
-  { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph ' },
+  { id: 'cheat-code', label: ':code code block', insert: ':code' },
+  { id: 'cheat-math', label: ':math / :latex math block', insert: ':math' },
+  { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph' },
   { id: 'cheat-pie', label: ':pie Work:40, Life:35, Sleep:25', insert: ':pie Work:40, Life:35, Sleep:25' },
-  { id: 'cheat-link', label: ':link link block', insert: ':link ' },
-  { id: 'cheat-image', label: ':image / :img image block', insert: ':image ' },
-  { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video ' },
-  { id: 'cheat-file', label: ':file file embed', insert: ':file ' },
-  { id: 'cheat-doc', label: ':doc / :document attach (pdf/doc/odt)', insert: ':doc ' },
-  { id: 'cheat-table', label: ':table interactive table', insert: ':table ' },
-  { id: 'cheat-spoiler', label: ':spoiler collapsible block', insert: ':spoiler ' },
-  { id: 'cheat-embed', label: ':embed embed a webpage', insert: ':embed ' },
-  { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist ' },
-  { id: 'cheat-md', label: ':md markdown block', insert: ':md ' },
-  { id: 'cheat-separator', label: ':separator / :sep separator block', insert: ':sep ' },
+  { id: 'cheat-link', label: ':link link block', insert: ':link' },
+  { id: 'cheat-image', label: ':image / :img image block', insert: ':image' },
+  { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video' },
+  { id: 'cheat-file', label: ':file file embed', insert: ':file' },
+  { id: 'cheat-doc', label: ':doc / :document attach (pdf/doc/odt)', insert: ':doc' },
+  { id: 'cheat-table', label: ':table interactive table', insert: ':table' },
+  { id: 'cheat-spoiler', label: ':spoiler collapsible block', insert: ':spoiler' },
+  { id: 'cheat-embed', label: ':embed embed a webpage', insert: ':embed' },
+  { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist' },
+  { id: 'cheat-md', label: ':md / :markdown markdown block', insert: ':md' },
+  { id: 'cheat-separator', label: ':separator / :sep separator block', insert: ':sep' },
   { id: 'cheat-quote', label: '> quote', insert: '> ' }
 ];
 
@@ -2569,6 +2571,31 @@ export default function Editor({ content, setContent, currentNote }) {
 
     const range = selection.getRangeAt(0);
 
+    // A complete `:keyword` opens its block on Enter or Space — in any line,
+    // headings included. Checked before the heading Enter and the Space Markdown
+    // shortcuts below: those return first, so Space never reached it before.
+    if ((e.key === 'Enter' || e.key === ' ') && range.collapsed) {
+      const container = range.startContainer;
+      const offset = range.startOffset;
+
+      if (container.nodeType === Node.TEXT_NODE) {
+        // Only at a word start: `see :code` triggers, `host:code` does not.
+        const textBefore = (container.textContent || '').slice(0, offset);
+        if (matchTrailingCommand(textBefore, SEPARATOR_COMMAND_PATTERN)) {
+          e.preventDefault();
+          openBlockEditorFromCommand('separator', container, offset);
+          return;
+        }
+
+        const command = matchTrailingCommand(textBefore, BLOCK_COMMAND_PATTERN);
+        if (command) {
+          e.preventDefault();
+          openBlockEditorFromCommand(command.keyword, container, offset);
+          return;
+        }
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey && range.collapsed) {
       const blockEl = getClosestBlockElement(range.startContainer, editor);
       if (blockEl && /^H[1-6]$/.test(blockEl.tagName)) {
@@ -2684,28 +2711,6 @@ export default function Editor({ content, setContent, currentNote }) {
 
         syncContent();
         return;
-      }
-    }
-
-    if ((e.key === 'Enter' || e.key === ' ') && range.collapsed) {
-      const container = range.startContainer;
-      const offset = range.startOffset;
-
-      if (container.nodeType === Node.TEXT_NODE) {
-        // Only at a word start: `see :code` triggers, `host:code` does not.
-        const textBefore = (container.textContent || '').slice(0, offset);
-        if (matchTrailingCommand(textBefore, SEPARATOR_COMMAND_PATTERN)) {
-          e.preventDefault();
-          openBlockEditorFromCommand('separator', container, offset);
-          return;
-        }
-
-        const command = matchTrailingCommand(textBefore, BLOCK_COMMAND_PATTERN);
-        if (command) {
-          e.preventDefault();
-          openBlockEditorFromCommand(command.keyword, container, offset);
-          return;
-        }
       }
     }
 

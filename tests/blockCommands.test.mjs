@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BLOCK_COMMANDS,
+  BLOCK_COMMAND_PATTERN,
   MAX_BLOCK_SUGGESTIONS,
+  SEPARATOR_COMMAND_PATTERN,
+  canonicalBlockType,
   matchBlockCommands,
   matchCommandQuery
 } from '../src/lib/blockCommands.js';
@@ -132,18 +135,72 @@ test('no colon, no query', () => {
   assert.equal(matchCommandQuery('plain text'), null);
 });
 
-// ---- Accepting goes through the existing Enter trigger -----------------------
+// ---- The Enter/Space trigger accepts the same names ---------------------------
 
-// Accepting a suggestion writes `:type` and calls openBlockEditorFromCommand,
-// which re-matches it with these patterns — every canonical type must match.
-test('every canonical :type is accepted by the editor trigger patterns', () => {
-  const source = readFileSync(new URL('../src/components/Editor.jsx', import.meta.url), 'utf8');
-  const pattern = (name) => source.match(new RegExp(`const ${name} = '([^']+)'`))[1];
-  const blocks = pattern('BLOCK_COMMAND_PATTERN');
-  const separators = pattern('SEPARATOR_COMMAND_PATTERN');
+const allNames = BLOCK_COMMANDS.flatMap(({ type, aliases }) => [type, ...aliases]);
+const triggerPatternFor = (name) => (canonicalBlockType(name) === 'separator' ? SEPARATOR_COMMAND_PATTERN : BLOCK_COMMAND_PATTERN);
 
-  for (const { type } of BLOCK_COMMANDS) {
-    const keywordPattern = type === 'separator' ? separators : blocks;
-    assert.deepEqual(matchTrailingCommand(`see :${type}`, keywordPattern), { keyword: type, start: 4 }, type);
+test('the trigger patterns are built from BLOCK_COMMANDS', () => {
+  assert.deepEqual(SEPARATOR_COMMAND_PATTERN.split('|').sort(), ['sep', 'separator', 'seperator']);
+  const triggerNames = [...BLOCK_COMMAND_PATTERN.split('|'), ...SEPARATOR_COMMAND_PATTERN.split('|')];
+  assert.deepEqual([...triggerNames].sort(), [...allNames].sort());
+  assert.ok(BLOCK_COMMAND_PATTERN.split('|').includes('latex'));
+  assert.ok(BLOCK_COMMAND_PATTERN.split('|').includes('markdown'));
+  assert.ok(!BLOCK_COMMAND_PATTERN.split('|').includes('sep'));
+  // Plain words only, so they are safe inside the trigger RegExp.
+  for (const name of triggerNames) assert.match(name, /^[a-z]+$/);
+});
+
+// Every name the autocomplete offers must also trigger on Enter/Space (and the
+// reverse), resolving to the type the autocomplete shows for it.
+test('every name triggers on Enter/Space and lands on the type the autocomplete lists', () => {
+  for (const name of allNames) {
+    assert.deepEqual(matchTrailingCommand(`see :${name}`, triggerPatternFor(name)), { keyword: name, start: 4 }, name);
+    assert.ok(matchBlockCommands(name).some(({ type }) => type === canonicalBlockType(name)), name);
   }
+  // A separator name never opens a block editor, and the reverse.
+  assert.equal(matchTrailingCommand('x :sep', BLOCK_COMMAND_PATTERN), null);
+  assert.equal(matchTrailingCommand('x :code', SEPARATOR_COMMAND_PATTERN), null);
+});
+
+// Accepting a suggestion writes the canonical `:type` and calls
+// openBlockEditorFromCommand, which re-matches it with these patterns.
+test('every canonical :type is accepted by the trigger patterns', () => {
+  for (const { type } of BLOCK_COMMANDS) {
+    assert.deepEqual(matchTrailingCommand(`see :${type}`, triggerPatternFor(type)), { keyword: type, start: 4 }, type);
+  }
+});
+
+// The `:keyword` trigger runs before the Space shortcuts in the editor, so it
+// must never claim their text: `:uparrow`-style symbols and Markdown prefixes.
+test('arrow symbols and Markdown prefixes never match the trigger patterns', () => {
+  for (const text of [':uparrow', ':downarrow', ':leftarrow', ':rightarrow', 'go :uparrow', '#', '###', '-', '*', '1.', '>']) {
+    assert.equal(matchTrailingCommand(text, BLOCK_COMMAND_PATTERN), null, text);
+    assert.equal(matchTrailingCommand(text, SEPARATOR_COMMAND_PATTERN), null, text);
+  }
+});
+
+test('canonicalBlockType collapses aliases to the canonical type', () => {
+  assert.equal(canonicalBlockType('latex'), 'math');
+  assert.equal(canonicalBlockType('markdown'), 'md');
+  assert.equal(canonicalBlockType('img'), 'image');
+  assert.equal(canonicalBlockType('document'), 'doc');
+  assert.equal(canonicalBlockType('spoler'), 'spoiler');
+  assert.equal(canonicalBlockType('sep'), 'separator');
+  assert.equal(canonicalBlockType('seperator'), 'separator');
+  for (const { type } of BLOCK_COMMANDS) assert.equal(canonicalBlockType(type), type);
+  // Unknown names pass through unchanged.
+  assert.equal(canonicalBlockType('mystery'), 'mystery');
+});
+
+// Serialized `type+block{…}` tokens are read by BLOCK_REGEX in Editor.jsx, a
+// separate list that must keep reading old alias tokens (latex, markdown).
+test('BLOCK_REGEX reads every canonical type and the old alias tokens', () => {
+  const source = readFileSync(new URL('../src/components/Editor.jsx', import.meta.url), 'utf8');
+  const types = source.match(/const BLOCK_REGEX = \/\(([^)]+)\)\\\+block/)[1].split('|');
+  for (const { type } of BLOCK_COMMANDS) assert.ok(types.includes(type), type);
+  assert.ok(types.includes('latex'));
+  assert.ok(types.includes('markdown'));
+  assert.ok(types.includes('img'));
+  assert.ok(types.includes('document'));
 });

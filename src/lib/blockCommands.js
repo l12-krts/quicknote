@@ -1,10 +1,11 @@
-// The `:command` block list behind the editor's `:` autocomplete. Pure (no DOM
-// or Tauri imports), so Node can test it.
+// The `:command` block list: the single source for the editor's `:` autocomplete,
+// its Enter/Space `:keyword` trigger and alias normalization. Pure (no DOM or
+// Tauri imports), so Node can test it.
 
 // One entry per canonical block type, in the order the popover lists them.
-// `aliases` are the other keywords that resolve to the type (kept in step with
-// BLOCK_COMMAND_PATTERN / SEPARATOR_COMMAND_PATTERN / normalizeBlockType in
-// Editor.jsx); accepting a suggestion always writes the canonical `:type`.
+// `aliases` are the other keywords that resolve to the type; accepting a
+// suggestion always writes the canonical `:type`. A new block type starts here
+// (it must also be added to BLOCK_REGEX in Editor.jsx, which reads saved tokens).
 export const BLOCK_COMMANDS = [
   { type: 'code', hint: 'Code block', aliases: [] },
   { type: 'math', hint: 'LaTeX math', aliases: ['latex'] },
@@ -24,6 +25,28 @@ export const BLOCK_COMMANDS = [
 ];
 
 export const MAX_BLOCK_SUGGESTIONS = 8;
+
+const namesOf = ({ type, aliases }) => [type, ...aliases];
+
+// Keyword alternations for the Enter/Space trigger (matchTrailingCommand), so it
+// accepts exactly the names the autocomplete does. Separators insert directly
+// (no block editor), so they get their own pattern. Names are plain [a-z]+.
+export const BLOCK_COMMAND_PATTERN = BLOCK_COMMANDS
+  .filter(({ type }) => type !== 'separator')
+  .flatMap(namesOf)
+  .join('|');
+export const SEPARATOR_COMMAND_PATTERN = BLOCK_COMMANDS
+  .filter(({ type }) => type === 'separator')
+  .flatMap(namesOf)
+  .join('|');
+
+const CANONICAL_TYPES = new Map(BLOCK_COMMANDS.flatMap((command) => namesOf(command).map((name) => [name, command.type])));
+
+// The canonical type for a block name or alias (latex → math, markdown → md,
+// img → image, …); anything else is returned as is.
+export function canonicalBlockType(name) {
+  return CANONICAL_TYPES.get(name) ?? name;
+}
 
 // The commands whose name or any alias starts with `query`, in list order,
 // at most MAX_BLOCK_SUGGESTIONS. An empty query lists the first ones.
