@@ -28,6 +28,9 @@
   --qn-border: #3f3f46;
   --qn-accent: #60a5fa;
   --qn-accent-soft: #93c5fd;
+  --qn-danger: #f87171;
+  --qn-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --qn-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --qn-ui-font: "Mulish", "Elms Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --qn-note-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   --qn-fast: 110ms;
@@ -48,6 +51,7 @@
   --qn-border: #a1a1aa;
   --qn-accent: #2563eb;
   --qn-accent-soft: #3b82f6;
+  --qn-danger: #dc2626;
 }
 
 :root[data-theme='soulless'] {
@@ -60,6 +64,7 @@
   --qn-border: #4a5568;
   --qn-accent: #5b79a0;
   --qn-accent-soft: #7b95b7;
+  --qn-danger: #d08770;
 }
 
 :root[data-theme='hacker'] {
@@ -72,6 +77,7 @@
   --qn-border: #1f6e1f;
   --qn-accent: #39ff14;
   --qn-accent-soft: #6dff53;
+  --qn-danger: #ff5f56;
 }
 
 :root[data-theme='nightsky'] {
@@ -84,45 +90,64 @@
   --qn-border: #2e3e5e;
   --qn-accent: #3e9af0;
   --qn-accent-soft: #69b0f3;
+  --qn-danger: #f7768e;
 }
 
 @keyframes scalein {
   from {
     opacity: 0;
-    filter: blur(10px) brightness(1.7);
-    transform: scale(0.75) rotateX(-25deg);
+    transform: scale(0.96);
   }
   to {
     opacity: 1;
-    filter: blur(0) brightness(1);
-    transform: scale(1) rotateX(0);
+    transform: scale(1);
   }
 }
 
 @keyframes fadein {
   from {
     opacity: 0;
-    backdrop-filter: blur(0);
   }
   to {
     opacity: 1;
-    backdrop-filter: blur(2px);
   }
 }
-
 
 @keyframes fadeup {
   from {
     opacity: 0;
-    filter: blur(10px) brightness(1.7);
-    transform: translateY(32px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    filter: blur(0) brightness(1);
     transform: translateY(0);
   }
 }
+
+/* Occasional UI (block editor, rename / confirm dialogs): the scrim fades in,
+   the panel scales up from 0.96. They close at once (exits beat enters). */
+.qn-anim-overlay {
+  animation: fadein 150ms var(--qn-ease-out);
+}
+
+.qn-anim-panel {
+  animation: scalein 200ms var(--qn-ease-out);
+}
+
+/* Command palettes are opened from the keyboard all day: the panel is there
+   at once, only the dim behind it fades (opacity, under 100ms). */
+.qn-anim-backdrop {
+  animation: fadein 90ms var(--qn-ease-out);
+}
+
+/* Notes menu: the first 8 rows fade up once per visit to the menu. App.jsx
+   sets the class and --qn-stagger (the row index) only while the menu is being
+   entered, so keyboard moves, filtering and deletes never replay it. */
+.qn-menu-enter {
+  animation: fadeup 180ms var(--qn-ease-out) backwards;
+  animation-delay: calc(var(--qn-stagger, 0) * 25ms);
+}
+
 /* Developer-first defaults */
 
 html, body, #root {
@@ -137,7 +162,7 @@ body {
 }
 
 #root {
-  animation: fadeup var(--qn-smooth) cubic-bezier(0.22, 1, 0.36, 1);
+  animation: fadeup var(--qn-smooth) var(--qn-ease-out);
 }
 
 .qn-shell,
@@ -184,14 +209,25 @@ body {
   background: color-mix(in srgb, var(--qn-surface) 88%, var(--qn-bg));
   color: var(--qn-text-soft);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--qn-text) 7%, transparent);
-  transition: all 0.2s ease-out;
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
 }
 
 .qn-icon-button:active,
 .qn-button:active {
   background: color-mix(in srgb, var(--qn-surface));
   color: var(--qn-text);
-  transform: scale(0.9);
+  transform: scale(0.97);
+}
+
+/* The same press feedback on the other pressables. */
+.qn-theme-option:active,
+.qn-setting-row:active {
+  transform: scale(0.97);
+}
+
+/* A menu row doesn't shrink when it's its delete button that is pressed. */
+.qn-note-row:active:not(:has(button:active)) {
+  transform: scale(0.97);
 }
 
 .qn-icon-button {
@@ -219,13 +255,20 @@ body {
   border-color: color-mix(in srgb, var(--qn-accent) 45%, var(--qn-border));
 }
 
-.qn-icon-button:hover,
-.qn-button:hover,
-.qn-theme-option:hover,
-.qn-setting-row:hover,
-.qn-note-row:hover {
-  background: var(--qn-surface-2);
-  color: var(--qn-text);
+.qn-button-danger {
+  border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
+}
+
+/* Hover effects only where there is a real hover (not a tap that sticks). */
+@media (hover: hover) and (pointer: fine) {
+  .qn-icon-button:hover,
+  .qn-button:hover,
+  .qn-theme-option:hover,
+  .qn-setting-row:hover,
+  .qn-note-row:hover {
+    background: var(--qn-surface-2);
+    color: var(--qn-text);
+  }
 }
 
 .qn-icon-button:focus-visible,
@@ -248,6 +291,8 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 72%, transparent);
   text-align: left;
+  /* Only the press animates: j/k selection and d-arming change at once. */
+  transition: transform 140ms var(--qn-ease-out);
 }
 
 .qn-note-row.is-selected {
@@ -255,8 +300,85 @@ body {
   background: color-mix(in srgb, var(--qn-accent) 10%, var(--qn-surface));
 }
 
+.qn-note-row.is-armed {
+  border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
+}
+
+/* Small status label: `scratch` on menu rows, `Scratchpad · not saved` in the editor. */
+.qn-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--qn-border);
+  border-radius: 999px;
+  color: var(--qn-muted);
+  font-size: 0.65rem;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.qn-note-row .qn-pill {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+/* Top-right of the editor: over the drag band and the note's top padding
+   (24px together, so it never covers the first line), clear of the scrollbar,
+   and click-through (a press on it within the band still moves the window).
+   Opaque so text scrolled beneath it stays out of the way. */
+.qn-scratch-pill {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 20; /* above the note, below the drop overlay (30) */
+  background: var(--qn-bg);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The window has no title bar: a 10px band along the editor's top edge moves
+   it (in the menu and settings, their padding and topbar do). The band is
+   .qn-editor's own top padding, outside the scrolling note, so note text never
+   passes under it at any scroll position. It shows the note's background: both
+   are transparent over the shell's --qn-bg. Below the pill (20), the drop
+   overlay (30), the `:` autocomplete (40) and dialogs (50). */
+.qn-drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  z-index: 10;
+}
+
+/* Never in the way of files dragged over the note. */
+.qn-editor-dropping .qn-drag-strip {
+  pointer-events: none;
+}
+
+/* Empty-note hint. It follows the editor's focus (palettes, blocks), so it
+   only fades, briefly. */
+.qn-editor-placeholder {
+  transition: opacity 100ms var(--qn-ease-out);
+}
+
 .qn-editor {
   font-family: var(--qn-ui-font);
+  padding-top: 10px; /* the drag band (.qn-drag-strip) */
+}
+
+/* The note's top padding is 24px less the 10px band above it, so at the top of
+   a note the first line stays 24px down, level with the empty-note placeholder
+   (top-6). The other sides keep Tailwind's px-6 / pb-6. */
+.qn-editor-surface {
+  padding-top: 14px;
+}
+
+/* The focus ring editable fields get used to fall outside the clipped editor,
+   unseen; with the band above the note it would draw a line across the band. */
+.qn-editor .qn-editor-surface:focus-visible {
+  outline: none;
 }
 
 .qn-editor-surface,
@@ -344,6 +466,122 @@ body {
   font-family: var(--qn-note-font);
 }
 
+/* `:` block autocomplete — the command palette's look, inline at the caret.
+   Keyboard-driven and used constantly, so no open/close or selection motion. */
+.qn-autocomplete {
+  position: fixed;
+  z-index: 40; /* above the editor, below the block editor modal and palettes (z-50) */
+  min-width: 220px;
+  max-width: 280px;
+  padding: 4px;
+  border: 1px solid var(--qn-border);
+  border-radius: var(--qn-radius-sm);
+  background: var(--qn-surface);
+  box-shadow: var(--qn-shadow);
+  color: var(--qn-text);
+  font-family: var(--qn-ui-font);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  user-select: none;
+}
+
+.qn-autocomplete-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.qn-autocomplete-item[aria-selected='true'] {
+  background: var(--qn-surface-2);
+  box-shadow: inset 2px 0 0 var(--qn-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-autocomplete-item:hover:not([aria-selected='true']) {
+    background: color-mix(in srgb, var(--qn-surface-2) 55%, transparent);
+  }
+}
+
+/* Keyword in the palette items' monospace. */
+.qn-autocomplete-name {
+  color: var(--qn-text);
+  font-family: var(--qn-note-font);
+}
+
+.qn-autocomplete-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qn-autocomplete-footer {
+  margin-top: 4px;
+  padding: 6px 8px 2px;
+  border-top: 1px solid var(--qn-border);
+  color: var(--qn-muted);
+  font-size: 0.7rem;
+}
+
+/* The block chip / [[note link]] beside the caret — what Ctrl+Enter and Ctrl+O act on. */
+[data-caret-adjacent] {
+  outline: 1px solid color-mix(in srgb, var(--qn-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+/* Drop target while external files / links are dragged over the editor.
+   Occasional UI: fades in (150ms) with a slight scale, out faster (100ms). */
+.qn-drop-overlay {
+  position: absolute;
+  inset: 12px;
+  z-index: 30; /* above the note, below the `:` autocomplete (40) and dialogs (50) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed color-mix(in srgb, var(--qn-accent) 60%, transparent);
+  border-radius: var(--qn-radius-md);
+  background: color-mix(in srgb, var(--qn-accent) 8%, transparent);
+  color: var(--qn-text-soft);
+  font-family: var(--qn-ui-font);
+  font-size: 0.8rem;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transform: scale(0.98);
+  transition: opacity 100ms var(--qn-ease-out), transform 100ms var(--qn-ease-out);
+}
+
+.qn-drop-overlay[data-visible='true'] {
+  opacity: 1;
+  transform: scale(1);
+  transition-duration: 150ms;
+}
+
+/* Embedded pages would swallow the drag: let it reach the editor underneath. */
+.qn-editor-dropping iframe {
+  pointer-events: none;
+}
+
+/* Reduced motion: fade only (the data-reduced-motion switch also shortens it). */
+@media (prefers-reduced-motion: reduce) {
+  .qn-drop-overlay,
+  .qn-drop-overlay[data-visible='true'] {
+    transform: none;
+    transition-property: opacity;
+  }
+}
+
+:root[data-reduced-motion='true'] .qn-drop-overlay,
+:root[data-reduced-motion='true'] .qn-drop-overlay[data-visible='true'] {
+  transform: none;
+  transition-property: opacity;
+}
+
 .qn-chart-chip {
   line-height: 0;
   vertical-align: top;
@@ -371,8 +609,10 @@ body {
   border-radius: var(--qn-radius-sm);
 }
 
-.qn-file-embed-inner:hover {
-  background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .qn-file-embed-inner:hover {
+    background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+  }
 }
 
 .qn-file-embed-preview {
@@ -447,15 +687,388 @@ body {
   transition: opacity var(--qn-fast) ease;
 }
 
-.qn-file-embed-inner:hover .qn-file-embed-actions,
-.qn-file-embed:focus-within .qn-file-embed-actions {
+.qn-file-embed:focus-within .qn-file-embed-actions,
+.qn-file-embed[data-caret-adjacent] .qn-file-embed-actions {
   opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-file-embed-inner:hover .qn-file-embed-actions {
+    opacity: 1;
+  }
 }
 
 .qn-file-embed-action {
   color: var(--qn-accent);
   font-size: 0.72rem;
   text-decoration: underline;
+}
+
+/* ---- Block editor ------------------------------------------------------- */
+/* Header: the block's name (its `:` autocomplete hint) at the title weight. */
+.qn-block-modal-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A picked file (image / video / file / doc) in place of its JSON: the file
+   chip's glyph, title and size, plus the keys that act on it. */
+.qn-asset-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--qn-border);
+  border-radius: var(--qn-radius-sm);
+  background: color-mix(in srgb, var(--qn-surface-2) 34%, transparent);
+  outline: none;
+  transition: border-color var(--qn-fast) ease, box-shadow var(--qn-fast) ease;
+}
+
+/* It is the only thing to act on, so it always shows its focus (like .qn-input). */
+.qn-asset-card:focus {
+  border-color: var(--qn-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--qn-accent) 20%, transparent);
+}
+
+.qn-asset-card-hint {
+  grid-column: 1 / -1;
+  color: var(--qn-muted);
+  font-size: 0.72rem;
+}
+
+/* ---- Video block -------------------------------------------------------- */
+.qn-video {
+  line-height: 0;
+}
+
+.qn-video-player {
+  display: block;
+  width: min(560px, calc(100vw - 72px));
+  max-height: 360px;
+  background: #000;
+  border-radius: var(--qn-radius-sm);
+}
+
+.qn-video-frame {
+  display: block;
+  width: min(560px, calc(100vw - 72px));
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+/* ---- Table block -------------------------------------------------------- */
+.qn-table-chip {
+  vertical-align: top;
+}
+
+.qn-table-wrap {
+  display: block;
+  max-width: min(560px, calc(100vw - 72px));
+  overflow-x: auto;
+}
+
+.qn-table {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-family: var(--qn-note-font);
+  color: var(--qn-text);
+}
+
+.qn-table th,
+.qn-table td {
+  border: 1px solid var(--qn-border);
+  padding: 5px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.qn-table th {
+  background: color-mix(in srgb, var(--qn-surface-2) 70%, var(--qn-bg));
+  font-weight: 760;
+}
+
+.qn-table tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--qn-surface-2) 22%, transparent);
+}
+
+.qn-table-formula {
+  color: var(--qn-accent-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-table-error {
+  color: var(--qn-danger);
+}
+
+.qn-table-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qn-table-editor-headrow,
+.qn-table-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qn-table-corner,
+.qn-table-rowhead {
+  flex: 0 0 26px;
+  width: 26px;
+  text-align: center;
+  color: var(--qn-muted);
+  font-family: var(--qn-note-font);
+  font-size: 11px;
+}
+
+.qn-table-colhead {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  color: var(--qn-muted);
+  font-family: var(--qn-note-font);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.qn-table-delspacer {
+  flex: 0 0 34px;
+  width: 34px;
+}
+
+.qn-table-cell {
+  flex: 1 1 0;
+  min-width: 0;
+  font-family: var(--qn-note-font);
+}
+
+.qn-table-cell-head {
+  font-weight: 760;
+  border-color: color-mix(in srgb, var(--qn-accent) 40%, var(--qn-border));
+}
+
+/* ---- Spoiler block ------------------------------------------------------ */
+.qn-spoiler {
+  vertical-align: top;
+}
+
+.qn-spoiler-details {
+  width: min(520px, calc(100vw - 72px));
+}
+
+.qn-spoiler-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--qn-text);
+  font-weight: 720;
+  outline: none;
+  border-radius: var(--qn-radius-sm);
+}
+
+.qn-spoiler-summary::-webkit-details-marker {
+  display: none;
+}
+
+.qn-spoiler-summary:focus-visible {
+  background: var(--qn-surface-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-spoiler-summary:hover {
+    background: var(--qn-surface-2);
+  }
+}
+
+.qn-spoiler-caret {
+  display: inline-block;
+  color: var(--qn-muted);
+  transition: transform var(--qn-fast) ease;
+}
+
+.qn-spoiler-details[open] .qn-spoiler-caret {
+  transform: rotate(90deg);
+}
+
+.qn-spoiler-body {
+  display: block;
+  padding: 4px 12px 10px 28px;
+  color: var(--qn-text-soft);
+  font-size: 0.84rem;
+  border-top: 1px solid color-mix(in srgb, var(--qn-border) 60%, transparent);
+}
+
+/* ---- Embed block -------------------------------------------------------- */
+.qn-embed,
+.qn-doc {
+  vertical-align: top;
+  width: min(560px, calc(100vw - 72px));
+}
+
+.qn-embed-bar,
+.qn-doc-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--qn-surface-2) 60%, var(--qn-bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--qn-border) 60%, transparent);
+}
+
+.qn-embed-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--qn-accent);
+}
+
+.qn-embed-url {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-accent);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qn-embed-frame {
+  display: block;
+  width: 100%;
+  height: 360px;
+  border: 0;
+  background: #fff;
+}
+
+/* ---- Document block ----------------------------------------------------- */
+.qn-doc-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 46px;
+  border: 1px solid color-mix(in srgb, var(--qn-border) 72%, transparent);
+  border-radius: 4px;
+  color: #a7f3d0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--qn-surface-2) 82%, var(--qn-bg)), var(--qn-surface));
+  font-family: var(--qn-note-font);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.qn-doc-titlewrap {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.qn-doc-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-text);
+  font-size: 0.9rem;
+  font-weight: 740;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qn-doc-meta {
+  color: var(--qn-muted);
+  font-size: 0.74rem;
+}
+
+.qn-doc-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.qn-doc-frame {
+  display: block;
+  width: 100%;
+  height: 420px;
+  border: 0;
+  background: var(--qn-surface);
+}
+
+/* ---- Toasts ------------------------------------------------------------- */
+.qn-toast-stack {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60; /* above dialogs and the command palette (z-50) */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.qn-toast {
+  max-width: min(360px, 90vw);
+  padding: 8px 12px;
+  border: 1px solid var(--qn-border);
+  border-radius: var(--qn-radius-sm);
+  background: color-mix(in srgb, var(--qn-surface-2) 92%, var(--qn-bg));
+  box-shadow: var(--qn-shadow);
+  color: var(--qn-text-soft);
+  font-family: var(--qn-ui-font);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
+}
+
+.qn-toast-error {
+  border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
+}
+
+/* Exit is quicker than the enter. */
+.qn-toast[data-leaving='true'] {
+  opacity: 0;
+  transform: translateY(8px);
+  transition-duration: 140ms;
+}
+
+@starting-style {
+  .qn-toast {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Reduced motion: fade only. */
+@media (prefers-reduced-motion: reduce) {
+  .qn-toast,
+  .qn-toast[data-leaving='true'] {
+    transform: none;
+    transition-property: opacity;
+  }
+}
+
+:root[data-reduced-motion='true'] .qn-toast {
+  transform: none;
+  transition-property: opacity;
+  transition-duration: 200ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-toast[data-leaving='true'] {
+  transition-duration: 140ms !important;
 }
 
 .qn-settings-shell {
@@ -511,6 +1124,7 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 74%, var(--qn-bg));
   color: var(--qn-text-soft);
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
 }
 
 .qn-theme-option {
@@ -701,8 +1315,10 @@ textarea {
   border-radius: 9999px;
 }
 
-.subtle-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .subtle-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(161, 161, 170, 0.42);
+  }
 }
 
 .bg-zinc-950 { background-color: var(--qn-bg) !important; }
@@ -719,21 +1335,27 @@ textarea {
 .border-zinc-700,
 .border-zinc-800 { border-color: var(--qn-border) !important; }
 
-.hover\:bg-zinc-700:hover,
-.hover\:bg-zinc-800:hover,
-.hover\:bg-zinc-900:hover { background-color: var(--qn-surface-2) !important; }
-
 .text-blue-300,
 .text-blue-400 { color: var(--qn-accent) !important; }
-.hover\:text-blue-300:hover,
-.hover\:text-blue-400:hover { color: var(--qn-accent-soft) !important; }
 
+/* Tailwind's own hover: variants are gated the same way (tailwind.config.js
+   future.hoverOnlyWhenSupported). */
+@media (hover: hover) and (pointer: fine) {
+  .hover\:bg-zinc-700:hover,
+  .hover\:bg-zinc-800:hover,
+  .hover\:bg-zinc-900:hover { background-color: var(--qn-surface-2) !important; }
+
+  .hover\:text-blue-300:hover,
+  .hover\:text-blue-400:hover { color: var(--qn-accent-soft) !important; }
+}
+
+/* Palette items ([cmdk-item]) are not listed: the selection moves with the
+   arrows / j / k constantly, so its highlight follows at once. */
 button,
 a,
 input,
 textarea,
 [contenteditable='true'],
-[cmdk-item],
 [cmdk-input],
 [cmdk-dialog] {
   transition:
@@ -753,9 +1375,31 @@ textarea,
   color: var(--qn-accent) !important;
 }
 
+/* Reduced motion (the system setting, or the app's own switch below): nothing
+   moves. Dialogs only fade (opacity), menu rows just appear, presses don't
+   shrink. Toasts and the drop overlay have their own rules next to them. */
 @media (prefers-reduced-motion: reduce) {
   #root {
     animation: none;
+  }
+
+  .qn-anim-panel {
+    animation-name: fadein;
+  }
+
+  .qn-menu-enter {
+    animation: none;
+  }
+
+  .qn-icon-button:active,
+  .qn-button:active,
+  .qn-theme-option:active,
+  .qn-setting-row:active {
+    transform: none;
+  }
+
+  .qn-note-row:active:not(:has(button:active)) {
+    transform: none;
   }
 
   button,
@@ -763,7 +1407,6 @@ textarea,
   input,
   textarea,
   [contenteditable='true'],
-  [cmdk-item],
   [cmdk-input],
   [cmdk-dialog] {
     transition: none;
@@ -772,6 +1415,31 @@ textarea,
 
 :root[data-reduced-motion='true'] #root {
   animation: none;
+}
+
+/* The same fades as above, kept at their normal length past the 1ms rule below. */
+:root[data-reduced-motion='true'] .qn-anim-overlay {
+  animation-duration: 150ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-anim-panel {
+  animation-name: fadein;
+  animation-duration: 200ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-menu-enter {
+  animation: none;
+}
+
+:root[data-reduced-motion='true'] .qn-icon-button:active,
+:root[data-reduced-motion='true'] .qn-button:active,
+:root[data-reduced-motion='true'] .qn-theme-option:active,
+:root[data-reduced-motion='true'] .qn-setting-row:active {
+  transform: none;
+}
+
+:root[data-reduced-motion='true'] .qn-note-row:active:not(:has(button:active)) {
+  transform: none;
 }
 
 :root[data-reduced-motion='true'] *,

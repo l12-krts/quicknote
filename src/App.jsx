@@ -1,13 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Editor from './components/Editor';
 import CommandPalette from './components/CommandPalette';
+import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
+import { deriveNoteTitle, notePreviewText } from './lib/noteText';
+import { filterNotes } from './lib/noteFilter';
 import {
+  createScratchNote,
+  createScratchRequests,
+  isBlankNote,
+  keepScratchNote,
+  shouldPersistNote,
+  splitNotesForSave,
+  withScratchNote
+} from './lib/scratchNotes';
+import { shouldGuardDrop } from './lib/contentConvert';
+import { toast } from './lib/toast';
+import {
+  areVaultWritesDisabled,
+  flushNotes,
   loadAppSettingsFromDisk,
   loadNotesFromDisk,
   loadThemesFromDisk,
+  noteTimestamp,
   saveAppSettingsToDisk,
   saveNotesToDisk,
   saveThemesToDisk
@@ -23,7 +41,7 @@ const BUILTIN_THEME_OPTIONS = [
 ];
 
 const CUSTOM_THEME_STORAGE_KEY = 'quicknote-custom-theme';
-const CUSTOM_THEME_KEYS = ['bg', 'surface', 'surface2', 'text', 'textSoft', 'muted', 'border', 'accent', 'accentSoft'];
+const CUSTOM_THEME_KEYS = ['bg', 'surface', 'surface2', 'text', 'textSoft', 'muted', 'border', 'accent', 'accentSoft', 'danger'];
 const DEFAULT_UI_FONT = '"Mulish", "Elms Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const DEFAULT_NOTES_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace';
 
@@ -34,10 +52,58 @@ const MENU_COMMANDS = [
   { id: 'deleteall', label: 'deleteall', hint: 'Delete all notes' }
 ];
 
+// Entering the notes menu, its first rows fade up one after another
+// (.qn-menu-enter in styles.css: 180ms, 25ms apart). The class is only on while
+// that plays, so keyboard moves, filtering and deletes never replay it.
+const MENU_ENTRANCE_ROWS = 8;
+// The last row's delay + duration, with slack for the first paint.
+const MENU_ENTRANCE_MS = (MENU_ENTRANCE_ROWS - 1) * 25 + 180 + 50;
+
+// Saves wait for a 300 ms pause in edits; continuous typing still saves at
+// least every 2 s. Closing, quitting, hiding or leaving the window saves at once.
+const SAVE_DEBOUNCE_MS = 300;
+const SAVE_MAX_WAIT_MS = 2000;
+
+// A menu row's text per note object (edits replace the object), so moving the
+// selection doesn't re-derive every row's preview.
+const menuRowTextByNote = new WeakMap();
+
+function menuRowText(note) {
+  let row = menuRowTextByNote.get(note);
+  if (!row) {
+    const hasContent = String(note.content || '').trim().length > 0;
+    row = { hasContent, preview: hasContent ? notePreviewText(note.content) : '' };
+    menuRowTextByNote.set(note, row);
+  }
+  return row;
+}
+
+// How this process was launched: `quicknote --scratchpad`, or a relaunch with it
+// that arrived before the frontend was listening. Asked once per page load:
+// launch_options hands out such a relaunch only once, and StrictMode runs init
+// twice. Never rejects: outside Tauri, or if the command fails, it's a plain launch.
+let launchOptionsRequest = null;
+
+function loadLaunchOptions() {
+  if (!launchOptionsRequest) {
+    launchOptionsRequest = Promise.resolve()
+      .then(() => invoke('launch_options'))
+      .then((options) => ({ scratchpad: Boolean(options?.scratchpad) }))
+      .catch((error) => {
+        console.error('Failed to read launch options:', error);
+        return { scratchpad: false };
+      });
+  }
+  return launchOptionsRequest;
+}
+
 function focusEditor() {
-  setTimeout(() => {
-    
-  }, 10);
+  // Dispatch after the dialog closes (next animation frame) so the editor
+  // (already listening for this event) can hand the caret back once its own
+  // DOM is visible again.
+  requestAnimationFrame(() => {
+    window.dispatchEvent(new CustomEvent('quicknote:focus-editor'));
+  });
 }
 
 function ToggleSwitch({ checked, onChange, label, description }) {
@@ -71,6 +137,8 @@ function SettingsPage({
   setUseMonospaceNotes,
   reducedMotion,
   setReducedMotion,
+  autoConvert,
+  setAutoConvert,
   uiFont,
   setUiFont,
   notesFont,
@@ -100,7 +168,20 @@ function SettingsPage({
 
   const handleSettingsKeyDown = (event) => {
     const isTextField = ['INPUT', 'TEXTAREA'].includes(event.target?.tagName);
-    if (isTextField && event.key.length === 1 && event.key !== 'j' && event.key !== 'k') return;
+
+    if (isTextField) {
+      // Only arrows / Ctrl+J / Ctrl+K navigate; plain j/k (and every other
+      // character) type into the field normally.
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      if (event.key === 'ArrowDown' || (ctrlOrMeta && (event.key === 'j' || event.key === 'J'))) {
+        event.preventDefault();
+        focusNextControl(1);
+      } else if (event.key === 'ArrowUp' || (ctrlOrMeta && (event.key === 'k' || event.key === 'K'))) {
+        event.preventDefault();
+        focusNextControl(-1);
+      }
+      return;
+    }
 
     if (event.key === 'ArrowDown' || event.key === 'j') {
       event.preventDefault();
@@ -112,6 +193,33 @@ function SettingsPage({
       focusNextControl(-1);
       return;
     }
+
+    const role = event.target?.getAttribute?.('role');
+    const isHorizontal = event.key === 'h' || event.key === 'ArrowLeft' || event.key === 'l' || event.key === 'ArrowRight';
+
+    // h/l or ←/→ on a toggle switch turns it off/on (not a blind toggle).
+    if (role === 'switch' && isHorizontal) {
+      event.preventDefault();
+      const isOn = event.target.getAttribute('aria-checked') === 'true';
+      const wantsOff = event.key === 'h' || event.key === 'ArrowLeft';
+      if (wantsOff === isOn) event.target.click();
+      return;
+    }
+
+    // h/l or ←/→ on a theme option moves to the previous/next option and selects it.
+    if (role === 'radio' && isHorizontal) {
+      event.preventDefault();
+      const options = Array.from(rootRef.current?.querySelectorAll('[role="radio"]') || []);
+      const currentIndex = options.indexOf(event.target);
+      if (currentIndex === -1) return;
+      const direction = (event.key === 'h' || event.key === 'ArrowLeft') ? -1 : 1;
+      const nextIndex = Math.max(0, Math.min(options.length - 1, currentIndex + direction));
+      const nextOption = options[nextIndex];
+      nextOption?.focus();
+      nextOption?.click();
+      return;
+    }
+
     if ((event.key === 'Enter' || event.key === ' ') && event.target?.tagName === 'BUTTON') {
       event.preventDefault();
       event.target.click();
@@ -119,14 +227,16 @@ function SettingsPage({
   };
 
   return (
-    <div ref={rootRef} tabIndex={-1} onKeyDown={handleSettingsKeyDown} className="qn-shell qn-settings-shell">
-      <header className="qn-topbar">
+    // No title bar: the window's edge (this padding) and the topbar move it
+    // (see the notes menu).
+    <div ref={rootRef} tabIndex={-1} onKeyDown={handleSettingsKeyDown} className="qn-shell qn-settings-shell" data-tauri-drag-region>
+      <header className="qn-topbar" data-tauri-drag-region>
         <button type="button" className="qn-icon-button" onClick={onBack} aria-label="Back">
           <IoArrowBack />
         </button>
-        <div>
-          <h1 className="qn-title">Settings</h1>
-          <p className="qn-subtitle">Appearance and input preferences</p>
+        <div data-tauri-drag-region>
+          <h1 className="qn-title" data-tauri-drag-region>Settings</h1>
+          <p className="qn-subtitle" data-tauri-drag-region>Appearance and input preferences</p>
         </div>
       </header>
 
@@ -181,6 +291,12 @@ function SettingsPage({
               placeholder={DEFAULT_NOTES_FONT}
             />
           </label>
+          <ToggleSwitch
+            checked={autoConvert}
+            onChange={setAutoConvert}
+            label="Convert pasted links and files into blocks"
+            description="YouTube links become videos, image links become images, files are attached."
+          />
         </section>
 
         <section className="qn-panel">
@@ -212,21 +328,44 @@ function SettingsPage({
 
 export default function App() {
   const [notes, setNotes] = useState([{ id: 'note-1', title: 'Untitled Note', content: '' }]);
-  const notesRef = useRef(notes); // ADDED: Ref to hold the latest notes
+  // Latest notes for handlers registered once (the close/quit flush).
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
   const [activeNoteId, setActiveNoteId] = useState('note-1');
+  const activeNoteIdRef = useRef(activeNoteId);
+  activeNoteIdRef.current = activeNoteId;
+  // `--scratchpad` requests fold into init's first note until it has put the
+  // loaded notes in place (its setNotes would drop a note added earlier).
+  const [scratchRequests] = useState(createScratchRequests);
+  // Settles once the `--scratchpad` listener is registered (or failed to be).
+  const scratchListenerReadyRef = useRef(Promise.resolve());
   const [view, setView] = useState('editor');
   const [previousView, setPreviousView] = useState('editor');
   const [isReady, setIsReady] = useState(false);
   const [hasLoadedNotes, setHasLoadedNotes] = useState(false);
+  const hasLoadedNotesRef = useRef(hasLoadedNotes);
+  hasLoadedNotesRef.current = hasLoadedNotes;
+  // The pending debounced save, and when its first unsaved edit happened.
+  const saveTimerRef = useRef(null);
+  const savePendingSinceRef = useRef(0);
+  // Problems found while loading, before any <Toaster /> is on screen:
+  // message -> toast options, shown once the app renders.
+  const startupToastsRef = useRef(new Map());
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [menuCmdOpen, setMenuCmdOpen] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [menuSelectedIndex, setMenuSelectedIndex] = useState(0);
+  const [armedDeleteId, setArmedDeleteId] = useState(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [menuEntering, setMenuEntering] = useState(false);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('quicknote-theme') || 'dark');
   const [useMonospaceNotes, setUseMonospaceNotes] = useState(() => localStorage.getItem('quicknote-notes-monospace') !== 'false');
   const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem('quicknote-reduced-motion') === 'true');
+  const [autoConvert, setAutoConvert] = useState(() => localStorage.getItem('quicknote-auto-convert') !== 'false');
   const [uiFont, setUiFont] = useState(() => localStorage.getItem('quicknote-ui-font') || DEFAULT_UI_FONT);
   const [notesFont, setNotesFont] = useState(() => localStorage.getItem('quicknote-notes-font') || DEFAULT_NOTES_FONT);
   const [customTheme, setCustomTheme] = useState(() => {
@@ -250,7 +389,14 @@ export default function App() {
   };
 
   const renameInputRef = useRef(null);
+  const renameCancelRef = useRef(null);
+  const renameSaveRef = useRef(null);
   const themeInputRef = useRef(null);
+  const menuListRef = useRef(null);
+  const filterInputRef = useRef(null);
+  const armedDeleteTimeoutRef = useRef(null);
+  const deleteAllCancelRef = useRef(null);
+  const deleteAllConfirmRef = useRef(null);
 
 
   useEffect(() => {
@@ -259,6 +405,30 @@ export default function App() {
     return () => {
       window.removeEventListener("quicknote:show-cursor", showCursor);
       window.removeEventListener("quicknote:hide-cursor", hideCursor);
+    };
+  }, []);
+
+  // Outside the editor surface (which handles its own drops) a dropped file
+  // would navigate the webview to the file and a link to its page — away from
+  // the app. Cancel those; text or a link dropped into a text field still types in.
+  useEffect(() => {
+    const guardDrop = (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const guard = shouldGuardDrop({
+        inEditor: Boolean(target?.closest('.qn-editor-surface')),
+        inTextField: Boolean(target?.closest('input, textarea')),
+        hasFiles: Array.from(event.dataTransfer?.types || []).includes('Files')
+      });
+      if (!guard) return;
+      event.preventDefault();
+      if (event.type === 'dragover' && event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    };
+
+    window.addEventListener('dragover', guardDrop);
+    window.addEventListener('drop', guardDrop);
+    return () => {
+      window.removeEventListener('dragover', guardDrop);
+      window.removeEventListener('drop', guardDrop);
     };
   }, []);
   
@@ -303,7 +473,8 @@ export default function App() {
       muted: objectValue.muted || objectValue['--qn-muted'],
       border: objectValue.border || objectValue['--qn-border'],
       accent: objectValue.accent || objectValue['--qn-accent'],
-      accentSoft: objectValue.accentSoft || objectValue.accent_soft || objectValue['--qn-accent-soft']
+      accentSoft: objectValue.accentSoft || objectValue.accent_soft || objectValue['--qn-accent-soft'],
+      danger: objectValue.danger || objectValue['--qn-danger']
     };
 
     if (!vars.bg || !vars.surface || !vars.text || !vars.accent) {
@@ -364,36 +535,52 @@ export default function App() {
 
   const activeNote = notes.find((note) => note.id === activeNoteId) || notes[0];
 
-  const shouldPersistNote = (note) => {
-    const title = String(note?.title || '').trim();
-    const rawContent = String(note?.content || '');
-    const plainContent = rawContent.replace(/<[^>]*>/g, '').trim();
-    const hasCustomTitle = title.length > 0 && title !== 'Untitled Note';
-    const hasContent = plainContent.length > 0;
-    return hasCustomTitle || hasContent;
+  // Notes list, most-recently-modified first (used by the menu + its keyboard nav).
+  // Each timestamp is parsed once, not once per comparison.
+  const menuNotes = useMemo(
+    () => notes
+      .map((note) => ({ note, timestamp: noteTimestamp(note) }))
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .map(({ note }) => note),
+    [notes]
+  );
+
+  // The menu's `/` filter narrows this further; keyboard nav, auto-scroll and
+  // d-arming all key off the filtered list so indices stay consistent.
+  const filteredMenuNotes = useMemo(
+    () => filterNotes(menuNotes, filterQuery),
+    [menuNotes, filterQuery]
+  );
+
+  // Save the latest notes now, dropping a pending debounced save. Only refs, so
+  // a timer or listener registered in an earlier render still saves the latest.
+  const saveNotesNow = () => {
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    // Until notes have loaded the list is a placeholder; saving it would wipe the
+    // local safety-net copy.
+    if (!hasLoadedNotesRef.current) return;
+    // Scratch notes are never written; their contents keep their assets alive.
+    const { notes: notesToPersist, referencedContent } = splitNotesForSave(notesRef.current);
+    saveNotesToDisk(notesToPersist, referencedContent).catch((error) => {
+      console.error('Failed to persist notes:', error);
+    });
+  };
+
+  // Persist the latest notes before the app goes away. Bounded, so a hung disk
+  // can never block closing forever.
+  const flushBeforeExit = async () => {
+    saveNotesNow();
+    await Promise.race([flushNotes(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
 
   const setActiveContent = (nextContent) => {
     setNotes((prev) =>
       prev.map((note) => {
         if (note.id === activeNoteId) {
-          const updatedNote = { ...note, content: nextContent };
+          const updatedNote = { ...note, content: nextContent, updatedAt: new Date().toISOString() };
           if (!note.manuallyRenamed) {
-            const firstLine = nextContent.split('\n').find((l) => l.trim().length > 0) || '';
-            let newTitle = 'Untitled Note';
-
-            const headingMatch = firstLine.match(/^#{1,6}\s+(.*)$/);
-            const htmlHeadingMatch = firstLine.match(/^<h[1-6]>([\s\S]*)<\/h[1-6]>$/i);
-
-            if (headingMatch) {
-              newTitle = headingMatch[1].trim();
-            } else if (htmlHeadingMatch) {
-              newTitle = htmlHeadingMatch[1].replace(/<[^>]*>/g, '').trim();
-            } else if (firstLine) {
-              newTitle = firstLine.replace(/<[^>]*>/g, '').trim();
-            }
-
-            newTitle = newTitle.slice(0, 100) || 'Untitled Note';
+            const newTitle = deriveNoteTitle(nextContent);
             if (newTitle !== note.title) {
               updatedNote.title = newTitle;
             }
@@ -407,18 +594,52 @@ export default function App() {
 
   const createNote = () => {
     const id = `note-${Date.now()}`;
-    const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false };
+    const now = new Date().toISOString();
+    const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
     setNotes((prev) => [newNote, ...prev]);
     setActiveNoteId(id);
     setView('editor');
   };
 
+  // A new scratch note, active in the editor, from any view. The note being
+  // left is dropped if blank. Only setters and refs: the `--scratchpad`
+  // listener registered on mount calls this.
+  const openScratchNote = () => {
+    const scratchNote = createScratchNote();
+    const leftNoteId = activeNoteIdRef.current;
+    setNotes((prev) => withScratchNote(prev, leftNoteId, scratchNote));
+    setActiveNoteId(scratchNote.id);
+    setRenameOpen(false);
+    setMenuCmdOpen(false);
+    setDeleteAllOpen(false);
+    setView('editor');
+  };
+
+  const disarmDelete = () => {
+    if (armedDeleteTimeoutRef.current) {
+      clearTimeout(armedDeleteTimeoutRef.current);
+      armedDeleteTimeoutRef.current = null;
+    }
+    setArmedDeleteId(null);
+  };
+
+  const armDelete = (noteId) => {
+    if (armedDeleteTimeoutRef.current) clearTimeout(armedDeleteTimeoutRef.current);
+    setArmedDeleteId(noteId);
+    armedDeleteTimeoutRef.current = setTimeout(() => {
+      armedDeleteTimeoutRef.current = null;
+      setArmedDeleteId(null);
+    }, 4000);
+  };
+
   const deleteNote = (noteId) => {
+    if (armedDeleteId === noteId) disarmDelete();
     setNotes((prev) => {
       const nextNotes = prev.filter((note) => note.id !== noteId);
       if (nextNotes.length === 0) {
         const freshId = `note-${Date.now()}`;
-        const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false };
+        const now = new Date().toISOString();
+        const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
         setActiveNoteId(freshId);
         return [freshNote];
       }
@@ -464,7 +685,8 @@ export default function App() {
     localStorage.setItem('quicknote-notes-font', normalizedNotesFont);
     localStorage.setItem('quicknote-notes-monospace', String(useMonospaceNotes));
     localStorage.setItem('quicknote-reduced-motion', String(reducedMotion));
-  }, [uiFont, notesFont, useMonospaceNotes, reducedMotion]);
+    localStorage.setItem('quicknote-auto-convert', String(autoConvert));
+  }, [uiFont, notesFont, useMonospaceNotes, reducedMotion, autoConvert]);
 
   useEffect(() => {
     if (!hasLoadedSettings) return;
@@ -472,12 +694,13 @@ export default function App() {
       theme,
       useMonospaceNotes,
       reducedMotion,
+      autoConvert,
       uiFont: uiFont.trim() || DEFAULT_UI_FONT,
       notesFont: notesFont.trim() || DEFAULT_NOTES_FONT
     }).catch((error) => {
       console.error('Failed to persist settings:', error);
     });
-  }, [theme, useMonospaceNotes, reducedMotion, uiFont, notesFont, hasLoadedSettings]);
+  }, [theme, useMonospaceNotes, reducedMotion, autoConvert, uiFont, notesFont, hasLoadedSettings]);
 
   useEffect(() => {
     if (!hasLoadedSettings) return;
@@ -486,10 +709,46 @@ export default function App() {
     });
   }, [customTheme, hasLoadedSettings]);
 
+  // `quicknote --scratchpad` while QuickNote is running: that second launch
+  // exits and this instance gets the event (src-tauri/src/lib.rs). Declared
+  // before init, which asks launch_options only once this is registered.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten = null;
+    const handleScratchpad = () => {
+      if (scratchRequests.request()) openScratchNote();
+    };
+
+    // Promise.resolve() first so a non-Tauri environment rejects instead of
+    // throwing; the catch lets it settle either way, so init never waits forever.
+    scratchListenerReadyRef.current = Promise.resolve()
+      .then(() => listen('quicknote://scratchpad', handleScratchpad))
+      .then((stopListening) => {
+        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to listen for scratchpad launches:', error);
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     const init = async () => {
-      const freshId = `note-${Date.now()}`;
-      const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '' };
+      // Once the `--scratchpad` listener is registered, a relaunch is either its
+      // event or still pending in launch_options. The ref is read a tick later:
+      // after StrictMode's remount, the listener that stays is the second one.
+      const launchOptionsPromise = Promise.resolve()
+        .then(() => scratchListenerReadyRef.current)
+        .then(loadLaunchOptions);
 
       try {
         const [storedSettings, storedThemes] = await Promise.all([
@@ -501,6 +760,7 @@ export default function App() {
           if (storedSettings.theme) setTheme(storedSettings.theme);
           if (typeof storedSettings.useMonospaceNotes === 'boolean') setUseMonospaceNotes(storedSettings.useMonospaceNotes);
           if (typeof storedSettings.reducedMotion === 'boolean') setReducedMotion(storedSettings.reducedMotion);
+          if (typeof storedSettings.autoConvert === 'boolean') setAutoConvert(storedSettings.autoConvert);
           if (storedSettings.uiFont) setUiFont(storedSettings.uiFont);
           if (storedSettings.notesFont) setNotesFont(storedSettings.notesFont);
         }
@@ -514,22 +774,46 @@ export default function App() {
         setHasLoadedSettings(true);
       }
 
+      let storedNotes = [];
+      let notesLoaded = false;
       try {
-        const storedNotes = await loadNotesFromDisk();
-        const mergedNotes = [freshNote, ...storedNotes];
-        setNotes(mergedNotes);
-        setActiveNoteId(freshId);
+        storedNotes = await loadNotesFromDisk();
+        notesLoaded = true;
       } catch (error) {
-        // Keep app usable even if note loading fails.
+        // Keep the app usable, but never save: a save of this (empty) list
+        // would overwrite the local safety-net copy of the real notes.
         console.error('Failed to load notes from disk:', error);
-        setNotes([freshNote]);
-        setActiveNoteId(freshId);
+        startupToastsRef.current.set("Couldn't load your notes — nothing will be saved until QuickNote restarts", { tone: 'error', duration: 8000 });
       }
+      if (notesLoaded && areVaultWritesDisabled()) {
+        startupToastsRef.current.set("Couldn't read the vault folder — showing the local copy; changes are kept locally, not saved to the vault", { tone: 'error', duration: 8000 });
+      }
+      const { scratchpad } = await launchOptionsPromise;
 
-      setHasLoadedNotes(true);
+      // No await from here to setNotes: a relaunch event before this point folds
+      // into this note (so a relaunch seen both as the event and by
+      // launch_options opens one), a later one opens its own on top of these notes.
+      // Launched with `--scratchpad` (or relaunched so while starting): the note
+      // it opens on is a scratch note instead of the usual empty one.
+      let freshNote;
+      if (scratchRequests.place(scratchpad)) {
+        freshNote = createScratchNote();
+        setView('editor');
+      } else {
+        const now = new Date().toISOString();
+        freshNote = { id: `note-${Date.now()}`, title: 'Untitled Note', folder: '', content: '', createdAt: now, updatedAt: now };
+      }
+      setNotes([freshNote, ...storedNotes]);
+      setActiveNoteId(freshNote.id);
+
+      if (notesLoaded) setHasLoadedNotes(true);
+      // Settings + notes are loaded — render the app now. The syntax
+      // highlighter finishes in the background; the editor re-renders code
+      // chips itself on `quicknote:highlighter-ready`.
+      setIsReady(true);
 
       try {
-        // Avoid blocking app startup forever if highlighter init stalls.
+        // Avoid blocking startup forever if highlighter init stalls.
         await Promise.race([
           initHighlighter(),
           new Promise((_, reject) => {
@@ -538,29 +822,116 @@ export default function App() {
         ]);
       } catch (error) {
         console.error('Highlighter initialization failed. Continuing without syntax highlighting.', error);
-      } finally {
-        setIsReady(true);
       }
     };
     init();
   }, []);
 
+  // Runs after the first render's <Toaster /> (a child) has started listening.
+  useEffect(() => {
+    if (!isReady) return;
+    startupToastsRef.current.forEach((options, message) => toast(message, options));
+    startupToastsRef.current.clear();
+  }, [isReady]);
+
+  // Debounced save (see SAVE_DEBOUNCE_MS): a burst of edits becomes one pass.
   useEffect(() => {
     if (!hasLoadedNotes) return;
-    const notesToPersist = notes.filter(shouldPersistNote);
-    saveNotesToDisk(notesToPersist).catch((error) => {
-      console.error('Failed to persist notes:', error);
-    });
+    const now = Date.now();
+    if (!saveTimerRef.current) savePendingSinceRef.current = now;
+    clearTimeout(saveTimerRef.current);
+    const untilMaxWait = savePendingSinceRef.current + SAVE_MAX_WAIT_MS - now;
+    saveTimerRef.current = setTimeout(saveNotesNow, Math.max(0, Math.min(SAVE_DEBOUNCE_MS, untilMaxWait)));
   }, [notes, hasLoadedNotes]);
+
+  // A pending save goes out right away when the window is hidden or loses focus
+  // (cheap insurance against a crash or the process being killed).
+  useEffect(() => {
+    const flushPendingSave = () => {
+      if (saveTimerRef.current) saveNotesNow();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPendingSave();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', flushPendingSave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', flushPendingSave);
+    };
+  }, []);
+
+  // Flush pending saves whenever the window is asked to close (Ctrl+W, Alt+F4,
+  // the OS). Tauri destroys the window once this handler resolves.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten = null;
+    const handleCloseRequested = async () => {
+      try {
+        await flushBeforeExit();
+      } catch (error) {
+        console.error('Failed to flush notes before closing:', error);
+      }
+    };
+
+    // Promise.resolve() first so a non-Tauri environment rejects instead of throwing.
+    Promise.resolve()
+      .then(() => getCurrentWindow().onCloseRequested(handleCloseRequested))
+      .then((stopListening) => {
+        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to register the close handler:', error);
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Tell the user when vault saves fail (at most every 15 s), and when they recover.
+  useEffect(() => {
+    let saveFailing = false;
+    let lastFailureToastAt = 0;
+    const handleSaveStatus = (event) => {
+      if (event.detail?.ok === false) {
+        saveFailing = true;
+        if (Date.now() - lastFailureToastAt >= 15000) {
+          lastFailureToastAt = Date.now();
+          toast("Couldn't save to the vault — a local copy is kept", { tone: 'error' });
+        }
+      } else if (event.detail?.ok === true && saveFailing) {
+        saveFailing = false;
+        toast('Vault saving recovered');
+      }
+    };
+
+    window.addEventListener('quicknote:save-status', handleSaveStatus);
+    return () => {
+      window.removeEventListener('quicknote:save-status', handleSaveStatus);
+    };
+  }, []);
 
   useEffect(() => {
     const openMenu = () => {
       setMenuCmdOpen(false);
       setMenuSelectedIndex(0);
+      disarmDelete();
+      setFilterOpen(false);
+      setFilterQuery('');
       lastMenuOpenTime.current = Date.now();
       setNotes((prev) => {
+        // A blank note is dropped on the way out. Written scratch notes stay in
+        // this session's list (they're gone after quitting).
         const active = prev.find((note) => note.id === activeNoteId);
-        if (!active || shouldPersistNote(active)) {
+        if (!active || !isBlankNote(active)) {
           return prev;
         }
 
@@ -604,10 +975,26 @@ export default function App() {
       }
       setNotes((prev) =>
         prev.map((note) =>
-          note.id === activeNoteId ? { ...note, title: nextLocation.title, folder: nextLocation.folder, manuallyRenamed: true } : note
+          note.id === activeNoteId
+            ? { ...note, title: nextLocation.title, folder: nextLocation.folder, manuallyRenamed: true, updatedAt: new Date().toISOString() }
+            : note
         )
       );
       setRenameOpen(false);
+    };
+
+    // The palette's `keep`: the open scratch note becomes a regular note, saved
+    // to the vault from now on (its assets stay where they are, still referenced).
+    const keepScratch = () => {
+      const scratchNote = notes.find((note) => note.id === activeNoteId && note.scratch);
+      if (!scratchNote) return;
+      const kept = keepScratchNote(scratchNote);
+      // Same note, new id: the editor keeps its caret instead of treating it as a switch.
+      window.dispatchEvent(new CustomEvent('quicknote:note-id-changed', { detail: { from: scratchNote.id, to: kept.id } }));
+      setNotes((prev) => prev.map((note) => (note.id === scratchNote.id ? kept : note)));
+      setActiveNoteId(kept.id);
+      // An empty one only reaches the vault once there is something in it.
+      toast(shouldPersistNote(kept) ? 'Scratchpad saved to vault' : 'Scratchpad kept — it saves once it has content');
     };
 
     window.addEventListener('quicknote:go-menu', openMenu);
@@ -616,6 +1003,7 @@ export default function App() {
     window.addEventListener('quicknote:rename-submit', renameNote);
     window.addEventListener('quicknote:open-settings', handleOpenSettings);
     window.addEventListener('quicknote:open-note-link', openNoteLink);
+    window.addEventListener('quicknote:keep-scratch', keepScratch);
     return () => {
       window.removeEventListener('quicknote:go-menu', openMenu);
       window.removeEventListener('quicknote:open-rename', openRename);
@@ -623,8 +1011,36 @@ export default function App() {
       window.removeEventListener('quicknote:rename-submit', renameNote);
       window.removeEventListener('quicknote:open-settings', handleOpenSettings);
       window.removeEventListener('quicknote:open-note-link', openNoteLink);
+      window.removeEventListener('quicknote:keep-scratch', keepScratch);
     };
   }, [notes, activeNoteId, renameValue, view, previousView]);
+
+  // The palette's `importmd`: the file becomes a new note (titled from its
+  // first line, like any note) and opens; the note that was open is untouched.
+  useEffect(() => {
+    const importNote = (event) => {
+      const text = String(event.detail?.text ?? '');
+      const now = new Date().toISOString();
+      const imported = {
+        id: `note-${Date.now()}`,
+        title: deriveNoteTitle(text),
+        folder: '',
+        content: text,
+        manuallyRenamed: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      setNotes((prev) => [imported, ...prev]);
+      setActiveNoteId(imported.id);
+      setView('editor');
+      toast(`Imported "${event.detail?.fileName || 'file'}" as a new note`);
+    };
+
+    window.addEventListener('quicknote:import-note', importNote);
+    return () => {
+      window.removeEventListener('quicknote:import-note', importNote);
+    };
+  }, []);
 
   useEffect(() => {
     const handleGlobalShortcuts = (event) => {
@@ -633,7 +1049,10 @@ export default function App() {
         if (event.shiftKey) {
           window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
         } else {
-          getCurrentWindow().close();
+          // Triggers the close-requested handler, which flushes saves first.
+          getCurrentWindow().close().catch((error) => {
+            console.error('Failed to close window:', error);
+          });
         }
       }
 
@@ -657,10 +1076,14 @@ export default function App() {
   useEffect(() => {
     const handleMenuShortcuts = (event) => {
       if (view !== 'menu') return;
-      if (menuCmdOpen) return;
+      if (menuCmdOpen || deleteAllOpen) return;
 
       // Cooldown to prevent accidental double-triggers when switching views
       if (Date.now() - lastMenuOpenTime.current < 400) return;
+
+      // While the filter input is focused, typed letters (j/k/d/n/s) must go
+      // into it instead of firing menu shortcuts.
+      const filterFocused = filterOpen && document.activeElement === filterInputRef.current;
 
       if (event.ctrlKey && event.code === 'Space') {
         event.preventDefault();
@@ -668,32 +1091,81 @@ export default function App() {
         return;
       }
 
-      if (event.key === 'ArrowDown' || event.key === 'j') {
+      if (!filterFocused && event.key === '/') {
         event.preventDefault();
-        setMenuSelectedIndex((prev) => Math.min(prev + 1, notes.length - 1));
-      } else if (event.key === 'ArrowUp' || event.key === 'k') {
+        setFilterOpen(true);
+        setFilterQuery('');
+        return;
+      }
+
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      const wantsDown = event.key === 'ArrowDown' || (!filterFocused && event.key === 'j') || (ctrlOrMeta && event.key === 'j');
+      const wantsUp = event.key === 'ArrowUp' || (!filterFocused && event.key === 'k') || (ctrlOrMeta && event.key === 'k');
+
+      if (wantsDown) {
         event.preventDefault();
+        disarmDelete();
+        setMenuSelectedIndex((prev) => Math.min(prev + 1, filteredMenuNotes.length - 1));
+        return;
+      }
+      if (wantsUp) {
+        event.preventDefault();
+        disarmDelete();
         setMenuSelectedIndex((prev) => Math.max(prev - 1, 0));
-      } else if (event.key === 'Enter') {
+        return;
+      }
+
+      if (event.key === 'Enter') {
         event.preventDefault();
-        const selectedNote = notes[menuSelectedIndex];
+        const selectedNote = filteredMenuNotes[menuSelectedIndex];
         if (selectedNote) {
           setActiveNoteId(selectedNote.id);
           setView('editor');
         }
-      } else if (event.key === 'Delete' || (event.key === 'd' && !event.ctrlKey && !event.metaKey)) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
         event.preventDefault();
-        const selectedNote = notes[menuSelectedIndex];
-        if (selectedNote) {
-          deleteNote(selectedNote.id);
-          // Selection adjustment happens naturally because notes.length changes
-          // but we might need to clamp it if we deleted the last item
-          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, notes.length - 2)));
+        // Priority: close the filter, then disarm a pending delete, then
+        // (item 4) return to the editor on the current note (no-op if none).
+        if (filterOpen) {
+          setFilterOpen(false);
+          setFilterQuery('');
+          return;
         }
-      } else if (event.key === 'n' && !event.ctrlKey && !event.metaKey) {
+        if (armedDeleteId) {
+          disarmDelete();
+          return;
+        }
+        if (activeNote) {
+          setView('editor');
+        }
+        return;
+      }
+
+      if (!filterFocused && (event.key === 'Delete' || (event.key === 'd' && !event.ctrlKey && !event.metaKey))) {
+        event.preventDefault();
+        const selectedNote = filteredMenuNotes[menuSelectedIndex];
+        if (!selectedNote) return;
+        if (armedDeleteId === selectedNote.id) {
+          deleteNote(selectedNote.id);
+          // Selection adjustment happens naturally because the list shrinks;
+          // clamp in case we deleted the last item.
+          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, filteredMenuNotes.length - 2)));
+        } else {
+          armDelete(selectedNote.id);
+        }
+        return;
+      }
+
+      if (!filterFocused && event.key === 'n' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         createNote();
-      } else if (event.key === 's' && !event.ctrlKey && !event.metaKey) {
+        return;
+      }
+
+      if (!filterFocused && event.key === 's' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         openSettings('menu');
       }
@@ -703,7 +1175,41 @@ export default function App() {
     return () => {
       window.removeEventListener('keydown', handleMenuShortcuts);
     };
-  }, [view, menuCmdOpen, notes, menuSelectedIndex]);
+  }, [view, menuCmdOpen, deleteAllOpen, filterOpen, filteredMenuNotes, menuSelectedIndex, armedDeleteId, activeNote]);
+
+  // Reset the filtered-list selection (and any armed delete) whenever the
+  // query changes, since positions shift under the filter.
+  useEffect(() => {
+    setMenuSelectedIndex(0);
+    disarmDelete();
+  }, [filterQuery]);
+
+  // Autofocus the filter input when it opens.
+  useEffect(() => {
+    if (!filterOpen) return;
+    requestAnimationFrame(() => {
+      filterInputRef.current?.focus();
+    });
+  }, [filterOpen]);
+
+  // Keep the keyboard-selected note scrolled into view in the menu list.
+  useEffect(() => {
+    if (view !== 'menu') return;
+    const selected = menuListRef.current?.querySelector(`[data-note-index="${menuSelectedIndex}"]`);
+    selected?.scrollIntoView({ block: 'nearest' });
+  }, [menuSelectedIndex, view, filteredMenuNotes]);
+
+  // The menu's row entrance, once per visit. A layout effect, so the rows have
+  // their class before the menu is first painted (no flash of settled rows).
+  useLayoutEffect(() => {
+    if (view !== 'menu') return undefined;
+    setMenuEntering(true);
+    const timer = setTimeout(() => setMenuEntering(false), MENU_ENTRANCE_MS);
+    return () => {
+      clearTimeout(timer);
+      setMenuEntering(false);
+    };
+  }, [view]);
 
   useEffect(() => {
     if (renameOpen) {
@@ -719,8 +1225,96 @@ export default function App() {
     }
   }, [renameOpen]);
 
+  // Both hand the caret back to the editor (where it was when rename opened).
   const submitRename = () => {
     window.dispatchEvent(new CustomEvent('quicknote:rename-submit'));
+    focusEditor();
+  };
+
+  const cancelRename = () => {
+    setRenameOpen(false);
+    focusEditor();
+  };
+
+  // On the whole dialog: Esc cancels wherever the focus is, Enter in the field
+  // saves (on a button, Enter presses that button), Tab / Shift+Tab cycle the
+  // field and buttons, and ←/→ or h/l move between the buttons.
+  const handleRenameKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelRename();
+      return;
+    }
+
+    const input = renameInputRef.current;
+    const buttons = [renameCancelRef.current, renameSaveRef.current];
+    const onButton = buttons.includes(event.target);
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (event.target === input) submitRename();
+      else if (onButton) event.target.click();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const controls = [input, ...buttons];
+      const direction = event.shiftKey ? -1 : 1;
+      const currentIndex = controls.indexOf(document.activeElement);
+      controls[(currentIndex + direction + controls.length) % controls.length]?.focus();
+      return;
+    }
+
+    if (!onButton) return;
+    const wantsNext = event.key === 'ArrowRight' || event.key === 'l';
+    const wantsPrev = event.key === 'ArrowLeft' || event.key === 'h';
+    if (wantsNext || wantsPrev) {
+      event.preventDefault();
+      const nextIndex = (buttons.indexOf(event.target) + (wantsNext ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[nextIndex]?.focus();
+    }
+  };
+
+  useEffect(() => {
+    if (deleteAllOpen) {
+      window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
+      requestAnimationFrame(() => {
+        deleteAllCancelRef.current?.focus();
+      });
+    } else {
+      window.dispatchEvent(new CustomEvent('quicknote:show-cursor'));
+    }
+  }, [deleteAllOpen]);
+
+  const confirmDeleteAll = () => {
+    setNotes([]);
+    setActiveNoteId(null);
+    setDeleteAllOpen(false);
+  };
+
+  // Cancel focused by default; h/l, arrows and Tab move between the two buttons.
+  const handleDeleteAllKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setDeleteAllOpen(false);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      document.activeElement?.click?.();
+      return;
+    }
+
+    const buttons = [deleteAllCancelRef.current, deleteAllConfirmRef.current];
+    const wantsNext = event.key === 'ArrowRight' || event.key === 'l' || (event.key === 'Tab' && !event.shiftKey);
+    const wantsPrev = event.key === 'ArrowLeft' || event.key === 'h' || (event.key === 'Tab' && event.shiftKey);
+    if (wantsNext || wantsPrev) {
+      event.preventDefault();
+      const currentIndex = buttons.indexOf(document.activeElement);
+      const direction = wantsNext ? 1 : -1;
+      const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
+      buttons[nextIndex]?.focus();
+    }
   };
 
   const handleThemeFileChange = async (event) => {
@@ -732,7 +1326,7 @@ export default function App() {
     event.target.value = '';
 
     if (!parsed) {
-      window.alert('Could not parse custom theme file. See docs/custom-themes.md for format.');
+      toast('Could not parse custom theme file. See docs/custom-themes.md for format.', { tone: 'error' });
       return;
     }
 
@@ -745,7 +1339,7 @@ export default function App() {
       await invoke('open_notes_folder');
     } catch (error) {
       console.error('Failed to open notes folder:', error);
-      window.alert('Could not open the notes folder.');
+      toast('Could not open the notes folder.', { tone: 'error' });
     }
   };
 
@@ -771,6 +1365,8 @@ export default function App() {
           setUseMonospaceNotes={setUseMonospaceNotes}
           reducedMotion={reducedMotion}
           setReducedMotion={setReducedMotion}
+          autoConvert={autoConvert}
+          setAutoConvert={setAutoConvert}
           uiFont={uiFont}
           setUiFont={setUiFont}
           notesFont={notesFont}
@@ -783,6 +1379,7 @@ export default function App() {
           className="hidden"
           onChange={handleThemeFileChange}
         />
+        <Toaster />
       </div>
     );
   }
@@ -790,12 +1387,15 @@ export default function App() {
   if (view === 'menu') {
     return (
       <div style={{ cursor: isHidden ? 'none' : 'auto', height: '100vh' }}>
-      <div className="qn-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-6">
+      {/* No title bar: the window's edge (this padding) and the topbar move it.
+          Tauri drags only from the element pressed, so the topbar's text carries
+          the attribute too. */}
+      <div className="qn-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-6" data-tauri-drag-region>
         <div className="h-full flex flex-col gap-3">
-          <div className='qn-topbar'>
-            <div>
-              <h1 className='qn-title'>QuickNote</h1>
-              <p className="qn-subtitle">{notes.length} notes</p>
+          <div className='qn-topbar' data-tauri-drag-region>
+            <div data-tauri-drag-region>
+              <h1 className='qn-title' data-tauri-drag-region>QuickNote</h1>
+              <p className="qn-subtitle" data-tauri-drag-region>{notes.length} notes</p>
             </div>
             <button
               type="button"
@@ -819,53 +1419,83 @@ export default function App() {
               <IoAdd/>
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
-            {notes.map((note, index) => (
-              <div
-                key={note.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setActiveNoteId(note.id);
-                  setMenuSelectedIndex(index);
-                  setView('editor');
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
+          {filterOpen && (
+            <input
+              ref={filterInputRef}
+              value={filterQuery}
+              onChange={(event) => setFilterQuery(event.target.value)}
+              placeholder="Filter notes…"
+              className="qn-input"
+              aria-label="Filter notes"
+            />
+          )}
+          <div ref={menuListRef} className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
+            {filteredMenuNotes.length === 0 && filterQuery.trim() && (
+              <div className="text-xs text-zinc-500 px-1 py-2">No notes match</div>
+            )}
+            {filteredMenuNotes.map((note, index) => {
+              const isArmed = armedDeleteId === note.id;
+              const isEntering = menuEntering && index < MENU_ENTRANCE_ROWS;
+              const { hasContent, preview } = menuRowText(note);
+              return (
+                <div
+                  key={note.id}
+                  role="button"
+                  tabIndex={0}
+                  data-note-index={index}
+                  onClick={() => {
                     setActiveNoteId(note.id);
                     setMenuSelectedIndex(index);
                     setView('editor');
-                  }
-                }}
-                onFocus={() => setMenuSelectedIndex(index)}
-                className={`qn-note-row animate-[fadeup_200ms_${index * 10}ms_cubic-bezier(0.16,1,0.3,1)] ${
-                  index === menuSelectedIndex ? 'is-selected' : ''
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="flex-1 text-left min-w-0">
-                    <div className="text-sm text-zinc-200">{note.folder ? `${note.folder}/${note.title}` : note.title}</div>
-                    <div className="text-xs text-zinc-500 truncate">
-                      {(note.content || '').replace(/\s+/g, ' ').slice(0, 90) || 'Empty note'}
-                    </div>
-                  </span>
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setActiveNoteId(note.id);
+                      setMenuSelectedIndex(index);
+                      setView('editor');
+                    }
+                  }}
+                  onFocus={() => {
+                    disarmDelete();
+                    setMenuSelectedIndex(index);
+                  }}
+                  style={isEntering ? { '--qn-stagger': index } : undefined}
+                  className={`qn-note-row ${isEntering ? 'qn-menu-enter' : ''} ${
+                    index === menuSelectedIndex ? 'is-selected' : ''
+                  } ${isArmed ? 'is-armed' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="flex-1 text-left min-w-0">
+                      <div className="text-sm text-zinc-200">
+                        {note.folder ? `${note.folder}/${note.title}` : note.title}
+                        {note.scratch && <span className="qn-pill">scratch</span>}
+                      </div>
+                      {isArmed ? (
+                        <div className="text-xs text-zinc-500 truncate">Press d again to delete · Esc to cancel</div>
+                      ) : !hasContent ? (
+                        <div className="text-xs text-zinc-500 truncate">Empty note</div>
+                      ) : preview ? (
+                        <div className="text-xs text-zinc-500 truncate">{preview}</div>
+                      ) : null}
+                    </span>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteNote(note.id);
-                    }}
-                    className="qn-icon-button qn-icon-button-small"
-                    title="Delete note"
-                    aria-label={`Delete ${note.title}`}
-                  >
-                    <IoTrash/>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteNote(note.id);
+                      }}
+                      className="qn-icon-button qn-icon-button-small"
+                      title="Delete note"
+                      aria-label={`Delete ${note.title}`}
+                    >
+                      <IoTrash/>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
         </div>
@@ -882,9 +1512,8 @@ export default function App() {
             }
 
             if (id === 'deleteall') {
-              setNotes([]);
-              setActiveNoteId(null);
               setMenuCmdOpen(false);
+              setDeleteAllOpen(true);
               return;
             }
 
@@ -894,6 +1523,8 @@ export default function App() {
             }
 
             if (id === 'quit') {
+              // quit_app exits immediately (no close-requested event), so flush first.
+              await flushBeforeExit();
               try {
                 await invoke('quit_app');
               } catch (invokeError) {
@@ -908,6 +1539,34 @@ export default function App() {
             }
           }}
         />
+        {deleteAllOpen && (
+          <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleDeleteAllKeyDown}>
+              <div className="text-sm text-zinc-200 mb-3">
+                Delete all {notes.length} notes? This removes their files from the vault.
+              </div>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  ref={deleteAllCancelRef}
+                  type="button"
+                  onClick={() => setDeleteAllOpen(false)}
+                  className="qn-button text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  ref={deleteAllConfirmRef}
+                  type="button"
+                  onClick={confirmDeleteAll}
+                  className="qn-button qn-button-danger text-xs"
+                >
+                  Delete all
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <Toaster />
       </div>
     );
   }
@@ -915,42 +1574,32 @@ export default function App() {
   return (
     <div style={{ cursor: isHidden ? 'none' : 'auto' }} className="qn-editor-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-0">
       <div className="h-full">
-        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} />
+        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} autoConvert={autoConvert} />
       </div>
 
       {renameOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="qn-dialog w-full max-w-md border border-zinc-700 bg-zinc-900 p-4">
+        <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleRenameKeyDown}>
             <div className="text-sm text-zinc-200 mb-3">Rename note</div>
             <input
               ref={renameInputRef}
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  submitRename();
-                  // Focus the caret on the editor
-                  focusEditor();
-                }
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setRenameOpen(false);
-                  // Focus the caret on the editor
-                  focusEditor();
-                }
-              }}
               className="qn-input w-full bg-zinc-800 text-zinc-100 border border-zinc-700 p-2 outline-none"
               placeholder="Note title"
             />
             <div className="mt-3 flex items-center justify-end gap-2">
               <button
-                onClick={() => setRenameOpen(false)}
+                ref={renameCancelRef}
+                type="button"
+                onClick={cancelRename}
                 className="qn-button text-xs"
               >
                 Cancel
               </button>
               <button
+                ref={renameSaveRef}
+                type="button"
                 onClick={submitRename}
                 className="qn-button qn-button-primary text-xs"
               >
@@ -960,6 +1609,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <Toaster />
     </div>
   );
 }

@@ -5,6 +5,8 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
     "opener:default",
     "fs:allow-read-text-file",
     "fs:allow-write-text-file",
@@ -13,9 +15,11 @@
     "fs:allow-mkdir",
     "fs:allow-read-dir",
     "fs:allow-remove",
+    "fs:allow-rename",
     {
       "identifier": "fs:scope",
       "allow": [{ "path": "$APPDATA/**" }]
-    }
+    },
+    "core:window:allow-start-dragging"
   ]
 }

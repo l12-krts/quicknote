@@ -1,13 +1,13 @@
 # Custom Themes for QuickNote
 
-QuickNote supports loading custom themes from the theme picker.
+QuickNote can load a custom theme from a file. There is no in-app theme editor: you write the
+theme file yourself and load it.
 
 ## How to load
 
-1. Open menu command palette (`Ctrl+Space` in menu)
-2. Run `settheme`
-3. In theme picker, choose **Load custom theme...**
-4. Select a `.json` or `.md` file
+1. Open Settings (`Ctrl+,`, or `s` in the notes menu)
+2. In the **Theme** section, press **Load custom**
+3. Select a `.json` or `.md` file
 
 ## Supported file types
 
@@ -36,9 +36,14 @@ A custom theme must include at least:
   "muted": "#8a97aa",
   "border": "#2a3344",
   "accent": "#58a6ff",
-  "accentSoft": "#79c0ff"
+  "accentSoft": "#79c0ff",
+  "danger": "#f87171"
 }
 ```
+
+`danger` (optional) is the color for destructive actions and errors: the "Delete all" button,
+a note armed for deletion in the menu, error toasts and table formula errors. Without it the
+default red (`#f87171`) is used.
 
 ## Markdown file format example
 
@@ -60,4 +65,4 @@ A custom theme must include at least:
 ## Notes
 
 - Missing optional fields fall back to defaults.
-- Loaded custom themes are saved and available as `Custom` in the theme picker.
+- Loaded custom themes are saved and available in the theme list under their `name` (or `Custom`).

@@ -1,17 +1,65 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import CommandPalette from './CommandPalette';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import CommandPalette, { COMMANDS, KEEP_COMMAND } from './CommandPalette';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { highlight, isHighlighterReady } from '../lib/shiki';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { marked } from 'marked';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { renderSafeMarkdown } from '../lib/safeMarkdown';
 import { copyAssetToNoteFolder } from '../lib/storage';
+import { toast } from '../lib/toast';
+import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
+import {
+  assetPayload,
+  autoPairEdit,
+  getBlockOpenTarget,
+  headingBreakText,
+  isExecutablePath,
+  isExternalUrl,
+  matchTrailingCommand
+} from '../lib/editorHelpers';
+import {
+  BLOCK_COMMAND_PATTERN,
+  SEPARATOR_COMMAND_PATTERN,
+  blockHint,
+  canonicalBlockType,
+  enterAcceptType,
+  matchBlockCommands,
+  matchCommandQuery
+} from '../lib/blockCommands';
+import {
+  IMAGE_EXTENSIONS,
+  MAX_ASSET_BYTES,
+  VIDEO_EXTENSIONS,
+  classifyFile,
+  dropEffectFor,
+  getYouTubeId,
+  isDroppableTransfer,
+  resolveTransfer
+} from '../lib/contentConvert';
+
+import {
+  blockTokenRegex,
+  formatBlockToken,
+  keepBlockTokensOnOneLine,
+  unescapeBlockContent
+} from '../lib/blockTokens';
 
 import { IoTrash } from 'react-icons/io5';
 
-const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|file|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
-const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
+// Saved tokens of the block types the editor renders (old aliases included).
+// The token grammar itself (escaping, content pattern) is lib/blockTokens.js.
+const BLOCK_REGEX = blockTokenRegex('code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown');
+
+// The `:keyword` names that open the modal editor (BLOCK_COMMAND_PATTERN) and
+// that insert a separator directly (SEPARATOR_COMMAND_PATTERN, `:sep` and
+// friends) come from BLOCK_COMMANDS in lib/blockCommands.js, the same list as
+// the `:` autocomplete, so both accept the same names and aliases.
+
+// Canonical type used for storage/rendering (collapses aliases: latex → math,
+// markdown → md, img → image, document → doc, spoler → spoiler).
+function normalizeBlockType(type) {
+  return canonicalBlockType(type);
+}
 
 const HELP_COMMANDS = [
   { id: 'keybindings', label: 'keybindings', hint: 'Show keyboard shortcuts' },
@@ -23,7 +71,7 @@ const CREDIT_COMMANDS = [
   { id: 'credit-author', label: 'Author', hint: 'Labros Karatasios' },
   { id: 'credit-tech', label: 'Built with', hint: 'React, Tauri, Vite' },
   { id: 'credit-libraries', label: 'Libraries', hint: 'Shiki, KaTeX, Marked' },
-  { id: 'credit-version', label: 'Version', hint: '0.1.1' }
+  { id: 'credit-version', label: 'Version', hint: '2.1.0' }
 ];
 
 const KEYBINDING_COMMANDS = [
@@ -31,12 +79,23 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-escape', label: 'esc back or cancel' },
   { id: 'noop-j', label: 'j / arrowdown next item' },
   { id: 'noop-k', label: 'k / arrowup previous item' },
+  { id: 'noop-filter', label: '/ filter notes' },
   { id: 'noop-enter', label: 'enter select item' },
   { id: 'noop-rename', label: 'f2 or ctrl+r rename note' },
+  { id: 'noop-rename-dialog', label: 'rename dialog: enter save · esc cancel · tab next control · ← → / h l between buttons' },
   { id: 'noop-settings', label: 'ctrl+, settings' },
   { id: 'noop-menu', label: 'ctrl+shift+w notes menu' },
   { id: 'noop-close', label: 'ctrl+w close window' },
-  { id: 'noop-block', label: 'tab insert block' }
+  { id: 'noop-block', label: 'tab insert block' },
+  { id: 'noop-autocomplete', label: ': block suggestions (at a word start)' },
+  { id: 'noop-autocomplete-move', label: 'arrowdown / arrowup or ctrl+j / ctrl+k next / previous suggestion' },
+  { id: 'noop-autocomplete-insert', label: 'tab insert suggestion (enter once picked with arrows) · esc close suggestions' },
+  { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
+  { id: 'noop-open-block', label: 'ctrl+o open block target' },
+  { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
+  { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' },
+  { id: 'noop-clear-asset', label: 'backspace / delete clear the picked file (image/file/video/doc editor)' },
+  { id: 'noop-paste-plain', label: 'ctrl+shift+v paste as plain text' }
 ];
 
 const CHEAT_COMMANDS = [
@@ -47,35 +106,29 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-list', label: '- list item', insert: '- ' },
   { id: 'cheat-ordered', label: '1. ordered item', insert: '1. ' },
   { id: 'cheat-wikilink', label: '[[note title]] note link', insert: '[[note title]]' },
-  { id: 'cheat-code', label: ':code code block', insert: ':code ' },
-  { id: 'cheat-math', label: ':math math block', insert: ':math ' },
-  { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph ' },
-  { id: 'cheat-pie', label: ':pie Work:40, Life:35, Sleep:25', insert: ':pie Work:40, Life:35, Sleep:25' },
-  { id: 'cheat-link', label: ':link link block', insert: ':link ' },
-  { id: 'cheat-image', label: ':image image block', insert: ':image ' },
-  { id: 'cheat-file', label: ':file file embed', insert: ':file ' },
-  { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist ' },
-  { id: 'cheat-md', label: ':md markdown block', insert: ':md ' },
-  { id: 'cheat-separator', label: ':separator separator block', insert: ':separator ' },
-  { id: 'cheat-quote', label: '> quote', insert: '> ' }
+  { id: 'cheat-code', label: ':code code block', insert: ':code' },
+  { id: 'cheat-math', label: ':math / :latex math block', insert: ':math' },
+  { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph' },
+  { id: 'cheat-pie', label: ':pie pie chart (e.g. Work:40, Life:35, Sleep:25)', insert: ':pie' },
+  { id: 'cheat-link', label: ':link link block', insert: ':link' },
+  { id: 'cheat-image', label: ':image / :img image block', insert: ':image' },
+  { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video' },
+  { id: 'cheat-file', label: ':file file embed', insert: ':file' },
+  { id: 'cheat-doc', label: ':doc / :document attach (pdf/doc/odt)', insert: ':doc' },
+  { id: 'cheat-table', label: ':table interactive table', insert: ':table' },
+  { id: 'cheat-spoiler', label: ':spoiler collapsible block', insert: ':spoiler' },
+  { id: 'cheat-embed', label: ':embed embed a webpage', insert: ':embed' },
+  { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist' },
+  { id: 'cheat-md', label: ':md / :markdown markdown block', insert: ':md' },
+  { id: 'cheat-separator', label: ':separator / :sep separator block', insert: ':sep' },
+  { id: 'cheat-quote', label: '> quote', insert: '> ' },
+  { id: 'cheat-paste', label: 'paste or drop a link/file → block' }
 ];
-
-function escapeBlockContent(value) {
-  return String(value || '')
-    .replace(/\n/g, BLOCK_NEWLINE_TOKEN)
-    .replace(/}/g, '\\}');
-}
-
-function unescapeBlockContent(value) {
-  return String(value || '')
-    .replace(/\\}/g, '}')
-    .replaceAll(BLOCK_NEWLINE_TOKEN, '\n');
-}
 
 function asHref(value) {
   if (!value) return '#';
   if (/^(asset|file|data|blob):/i.test(value)) return value;
-  if (/^https?:\/\//i.test(value)) return value;
+  if (/^https?:\/\//i.test(value) || /^(mailto|tel):/i.test(value)) return value;
   return `https://${value}`;
 }
 
@@ -86,31 +139,66 @@ function asAssetSrc(value) {
   return convertFileSrc(raw);
 }
 
+// Open a chip's target outside the webview (target="_blank" does nothing in
+// Tauri): URLs in the system browser, attachments through the `open_asset`
+// command (src-tauri/src/lib.rs). Its allow-list alone decides: documents and
+// media open with their default app, anything else (programs, scripts,
+// unknown types) is shown in its folder instead, and paths outside the
+// vault's `.assets` folders are refused.
+async function openBlockTarget(target) {
+  if (!target) return;
+  try {
+    if (target.kind === 'url') {
+      await invoke('plugin:opener|open_url', { url: target.value });
+    } else if (await invoke('open_asset', { path: target.value }) === 'revealed') {
+      toast("Shown in folder — this file type isn't opened directly");
+    }
+  } catch (error) {
+    console.error('Failed to open block target:', error);
+    toast('Could not open that item', { tone: 'error' });
+  }
+}
+
+// Show an asset file selected in the system file manager.
+async function revealBlockTarget(target) {
+  try {
+    if (target?.kind !== 'path') throw new Error('Not a local file');
+    await invoke('plugin:opener|reveal_item_in_dir', { paths: [target.value] });
+  } catch (error) {
+    console.error('Failed to show block file in folder:', error);
+    toast('Could not open that item', { tone: 'error' });
+  }
+}
+
 function getFileKind(data) {
   const mime = String(data?.mime || '').toLowerCase();
   const title = String(data?.title || data?.src || '').toLowerCase();
   const extension = title.includes('.') ? title.split('.').pop() : '';
 
-  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(extension)) return 'image';
-  if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(extension)) return 'video';
+  // Other image/* and video/* (TIFF, MKV, …) still get the IMG / VID glyph; their
+  // preview just falls back to it.
+  if (mime.startsWith('image/') || IMAGE_EXTENSIONS.has(extension)) return 'image';
+  if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(extension) || ['mkv', 'avi'].includes(extension)) return 'video';
   if (mime.startsWith('audio/') || ['mp3', 'wav', 'flac', 'ogg', 'm4a'].includes(extension)) return 'audio';
-  if (['exe', 'msi', 'app', 'bat', 'cmd'].includes(extension)) return 'exe';
+  if (isExecutablePath(title)) return 'exe';
   if (['md', 'txt', 'pdf', 'doc', 'docx', 'rtf'].includes(extension)) return 'document';
   return 'file';
 }
 
+// The file chip's glyph text per getFileKind() kind (also the block editor's card).
+const FILE_GLYPH_LABELS = {
+  image: 'IMG',
+  video: 'VID',
+  audio: 'AUD',
+  exe: 'EXE',
+  document: 'DOC',
+  file: 'FILE'
+};
+
 function createFileGlyph(kind) {
   const glyph = document.createElement('span');
   glyph.className = 'qn-file-embed-glyph';
-  const labels = {
-    image: 'IMG',
-    video: 'VID',
-    audio: 'AUD',
-    exe: 'EXE',
-    document: 'DOC',
-    file: 'FILE'
-  };
-  glyph.textContent = labels[kind] || 'FILE';
+  glyph.textContent = FILE_GLYPH_LABELS[kind] || 'FILE';
   return glyph;
 }
 
@@ -131,6 +219,74 @@ function formatBytes(size) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// ---- Table helpers -------------------------------------------------------
+// Stored as JSON: { header: bool, rows: string[][] }
+function parseTableData(value) {
+  const raw = String(value || '').trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.rows) && parsed.rows.length) {
+        return {
+          header: parsed.header !== false,
+          rows: parsed.rows.map((row) => (Array.isArray(row) ? row.map((cell) => String(cell ?? '')) : ['']))
+        };
+      }
+    } catch {
+      // Fall back to a markdown-pipe table if it isn't JSON.
+      const lines = raw.split('\n').map((line) => line.trim()).filter(Boolean);
+      const rows = lines
+        .filter((line) => !/^\|?\s*:?-{2,}/.test(line)) // drop separator row
+        .map((line) => line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
+      if (rows.length) return { header: true, rows };
+    }
+  }
+  return { header: true, rows: [['Column 1', 'Column 2'], ['', '']] };
+}
+
+function serializeTableData(data) {
+  const rows = (data?.rows || []).map((row) => row.map((cell) => String(cell ?? '')));
+  return JSON.stringify({ header: data?.header !== false, rows });
+}
+
+// Pad every row to the same width so the grid is never ragged.
+function rectangularRows(rows) {
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 1);
+  return rows.map((row) => {
+    const next = row.map((cell) => String(cell ?? ''));
+    while (next.length < width) next.push('');
+    return next;
+  });
+}
+
+// ---- Spoiler helpers -----------------------------------------------------
+// Stored as JSON: { title: string, body: string }
+function parseSpoilerData(value) {
+  const raw = String(value || '');
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && ('title' in parsed || 'body' in parsed)) {
+      return { title: String(parsed.title || ''), body: String(parsed.body || '') };
+    }
+  } catch {
+    // Legacy: first line is the title, the rest is the body.
+  }
+  const newline = raw.indexOf('\n');
+  if (newline === -1) return { title: raw, body: '' };
+  return { title: raw.slice(0, newline), body: raw.slice(newline + 1) };
+}
+
+function serializeSpoilerData(data) {
+  return JSON.stringify({ title: String(data?.title || ''), body: String(data?.body || '') });
+}
+
+// ---- File helpers --------------------------------------------------------
+// (getYouTubeId lives in lib/contentConvert.js, shared with paste / drop.)
+function getFileExtension(value) {
+  const name = String(value || '').split(/[?#]/)[0];
+  return name.includes('.') ? name.split('.').pop().toLowerCase() : '';
 }
 
 function escapeSvgText(value) {
@@ -189,7 +345,7 @@ function createGraphSvg(value) {
       <line x1="${padding}" y1="${zeroY}" x2="${width - padding}" y2="${zeroY}" stroke="#3f3f46" stroke-width="1"/>
       <line x1="${zeroX}" y1="${padding}" x2="${zeroX}" y2="${height - padding}" stroke="#3f3f46" stroke-width="1"/>
       <polyline fill="none" stroke="#60a5fa" stroke-width="2" points="${polyline}"/>
-      <text x="12" y="18" fill="#a1a1aa" font-size="11">y=${String(value || '').replace(/^y\s*=\s*/i, '')}</text>
+      <text x="12" y="18" fill="#a1a1aa" font-size="11">y=${escapeSvgText(String(value || '').replace(/^y\s*=\s*/i, ''))}</text>
     </svg>
   `;
 }
@@ -264,40 +420,61 @@ function formatChecklistLine({ checked, text }) {
   return `- [${checked ? 'x' : ' '}] ${text || ''}`;
 }
 
+// md / spoiler bodies: raw HTML shows as text and only web / mail / in-page
+// links survive (lib/safeMarkdown.js), since the result goes into innerHTML.
 function renderMarkdownWithHighlighting(markdownText) {
-  const renderer = new marked.Renderer();
-
-  renderer.code = (...args) => {
-    let code = '';
-    let lang = '';
-
-    const [first, second] = args;
-    if (first && typeof first === 'object') {
-      code = first.text || '';
-      lang = first.lang || '';
-    } else {
-      code = first || '';
-      lang = second || '';
-    }
-
-    return highlight(code, lang || undefined);
-  };
-
-  return marked.parse(markdownText || '', { gfm: true, breaks: true, renderer });
+  return renderSafeMarkdown(markdownText, { highlightCode: highlight });
 }
 
-function createBlockChip(type, value) {
-  const chip = document.createElement('span');
-  const normalizedType = type === 'latex' ? 'math' : type;
-  chip.setAttribute('data-block-type', normalizedType);
-  chip.setAttribute('data-block-content', value);
-  chip.setAttribute('contenteditable', 'false');
-  chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-0.5 mx-0.5 rounded-md border border-zinc-800 bg-zinc-800 text-zinc-100 text-xs whitespace-nowrap overflow-hidden';
+// "open" / "show in folder" links for file and doc chips. The editor's delegated
+// click handler runs them (data-chip-action) through the opener plugin;
+// "show in folder" only exists for local files.
+function createChipFileActions(type, value, href) {
+  const makeAction = (action, label) => {
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.className = 'qn-file-embed-action';
+    anchor.setAttribute('data-chip-action', action);
+    anchor.textContent = label;
+    // A double-click on an action is not the chip's "edit" double-click.
+    anchor.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    return anchor;
+  };
+
+  const actions = [makeAction('open', 'open')];
+  if (getBlockOpenTarget(type, value)?.kind === 'path') {
+    actions.push(makeAction('reveal', 'show in folder'));
+  }
+  return actions;
+}
+
+// Chips built by createBlockChip (or revived). A chip the browser copied
+// instead (moved by dragging it inside the note) is missing: see reviveCopiedChips.
+const LIVE_CHIPS = new WeakSet();
+
+// Double-click opens the chip's block editor.
+function listenForChipEdit(chip) {
   chip.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
     window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
   });
+}
+
+function createBlockChip(type, value) {
+  const chip = document.createElement('span');
+  LIVE_CHIPS.add(chip);
+  const normalizedType = normalizeBlockType(type);
+  chip.setAttribute('data-block-type', normalizedType);
+  chip.setAttribute('data-block-content', value);
+  chip.setAttribute('contenteditable', 'false');
+  chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-0.5 mx-0.5 rounded-md border border-zinc-800 bg-zinc-800 text-zinc-100 text-xs whitespace-nowrap overflow-hidden';
+  listenForChipEdit(chip);
 
   const preview = value.replace(/\s+/g, ' ').trim().slice(0, 56);
 
@@ -376,8 +553,186 @@ function createBlockChip(type, value) {
     return chip;
   }
 
-  if (type === 'video') {
-    chip.textContent = `🎬 ${preview || 'video'}`;
+  if (normalizedType === 'video') {
+    const data = parseBlockData(value, 'video');
+    const src = String(data.src || value || '').trim();
+    chip.className = 'qn-video inline-flex items-center align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-black overflow-hidden';
+    const youtubeId = getYouTubeId(src);
+
+    if (youtubeId) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-video-frame';
+      frame.src = `https://www.youtube-nocookie.com/embed/${youtubeId}`;
+      frame.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+      frame.setAttribute('allowfullscreen', 'true');
+      frame.setAttribute('loading', 'lazy');
+      chip.appendChild(frame);
+      return chip;
+    }
+
+    if (!src) {
+      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
+      chip.textContent = 'video: no source';
+      return chip;
+    }
+
+    const video = document.createElement('video');
+    video.className = 'qn-video-player';
+    video.src = asAssetSrc(src);
+    video.controls = true;
+    video.preload = 'metadata';
+    video.playsInline = true;
+    video.setAttribute('playsinline', 'true');
+    video.onerror = () => {
+      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
+      chip.textContent = `video: ${data.title || preview || 'unavailable'}`;
+    };
+    chip.appendChild(video);
+    return chip;
+  }
+
+  if (normalizedType === 'table') {
+    const data = parseTableData(value);
+    const rows = rectangularRows(data.rows);
+    const evaluator = createTableEvaluator(rows);
+    chip.className = 'qn-table-chip inline-flex items-start align-top max-w-full mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const wrap = document.createElement('span');
+    wrap.className = 'qn-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'qn-table';
+
+    rows.forEach((row, rowIndex) => {
+      const isHeader = data.header && rowIndex === 0;
+      const tr = document.createElement('tr');
+      row.forEach((cell, colIndex) => {
+        const cellEl = document.createElement(isHeader ? 'th' : 'td');
+        const raw = String(cell ?? '');
+        const display = evaluator.displayAt(rowIndex, colIndex);
+        cellEl.textContent = display;
+        if (raw.trim().startsWith('=')) {
+          cellEl.classList.add('qn-table-formula');
+          if (typeof display === 'string' && display.startsWith('#')) {
+            cellEl.classList.add('qn-table-error');
+          }
+        }
+        tr.appendChild(cellEl);
+      });
+      table.appendChild(tr);
+    });
+
+    wrap.appendChild(table);
+    chip.appendChild(wrap);
+    return chip;
+  }
+
+  if (normalizedType === 'spoiler') {
+    const data = parseSpoilerData(value);
+    chip.className = 'qn-spoiler inline-flex items-stretch align-top max-w-full mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const details = document.createElement('details');
+    details.className = 'qn-spoiler-details';
+
+    const summary = document.createElement('summary');
+    summary.className = 'qn-spoiler-summary';
+    summary.setAttribute('tabindex', '0');
+    const caret = document.createElement('span');
+    caret.className = 'qn-spoiler-caret';
+    caret.textContent = '▸';
+    const label = document.createElement('span');
+    label.className = 'qn-spoiler-title';
+    label.textContent = data.title || 'Spoiler';
+    summary.appendChild(caret);
+    summary.appendChild(label);
+
+    const body = document.createElement('span');
+    body.className = 'qn-spoiler-body';
+    body.innerHTML = renderMarkdownWithHighlighting(data.body || '');
+    body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,pre,blockquote,table').forEach((node) => {
+      node.style.margin = '0 0 6px 0';
+    });
+
+    summary.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        details.open = true;
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        details.open = false;
+      }
+    });
+
+    details.appendChild(summary);
+    details.appendChild(body);
+    chip.appendChild(details);
+    return chip;
+  }
+
+  if (normalizedType === 'embed') {
+    const url = String(value || '').trim();
+    chip.className = 'qn-embed inline-flex flex-col align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden';
+    const bar = document.createElement('span');
+    bar.className = 'qn-embed-bar';
+    const dot = document.createElement('span');
+    dot.className = 'qn-embed-dot';
+    const link = document.createElement('a');
+    link.className = 'qn-embed-url';
+    link.href = asHref(url);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = url || 'empty embed';
+    bar.appendChild(dot);
+    bar.appendChild(link);
+    chip.appendChild(bar);
+
+    if (url) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-embed-frame';
+      frame.src = asHref(url);
+      frame.setAttribute('loading', 'lazy');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms');
+      chip.appendChild(frame);
+    }
+    return chip;
+  }
+
+  if (normalizedType === 'doc') {
+    const data = parseBlockData(value, 'document');
+    const href = asAssetSrc(data.src || value);
+    const extension = getFileExtension(data.title || data.src || value);
+    chip.className = 'qn-doc inline-flex flex-col align-top max-w-full mx-0.5 rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden';
+
+    const bar = document.createElement('span');
+    bar.className = 'qn-doc-bar';
+    const glyph = document.createElement('span');
+    glyph.className = 'qn-doc-glyph';
+    glyph.textContent = (extension || 'doc').toUpperCase().slice(0, 4);
+    const titleWrap = document.createElement('span');
+    titleWrap.className = 'qn-doc-titlewrap';
+    const title = document.createElement('span');
+    title.className = 'qn-doc-title';
+    title.textContent = data.title || preview || 'document';
+    const meta = document.createElement('span');
+    meta.className = 'qn-doc-meta';
+    meta.textContent = formatBytes(data.size) || (extension ? extension.toUpperCase() : 'DOCUMENT');
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(meta);
+
+    const actions = document.createElement('span');
+    actions.className = 'qn-doc-actions';
+    createChipFileActions(normalizedType, value, href).forEach((action) => actions.appendChild(action));
+
+    bar.appendChild(glyph);
+    bar.appendChild(titleWrap);
+    bar.appendChild(actions);
+    chip.appendChild(bar);
+
+    if (extension === 'pdf' && href) {
+      const frame = document.createElement('iframe');
+      frame.className = 'qn-doc-frame';
+      frame.src = href;
+      frame.setAttribute('loading', 'lazy');
+      chip.appendChild(frame);
+    }
     return chip;
   }
 
@@ -426,20 +781,8 @@ function createBlockChip(type, value) {
     meta.textContent = formatBytes(data.size) || kind.toUpperCase();
     const actions = document.createElement('span');
     actions.className = 'qn-file-embed-actions';
-    const open = document.createElement('a');
-    open.href = href;
-    open.target = '_blank';
-    open.rel = 'noopener noreferrer';
-    open.className = 'qn-file-embed-action';
-    open.textContent = 'open';
-    const download = document.createElement('a');
-    download.href = href;
-    download.download = data.title || 'download';
-    download.className = 'qn-file-embed-action';
-    download.textContent = 'download';
+    createChipFileActions(normalizedType, value, href).forEach((action) => actions.appendChild(action));
 
-    actions.appendChild(open);
-    actions.appendChild(download);
     body.appendChild(title);
     body.appendChild(meta);
     body.appendChild(actions);
@@ -549,10 +892,8 @@ function createBlockChip(type, value) {
 }
 
 function parseInlineNodes(text) {
-  BLOCK_REGEX.lastIndex = 0;
   const nodes = [];
   let lastIndex = 0;
-  let match;
 
   const parseInlineMarkdownText = (value) => {
     const source = String(value || '');
@@ -597,12 +938,12 @@ function parseInlineNodes(text) {
     return inlineNodes;
   };
 
-  while ((match = BLOCK_REGEX.exec(text)) !== null) {
+  for (const match of text.matchAll(BLOCK_REGEX)) {
     if (match.index > lastIndex) {
       parseInlineMarkdownText(text.slice(lastIndex, match.index)).forEach((node) => nodes.push(node));
     }
     nodes.push(createBlockChip(match[1], unescapeBlockContent(match[2])));
-    lastIndex = BLOCK_REGEX.lastIndex;
+    lastIndex = match.index + match[0].length;
   }
 
   if (lastIndex < text.length) {
@@ -614,10 +955,7 @@ function parseInlineNodes(text) {
 
 function parseContentToNodes(content) {
   const normalized = String(content || '').replace(/\r\n?/g, '\n');
-  const safeContent = normalized.replace(BLOCK_REGEX, (_full, type, blockContent) => {
-    const escapedNewlines = String(blockContent || '').replace(/\n/g, BLOCK_NEWLINE_TOKEN);
-    return `${type}+block{${escapedNewlines}}`;
-  });
+  const safeContent = keepBlockTokensOnOneLine(normalized, BLOCK_REGEX);
   const lines = safeContent.split('\n');
   const nodes = [];
   let index = 0;
@@ -717,13 +1055,33 @@ function parseContentToNodes(content) {
   return nodes;
 }
 
+// Whether a node shows anything: non-blank text or a block chip.
+function nodeHasContent(node) {
+  if (node.nodeType === Node.TEXT_NODE) return /\S/.test(node.textContent || '');
+  if (node.nodeType !== Node.ELEMENT_NODE) return false;
+  if (node.hasAttribute('data-block-type') || node.querySelector('[data-block-type]')) return true;
+  return /\S/.test(node.textContent || '');
+}
+
+// Whether anything with content follows `node` inside `container`.
+function hasContentAfter(node, container) {
+  for (let current = node; current && current !== container; current = current.parentNode) {
+    for (let sibling = current.nextSibling; sibling; sibling = sibling.nextSibling) {
+      if (nodeHasContent(sibling)) return true;
+    }
+  }
+  return false;
+}
+
 function serializeEditor(root) {
   if (!root) return '';
   let result = '';
 
   const walk = (node, context = {}) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      result += node.textContent || '';
+      const text = node.textContent || '';
+      // A Markdown heading is exactly one line.
+      result += context.heading ? text.replace(/\n/g, ' ') : text;
       return;
     }
 
@@ -732,13 +1090,13 @@ function serializeEditor(root) {
     const el = node;
     const blockType = el.getAttribute('data-block-type');
     if (blockType) {
-      const blockContent = el.getAttribute('data-block-content') || '';
-      result += `${blockType}+block{${escapeBlockContent(blockContent)}}`;
+      result += formatBlockToken(blockType, el.getAttribute('data-block-content') || '');
       return;
     }
 
     if (el.tagName === 'BR') {
-      result += '\n';
+      // Inside a heading a break is a space between words, nothing when trailing.
+      result += context.heading ? headingBreakText(result, hasContentAfter(el, context.heading)) : '\n';
       return;
     }
 
@@ -780,15 +1138,25 @@ function serializeEditor(root) {
 
     const headingLevelAttr = el.getAttribute('data-heading-level');
     if (/^H[1-6]$/.test(el.tagName) || headingLevelAttr) {
-      const level = headingLevelAttr ? Number(headingLevelAttr) : Number(el.tagName[1]);
-      result += `<h${level}>`;
-      el.childNodes.forEach((child) => walk(child, context));
-      result += `</h${level}>`;
-      if (!result.endsWith('\n')) result += '\n';
+      const level = Math.min(6, Math.max(1, Number(headingLevelAttr || el.tagName[1]) || 1));
+      // `## text` on its own line; <br>s and nested lines inside it become
+      // spaces (see context.heading) so the heading never spills onto a second line.
+      if (result && !result.endsWith('\n')) result += '\n';
+      result += `${'#'.repeat(level)} `;
+      el.childNodes.forEach((child) => walk(child, { ...context, heading: el }));
+      result += '\n';
       return;
     }
 
     const isLineContainer = el.tagName === 'DIV' || el.tagName === 'P';
+    if (isLineContainer && context.heading) {
+      // A nested line in a heading is set off by spaces, never newlines.
+      if (nodeHasContent(el)) result += headingBreakText(result, true);
+      el.childNodes.forEach((child) => walk(child, context));
+      result += headingBreakText(result, hasContentAfter(el, context.heading));
+      return;
+    }
+
     const before = result.length;
     el.childNodes.forEach((child) => walk(child, context));
 
@@ -820,6 +1188,178 @@ function setCaretAfterNode(node) {
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+function collapsedRangeAfter(node) {
+  const range = document.createRange();
+  range.setStartAfter(node);
+  range.collapse(true);
+  return range;
+}
+
+// Remove the zero-width `:command` marker and return a collapsed range where it
+// sat, merging the text it split so typing continues in one text node.
+function removeMarkerKeepingCaret(marker) {
+  const range = document.createRange();
+  const previous = marker.previousSibling;
+  const next = marker.nextSibling;
+  if (previous?.nodeType === Node.TEXT_NODE) {
+    const offset = previous.data.length;
+    marker.remove();
+    if (next?.nodeType === Node.TEXT_NODE) {
+      previous.appendData(next.data);
+      next.remove();
+    }
+    range.setStart(previous, offset);
+  } else {
+    range.setStartBefore(marker);
+    marker.remove();
+  }
+  range.collapse(true);
+  return range;
+}
+
+function isChipNode(node) {
+  return node?.nodeType === Node.ELEMENT_NODE
+    && (node.hasAttribute('data-block-type') || node.hasAttribute('data-note-link'));
+}
+
+// The block chip or [[note link]] right before the collapsed caret, else right
+// after it. Same candidates as the Backspace/Delete handling: text-node offsets
+// 0 / end, or the children around an element-container offset.
+function getChipNearCaret(editor) {
+  const selection = window.getSelection();
+  if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const container = range.startContainer;
+  const offset = range.startOffset;
+  if (!editor.contains(container)) return null;
+
+  // A selection that ended up inside a chip belongs to that chip.
+  const host = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)
+    ?.closest('[data-block-type], [data-note-link]');
+  if (host && host !== editor && editor.contains(host)) return host;
+
+  let before = null;
+  let after = null;
+  if (container.nodeType === Node.TEXT_NODE) {
+    if (offset === 0) before = container.previousSibling;
+    if (offset === (container.textContent || '').length) after = container.nextSibling;
+  } else if (container.nodeType === Node.ELEMENT_NODE) {
+    before = offset > 0 ? container.childNodes[offset - 1] : null;
+    after = container.childNodes[offset] || null;
+  }
+
+  if (isChipNode(before)) return before;
+  if (isChipNode(after)) return after;
+  return null;
+}
+
+// The `:query` the collapsed caret sits right after (see matchCommandQuery), in
+// text typed into the note rather than inside a chip:
+// { textNode, start, offset, query } with `start` the index of the ':', or null.
+function getCommandQueryAtCaret(editor) {
+  const selection = window.getSelection();
+  if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const textNode = range.startContainer;
+  if (textNode.nodeType !== Node.TEXT_NODE || !editor.contains(textNode)) return null;
+  if (textNode.parentElement?.closest('[data-block-type], [data-note-link]')) return null;
+  const match = matchCommandQuery((textNode.textContent || '').slice(0, range.startOffset));
+  if (!match) return null;
+  return { textNode, start: match.start, offset: range.startOffset, query: match.query };
+}
+
+// Where a `:query` token is on screen. Measured over its characters (the ':' is
+// always there) because a collapsed caret range can report an all-zero rect;
+// the last line box is the one the caret is on.
+function getCommandQueryRect(token) {
+  const range = document.createRange();
+  range.setStart(token.textNode, token.start);
+  range.setEnd(token.textNode, token.offset);
+  const rects = range.getClientRects();
+  const rect = rects[rects.length - 1];
+  if (!rect || (!rect.width && !rect.height)) return null;
+  return { left: rect.left, top: rect.top, bottom: rect.bottom };
+}
+
+// ---- Paste / drop ----------------------------------------------------------
+
+// The parts of a clipboard / drop DataTransfer that resolveTransfer reads. A
+// pasted image can be listed only as an item, not in `files`.
+function readDataTransfer(dataTransfer) {
+  let files = Array.from(dataTransfer?.files || []);
+  if (files.length === 0 && dataTransfer?.items) {
+    files = Array.from(dataTransfer.items)
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+  }
+  return {
+    files,
+    uriList: dataTransfer?.getData('text/uri-list') || '',
+    text: dataTransfer?.getData('text/plain') || '',
+    hasHtml: Array.from(dataTransfer?.types || []).includes('text/html')
+  };
+}
+
+// Where pasted / dropped content goes: `range`, moved after a chip or [[note
+// link]] it points into (their insides are not editable), or null when it is
+// not in the editor.
+function insertionRange(editor, range) {
+  if (!editor || !range || !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  const chipAround = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)
+    ?.closest('[data-block-type], [data-note-link]');
+  const chip = chipAround(range.startContainer) || chipAround(range.endContainer);
+  return chip && editor.contains(chip) ? collapsedRangeAfter(chip) : range;
+}
+
+function endOfEditorRange(editor) {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  return range;
+}
+
+// The caret under a viewport point (a drop), or null.
+function rangeFromPoint(x, y) {
+  const range = document.caretRangeFromPoint?.(x, y);
+  if (range) return range;
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (!position?.offsetNode) return null;
+  const fallback = document.createRange();
+  fallback.setStart(position.offsetNode, position.offset);
+  fallback.collapse(true);
+  return fallback;
+}
+
+// Where the selection starts, to tell later whether it has moved.
+function selectionPosition() {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  return { node: range.startContainer, offset: range.startOffset, collapsed: range.collapsed };
+}
+
+function samePosition(a, b) {
+  if (!a || !b) return a === b;
+  return a.node === b.node && a.offset === b.offset && a.collapsed === b.collapsed;
+}
+
+// Chips the browser copied rather than createBlockChip built — moved by
+// dragging them inside the note — have lost their listeners (double-click to
+// edit, checklist boxes, spoiler arrows). Rebuild their insides in place: the
+// node itself stays, so undoing the move still finds it, and its attributes
+// (the Markdown) do not change.
+function reviveCopiedChips(editor) {
+  editor?.querySelectorAll('[data-block-type]').forEach((node) => {
+    if (LIVE_CHIPS.has(node) || node.parentElement?.closest('[data-block-type]')) return;
+    const fresh = createBlockChip(node.getAttribute('data-block-type'), node.getAttribute('data-block-content') || '');
+    node.className = fresh.className;
+    node.replaceChildren(...fresh.childNodes);
+    listenForChipEdit(node);
+    LIVE_CHIPS.add(node);
+  });
 }
 
 function setCaretAtStart(node) {
@@ -882,6 +1422,20 @@ function setCaretInTextNode(textNode, offset) {
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+// Text typed into the note, leaving out block chips and [[note links]]: their
+// rendered text (KaTeX's TeX annotation `x_1`, code like `my_var`) is not raw
+// Markdown and must not force a re-render.
+function getTypedText(root) {
+  let text = '';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.parentElement?.closest('[data-block-type], [data-note-link]')
+      ? NodeFilter.FILTER_REJECT
+      : NodeFilter.FILTER_ACCEPT)
+  });
+  while (walker.nextNode()) text += walker.currentNode.textContent || '';
+  return text;
 }
 
 function getCaretCharacterOffset(root) {
@@ -992,7 +1546,7 @@ function getTextBeforeCaretInBlock(selection, blockEl) {
   return probe.toString();
 }
 
-function PieEditor({ value, onChange, onCommit }) {
+function PieEditor({ value, onChange, onCommit, onCancel }) {
   const [items, setItems] = useState(() => {
     const raw = String(value || '');
     if (!raw) return [{ label: '', amount: '' }];
@@ -1100,6 +1654,11 @@ function PieEditor({ value, onChange, onCommit }) {
       onCommit();
       return;
     }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onCancel?.();
+      return;
+    }
 
     const isEmptyVimNav = (e.key === 'j' || e.key === 'k') && !e.ctrlKey && !e.metaKey && !e.altKey && !String(e.currentTarget.value || '').trim();
 
@@ -1159,7 +1718,7 @@ function PieEditor({ value, onChange, onCommit }) {
   return (
     <div ref={containerRef} className="flex flex-col gap-2 overflow-y-auto subtle-scrollbar max-h-[60vh] pr-2">
       {items.map((item, index) => (
-        <div key={index} className="qn-pie-row animate-[fadein_150ms_linear]">
+        <div key={index} className="qn-pie-row">
           <input
             className="qn-input qn-input-small qn-pie-label"
             placeholder={`Slice ${index + 1}`}
@@ -1231,7 +1790,295 @@ function PieEditor({ value, onChange, onCommit }) {
   );
 }
 
-export default function Editor({ content, setContent, currentNote }) {
+function TableEditor({ value, onChange, onCommit, onCancel }) {
+  const [table, setTable] = useState(() => {
+    const parsed = parseTableData(value);
+    return { ...parsed, rows: rectangularRows(parsed.rows) };
+  });
+  const containerRef = useRef(null);
+  // Coordinate of the cell currently holding a formula being edited. While set,
+  // mousedown on another cell inserts that cell's reference instead of focusing it.
+  const formulaCellRef = useRef(null);
+
+  const push = (next) => {
+    const normalized = { ...next, rows: rectangularRows(next.rows) };
+    setTable(normalized);
+    onChange(serializeTableData(normalized));
+  };
+
+  const cellInput = (rowIndex, colIndex) =>
+    containerRef.current?.querySelector(`input[data-row="${rowIndex}"][data-col="${colIndex}"]`);
+
+  const focusCell = (rowIndex, colIndex) => {
+    requestAnimationFrame(() => {
+      const input = cellInput(rowIndex, colIndex);
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    });
+  };
+
+  const focusDelete = (rowIndex) => {
+    requestAnimationFrame(() => {
+      containerRef.current?.querySelector(`button[data-row-delete="${rowIndex}"]`)?.focus();
+    });
+  };
+
+  useEffect(() => {
+    focusCell(0, 0);
+  }, []);
+
+  const colCount = table.rows.reduce((max, row) => Math.max(max, row.length), 1);
+
+  const updateCell = (rowIndex, colIndex, text) => {
+    const rows = table.rows.map((row, r) => {
+      if (r !== rowIndex) return row;
+      const nextRow = [...row];
+      while (nextRow.length <= colIndex) nextRow.push('');
+      nextRow[colIndex] = text;
+      return nextRow;
+    });
+    push({ ...table, rows });
+  };
+
+  const trackFormulaCell = (rowIndex, colIndex, text) => {
+    formulaCellRef.current = String(text || '').trim().startsWith('=') ? { r: rowIndex, c: colIndex } : null;
+  };
+
+  const insertReference = (rowIndex, colIndex) => {
+    const target = formulaCellRef.current;
+    if (!target) return;
+    const input = cellInput(target.r, target.c);
+    const ref = `${columnLabel(colIndex)}${rowIndex + 1}`;
+    const current = String(table.rows[target.r]?.[target.c] ?? '');
+    const start = input?.selectionStart ?? current.length;
+    const end = input?.selectionEnd ?? start;
+    const nextValue = current.slice(0, start) + ref + current.slice(end);
+    updateCell(target.r, target.c, nextValue);
+    requestAnimationFrame(() => {
+      const refocus = cellInput(target.r, target.c);
+      refocus?.focus();
+      const caret = start + ref.length;
+      refocus?.setSelectionRange(caret, caret);
+    });
+  };
+
+  const addRow = (focus = true) => {
+    const rows = [...table.rows, Array.from({ length: colCount }, () => '')];
+    push({ ...table, rows });
+    if (focus) focusCell(rows.length - 1, 0);
+  };
+
+  const addColumn = () => {
+    const rows = table.rows.map((row) => [...row, '']);
+    push({ ...table, rows });
+    focusCell(0, colCount);
+  };
+
+  const removeRow = (rowIndex) => {
+    if (table.rows.length <= 1) return;
+    const rows = table.rows.filter((_, r) => r !== rowIndex);
+    push({ ...table, rows });
+    focusCell(Math.max(0, rowIndex - 1), 0);
+  };
+
+  const removeColumn = (colIndex) => {
+    if (colCount <= 1) return;
+    const rows = table.rows.map((row) => row.filter((_, c) => c !== colIndex));
+    push({ ...table, rows });
+    focusCell(0, Math.max(0, colIndex - 1));
+  };
+
+  const toggleHeader = () => push({ ...table, header: !table.header });
+
+  const handleKeyDown = (event, rowIndex, colIndex) => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      onCommit();
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel?.();
+      return;
+    }
+
+    const input = event.currentTarget;
+    const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
+    const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+    // Vim j/k only navigate when the cell is empty (otherwise they're text).
+    const isEmptyVim = (event.key === 'j' || event.key === 'k') && !event.ctrlKey && !event.metaKey && !event.altKey && !input.value.trim();
+
+    if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'j') || (isEmptyVim && event.key === 'j')) {
+      event.preventDefault();
+      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
+      else addRow(true);
+      return;
+    }
+    if (event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'k') || (isEmptyVim && event.key === 'k')) {
+      event.preventDefault();
+      if (rowIndex > 0) focusCell(rowIndex - 1, colIndex);
+      return;
+    }
+    if (event.key === 'ArrowRight' && atEnd) {
+      event.preventDefault();
+      if (colIndex + 1 < colCount) focusCell(rowIndex, colIndex + 1);
+      else focusDelete(rowIndex);
+      return;
+    }
+    if (event.key === 'ArrowLeft' && atStart) {
+      event.preventDefault();
+      if (colIndex > 0) focusCell(rowIndex, colIndex - 1);
+      else if (rowIndex > 0) focusCell(rowIndex - 1, colCount - 1);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
+      else addRow(true);
+      return;
+    }
+    if (event.key === 'Backspace' && !input.value && table.rows[rowIndex].every((cell) => !cell)) {
+      event.preventDefault();
+      removeRow(rowIndex);
+    }
+  };
+
+  const columns = Array.from({ length: colCount }, (_, index) => index);
+
+  return (
+    <div ref={containerRef} className="flex flex-col gap-3 overflow-auto subtle-scrollbar max-h-[60vh] pr-1">
+      <div className="qn-table-editor">
+        <div className="qn-table-editor-headrow">
+          <span className="qn-table-corner" />
+          {columns.map((colIndex) => (
+            <span key={colIndex} className="qn-table-colhead">{columnLabel(colIndex)}</span>
+          ))}
+          <span className="qn-table-delspacer" />
+        </div>
+        {table.rows.map((row, rowIndex) => (
+          <div key={rowIndex} className="qn-table-editor-row">
+            <span className="qn-table-rowhead">{rowIndex + 1}</span>
+            {columns.map((colIndex) => (
+              <input
+                key={colIndex}
+                data-row={rowIndex}
+                data-col={colIndex}
+                className={`qn-input qn-input-small qn-table-cell ${table.header && rowIndex === 0 ? 'qn-table-cell-head' : ''}`}
+                placeholder={rowIndex === 0 && table.header ? columnLabel(colIndex) : '—'}
+                value={row[colIndex] ?? ''}
+                onChange={(e) => { trackFormulaCell(rowIndex, colIndex, e.target.value); updateCell(rowIndex, colIndex, e.target.value); }}
+                onFocus={(e) => trackFormulaCell(rowIndex, colIndex, e.target.value)}
+                onMouseDown={(e) => {
+                  const target = formulaCellRef.current;
+                  if (target && !(target.r === rowIndex && target.c === colIndex)) {
+                    e.preventDefault();
+                    insertReference(rowIndex, colIndex);
+                  }
+                }}
+                onKeyDown={(e) => handleKeyDown(e, rowIndex, colIndex)}
+              />
+            ))}
+            <button
+              type="button"
+              data-row-delete={rowIndex}
+              aria-label={`Delete row ${rowIndex + 1}`}
+              className="qn-icon-button qn-icon-button-small qn-pie-delete text-zinc-500 hover:text-red-400 border-none bg-transparent hover:bg-zinc-800"
+              onClick={() => removeRow(rowIndex)}
+              onFocus={() => { formulaCellRef.current = null; }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  removeRow(rowIndex);
+                } else if (event.key === 'Tab') {
+                  event.preventDefault();
+                  onCommit();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  onCancel?.();
+                } else if (event.key === 'ArrowLeft' || event.key === 'h') {
+                  event.preventDefault();
+                  focusCell(rowIndex, colCount - 1);
+                } else if (event.key === 'ArrowDown' || event.key === 'j') {
+                  event.preventDefault();
+                  if (rowIndex + 1 < table.rows.length) focusDelete(rowIndex + 1);
+                } else if (event.key === 'ArrowUp' || event.key === 'k') {
+                  event.preventDefault();
+                  if (rowIndex > 0) focusDelete(rowIndex - 1);
+                }
+              }}
+            >
+              <IoTrash size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="qn-button text-xs" onClick={() => addRow(true)}>+ Row</button>
+        <button type="button" className="qn-button text-xs" onClick={addColumn}>+ Column</button>
+        <button type="button" className="qn-button text-xs" onClick={() => removeColumn(colCount - 1)}>− Column</button>
+        <button type="button" className={`qn-button text-xs ${table.header ? 'qn-button-primary' : ''}`} onClick={toggleHeader}>
+          Header row {table.header ? 'on' : 'off'}
+        </button>
+      </div>
+
+      <span className="text-[10px] text-zinc-600">
+        Start a cell with <code>=</code> for formulas (e.g. <code>=SUM(A2:A5)</code>, <code>=A1*B1</code>, <code>=MOD(A1,3)</code>).
+        Type refs like A2 B4 or click a cell while editing a formula to insert it. · Arrows to move (→ at row end selects delete) · Enter new row · Tab to insert · Esc to cancel
+      </span>
+    </div>
+  );
+}
+
+function SpoilerEditor({ value, onChange, onCommit, onCancel }) {
+  const initial = parseSpoilerData(value);
+  const [title, setTitle] = useState(initial.title);
+  const [body, setBody] = useState(initial.body);
+  const titleRef = useRef(null);
+  const bodyRef = useRef(null);
+
+  useEffect(() => {
+    requestAnimationFrame(() => titleRef.current?.focus());
+  }, []);
+
+  const push = (nextTitle, nextBody) => {
+    setTitle(nextTitle);
+    setBody(nextBody);
+    onChange(serializeSpoilerData({ title: nextTitle, body: nextBody }));
+  };
+
+  return (
+    <div className="flex flex-col gap-3 h-full">
+      <input
+        ref={titleRef}
+        value={title}
+        onChange={(e) => push(e.target.value, body)}
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') { e.preventDefault(); onCommit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); onCancel?.(); }
+          else if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); bodyRef.current?.focus(); }
+        }}
+        className="qn-input qn-input-small"
+        placeholder="Spoiler title (shown when collapsed)"
+      />
+      <textarea
+        ref={bodyRef}
+        value={body}
+        onChange={(e) => push(title, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Tab') { e.preventDefault(); onCommit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); onCancel?.(); }
+          else if (e.key === 'ArrowUp' && e.target.selectionStart === 0) { e.preventDefault(); titleRef.current?.focus(); }
+        }}
+        className="qn-block-textarea w-full flex-1 bg-transparent outline-none text-sm resize-none leading-relaxed"
+        placeholder="Hidden content (markdown supported)..."
+      />
+      <span className="text-[10px] text-zinc-600">Arrows between fields · Tab to insert · Esc to cancel</span>
+    </div>
+  );
+}
+
+export default function Editor({ content, setContent, currentNote, autoConvert = true }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpDetail, setHelpDetail] = useState(null);
@@ -1242,12 +2089,52 @@ export default function Editor({ content, setContent, currentNote }) {
 
   const editorRef = useRef(null);
   const blockInputRef = useRef(null);
+  const assetCardRef = useRef(null);
   const imageInputRef = useRef(null);
   const fileInputRef = useRef(null);
+  const videoInputRef = useRef(null);
+  const docInputRef = useRef(null);
+  const pickButtonRef = useRef(null);
   const markerRef = useRef(null);
   const initializedRef = useRef(false);
   const forceNextRenderRef = useRef(false);
+  // Where the caret goes back when the palettes / block editor close: saved when
+  // one opens, replaced by commitBlock ("after the chip") / cancelBlockEditing
+  // ("at the marker"). { range, container } — container is the node the range
+  // started in, so a range the DOM moved (its line was rebuilt) is detected.
+  const savedCaretRef = useRef(null);
+  // The same, kept while the rename dialog (App.jsx) is open: saved on
+  // `quicknote:open-rename`, restored by the `quicknote:focus-editor` it sends
+  // when it closes.
+  const renameCaretRef = useRef(null);
+  const overlayOpenRef = useRef(false);
+  const caretAdjacentRef = useRef(null);
+  // The `:` block autocomplete while open: { query, items, selected, navigated,
+  // anchor } — `navigated`: the selection was moved since the query last changed.
+  // Mirrored in a ref for the keydown / selectionchange handlers.
+  const [autocomplete, setAutocomplete] = useState(null);
+  const autocompleteRef = useRef(null);
+  const autocompletePopoverRef = useRef(null);
+  // Paste / drop: `plainPasteRef` marks the paste Ctrl+Shift+V triggers;
+  // `insertingTextRef` is set while a paste / drop types its text (it must not
+  // open the `:` autocomplete); `internalDragRef` while a drag started inside
+  // the note; `dropDepthRef` counts dragenter/dragleave for the drop overlay.
+  const plainPasteRef = useRef(false);
+  const insertingTextRef = useRef(false);
+  const internalDragRef = useRef(false);
+  const dropDepthRef = useRef(0);
+  const [dropActive, setDropActive] = useState(false);
+  // The open note, for file copies that finish after it was switched.
+  const currentNoteIdRef = useRef(currentNote?.id);
+  currentNoteIdRef.current = currentNote?.id;
+  // Ids a note had before a `quicknote:note-id-changed` (`keep` gives the open
+  // scratch note a new id): old id -> new id. Such a change is the same note,
+  // not a switch. `shownNoteIdRef`: the id the note-switch effect last saw.
+  const noteIdChangesRef = useRef(new Map());
+  const shownNoteIdRef = useRef(null);
   const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
+
+  const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
 
   const focusEditorAtEnd = () => {
     const editor = editorRef.current;
@@ -1262,15 +2149,223 @@ export default function Editor({ content, setContent, currentNote }) {
     selection.addRange(range);
   };
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
+  const setPendingCaret = (range) => {
+    savedCaretRef.current = range ? { range, container: range.startContainer } : null;
+  };
 
-    window.addEventListener("quicknote:focus-editor", focusEditorAtEnd);
+  // The saved caret, if it still points where it did (its container is still in the editor).
+  const getSavedCaretRange = () => {
+    const editor = editorRef.current;
+    const saved = savedCaretRef.current;
+    if (!editor || !saved) return null;
+    if (saved.range.startContainer !== saved.container || !editor.contains(saved.container)) return null;
+    return saved.range;
+  };
+
+  const saveEditorSelection = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.startContainer)) return;
+    setPendingCaret(range.cloneRange());
+  };
+
+  const restoreEditorSelection = () => {
+    const editor = editorRef.current;
+    const range = getSavedCaretRange();
+    savedCaretRef.current = null;
+    if (!editor) return;
+    if (!range) {
+      focusEditorAtEnd();
+      return;
+    }
+    editor.focus();
+    const selection = window.getSelection();
+    if (!selection) return;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+
+  const setAutocompleteState = (next) => {
+    autocompleteRef.current = next;
+    setAutocomplete(next);
+  };
+
+  const closeAutocomplete = () => {
+    if (autocompleteRef.current) setAutocompleteState(null);
+  };
+
+  // Keep the `:` autocomplete on the `:query` before the caret (typing, Backspace,
+  // arrows, scrolling). `opening`: a ':' was just typed, so it may open. It closes
+  // once the caret leaves the token, whitespace ends it, nothing matches, the
+  // editor loses focus or a palette / block editor opens.
+  const refreshAutocomplete = (opening = false) => {
+    const current = autocompleteRef.current;
+    if (!current && !opening) return;
+    const editor = editorRef.current;
+    const token = editor && !overlayOpenRef.current && document.activeElement === editor
+      ? getCommandQueryAtCaret(editor)
+      : null;
+    const items = token ? matchBlockCommands(token.query) : [];
+    const anchor = items.length ? getCommandQueryRect(token) || current?.anchor : null;
+    if (!anchor) {
+      closeAutocomplete();
+      return;
+    }
+    // A new query starts again from the first, not yet picked, suggestion.
+    const sameQuery = current?.query === token.query;
+    setAutocompleteState({
+      query: token.query,
+      items,
+      selected: sameQuery ? current.selected : 0,
+      navigated: sameQuery ? current.navigated : false,
+      anchor
+    });
+  };
+
+  // Save the caret when the first palette / block editor opens; hand it back
+  // once they are all closed (a palette can open another one, e.g. help).
+  useLayoutEffect(() => {
+    const wasOpen = overlayOpenRef.current;
+    overlayOpenRef.current = overlayOpen;
+    if (overlayOpen && !wasOpen) {
+      closeAutocomplete();
+      if (!savedCaretRef.current) saveEditorSelection();
+    } else if (!overlayOpen && wasOpen) {
+      requestAnimationFrame(() => {
+        if (!overlayOpenRef.current) restoreEditorSelection();
+      });
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    // `quicknote:focus-editor` (palette commands, rename dialog). A palette or the
+    // block editor that is open, or whose caret is still being handed back, owns
+    // the caret; after the rename dialog the caret goes back where it was;
+    // otherwise focus at the end.
+    const handleFocusEditor = () => {
+      if (overlayOpenRef.current || savedCaretRef.current) return;
+      const renameCaret = renameCaretRef.current;
+      renameCaretRef.current = null;
+      if (document.activeElement === editorRef.current) return;
+      if (renameCaret) {
+        // At the end instead if its line was rebuilt meanwhile.
+        savedCaretRef.current = renameCaret;
+        restoreEditorSelection();
+        return;
+      }
+      focusEditorAtEnd();
+    };
+
+    // The rename dialog is about to take the focus: remember the caret — the
+    // live one, or the one a palette (the `rename` command) saved when it opened.
+    const handleOpenRename = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      const live = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const range = live && editor?.contains(live.startContainer) && !overlayOpenRef.current
+        ? live.cloneRange()
+        : getSavedCaretRange()?.cloneRange();
+      renameCaretRef.current = range ? { range, container: range.startContainer } : null;
+    };
+
+    // `keep`: the open scratch note continues under a new id.
+    const handleNoteIdChanged = (event) => {
+      const { from, to } = event.detail || {};
+      if (from && to) noteIdChangesRef.current.set(from, to);
+    };
+
+    window.addEventListener('quicknote:focus-editor', handleFocusEditor);
+    window.addEventListener('quicknote:open-rename', handleOpenRename);
+    window.addEventListener('quicknote:note-id-changed', handleNoteIdChanged);
     return () => {
-      window.removeEventListener("quicknote:focus-editor", focusEditorAtEnd);
+      window.removeEventListener('quicknote:focus-editor', handleFocusEditor);
+      window.removeEventListener('quicknote:open-rename', handleOpenRename);
+      window.removeEventListener('quicknote:note-id-changed', handleNoteIdChanged);
     };
   }, []);
+
+  const hideDropOverlay = () => {
+    dropDepthRef.current = 0;
+    setDropActive(false);
+  };
+
+  // A drop or drag end anywhere, or Esc, ends the drop overlay and an internal
+  // drag, in case the editor's own dragleave / dragend never came.
+  useEffect(() => {
+    const handleDragFinished = () => {
+      internalDragRef.current = false;
+      hideDropOverlay();
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape' || dropDepthRef.current === 0) return;
+      // Closes the overlay only; never the notes menu.
+      event.preventDefault();
+      event.stopPropagation();
+      hideDropOverlay();
+    };
+
+    window.addEventListener('drop', handleDragFinished);
+    window.addEventListener('dragend', handleDragFinished);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('drop', handleDragFinished);
+      window.removeEventListener('dragend', handleDragFinished);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, []);
+
+  // Mark the chip / [[note link]] beside the caret (Ctrl+Enter / Ctrl+O act on it).
+  const updateCaretAdjacentChip = () => {
+    const editor = editorRef.current;
+    const next = editor && document.activeElement === editor ? getChipNearCaret(editor) : null;
+    if (next === caretAdjacentRef.current) return;
+    // Sweep rather than only clearing the last one, in case a marked chip was copied.
+    editor?.querySelectorAll('[data-caret-adjacent]').forEach((node) => node.removeAttribute('data-caret-adjacent'));
+    caretAdjacentRef.current?.removeAttribute('data-caret-adjacent');
+    caretAdjacentRef.current = next;
+    next?.setAttribute('data-caret-adjacent', 'true');
+  };
+
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      updateCaretAdjacentChip();
+      refreshAutocomplete();
+    };
+    // A resize reflows the text: move an open `:` autocomplete with its token.
+    const handleResize = () => refreshAutocomplete();
+
+    document.addEventListener('selectionchange', handleSelectionChange);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  // Place the open `:` autocomplete below its token, or above it when there is
+  // no room below, kept inside the editor's visible box. Measured before paint.
+  useLayoutEffect(() => {
+    const popover = autocompletePopoverRef.current;
+    const editor = editorRef.current;
+    if (!autocomplete || !popover || !editor) return;
+
+    const bounds = editor.getBoundingClientRect();
+    const { anchor } = autocomplete;
+    const gap = 4;
+    // Measure at the left edge: a previous spot near the right edge would narrow it.
+    popover.style.left = '0px';
+    const width = popover.offsetWidth;
+    const height = popover.offsetHeight;
+    const roomBelow = bounds.bottom - anchor.bottom - gap;
+    const roomAbove = anchor.top - bounds.top - gap;
+    const below = roomBelow >= height || roomBelow >= roomAbove;
+    const top = below ? anchor.bottom + gap : anchor.top - gap - height;
+
+    popover.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;
+    popover.style.left = `${Math.max(bounds.left, Math.min(anchor.left, bounds.right - width))}px`;
+  }, [autocomplete]);
 
   useEffect(() => {
     const handleEditBlock = (event) => {
@@ -1311,6 +2406,14 @@ export default function Editor({ content, setContent, currentNote }) {
     return !content.trim() && !isFocused && !editingBlock;
   }, [content, isFocused, editingBlock]);
 
+  // The picked file of an image / video / file / doc block, shown in the block
+  // editor as a card instead of its JSON (null: the textarea, for URLs / text).
+  const assetCard = useMemo(() => assetPayload(editingBlock, blockContent), [editingBlock, blockContent]);
+  const showsAssetCard = Boolean(assetCard);
+  // The same glyph, title and size as the file chip (a doc block is always a document).
+  const assetCardKind = assetCard && (editingBlock === 'doc' ? 'document' : getFileKind(assetCard));
+  const assetCardTitle = assetCard && String(assetCard.title || assetCard.relativePath.split('/').pop() || 'file');
+
   useEffect(() => {
     const onHighlighterReady = () => {
       forceNextRenderRef.current = true;
@@ -1334,10 +2437,11 @@ export default function Editor({ content, setContent, currentNote }) {
 
     const current = serializeEditor(editor);
     if (!forceNextRenderRef.current && initializedRef.current && current === content) {
-      const hasHeadingMarkdown = /(^|\n)#{1,6}\s+/.test(content || '');
+      // Spaces / tabs after the #s, not a newline: a lone `#` line is no heading.
+      const hasHeadingMarkdown = /(^|\n)#{1,6}[^\S\n]+/.test(content || '');
       const hasHeadingHtml = /<h[1-6]>[\s\S]*<\/h[1-6]>/i.test(content || '');
       const hasHeadingNodes = Boolean(editor.querySelector('h1,h2,h3,h4,h5,h6,[data-heading-level]'));
-      const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(editor.textContent || '');
+      const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(getTypedText(editor));
       if (((!hasHeadingMarkdown && !hasHeadingHtml) || hasHeadingNodes) && !hasRawInlineMarkdown) return;
     }
 
@@ -1356,21 +2460,42 @@ export default function Editor({ content, setContent, currentNote }) {
   }, [content, highlighterRenderTick]);
 
   useEffect(() => {
-    if (editingBlock && blockInputRef.current) {
-      blockInputRef.current.focus();
+    // The asset card and the textarea take each other's place (a file is
+    // picked, Backspace clears it): whichever is showing takes the focus.
+    const input = assetCardRef.current || blockInputRef.current;
+    if (editingBlock && input) {
+      input.focus();
       window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
     } else if (!editingBlock) {
       window.dispatchEvent(new CustomEvent('quicknote:show-cursor'));
     }
-  }, [editingBlock]);
+  }, [editingBlock, showsAssetCard]);
 
+  // Opening a note (first mount or switching notes) starts at the end. Declared
+  // after the content effect so this frame runs after its caret restore. A note
+  // opened from outside (a `--scratchpad` relaunch) doesn't inherit a palette or
+  // block editor left open on the previous one. A new id for the note that is
+  // already open (`keep`, announced by `quicknote:note-id-changed`) is not a
+  // switch: the caret and any open palette stay as they are.
   useEffect(() => {
-    if (!cmdOpen && !editingBlock) {
-      requestAnimationFrame(() => {
-        focusEditorAtEnd();
-      });
-    }
-  }, [cmdOpen, editingBlock]);
+    const previousId = shownNoteIdRef.current;
+    shownNoteIdRef.current = currentNote?.id;
+    if (previousId && noteIdChangesRef.current.get(previousId) === currentNote?.id) return undefined;
+
+    savedCaretRef.current = null;
+    renameCaretRef.current = null;
+    closeAutocomplete();
+    setCmdOpen(false);
+    setHelpOpen(false);
+    setHelpDetail(null);
+    markerRef.current?.remove();
+    markerRef.current = null;
+    setEditingBlock(null);
+    setEditingBlockElement(null);
+    setBlockContent('');
+    const frame = requestAnimationFrame(() => focusEditorAtEnd());
+    return () => cancelAnimationFrame(frame);
+  }, [currentNote?.id]);
 
   const syncContent = () => {
     const editor = editorRef.current;
@@ -1378,27 +2503,245 @@ export default function Editor({ content, setContent, currentNote }) {
     setContent(serializeEditor(editor));
   };
 
+  // Insert text at the caret. From a palette (cheats) the live selection is in the
+  // palette's input, so use the caret saved when it opened and leave the caret
+  // after the text for the palette's close to restore.
   const insertTextAtCaret = (text) => {
     const editor = editorRef.current;
     if (!editor) return;
 
-    editor.focus();
     const selection = window.getSelection();
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const activeRange = range && editor.contains(range.startContainer) ? range : document.createRange();
-
-    if (!range || !editor.contains(range.startContainer)) {
-      activeRange.selectNodeContents(editor);
-      activeRange.collapse(false);
-      selection?.removeAllRanges();
-      selection?.addRange(activeRange);
+    const live = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const liveInEditor = live && editor.contains(live.startContainer) ? live : null;
+    let range = overlayOpenRef.current ? getSavedCaretRange() || liveInEditor : liveInEditor;
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
     }
 
-    activeRange.deleteContents();
+    range.deleteContents();
     const textNode = document.createTextNode(text);
-    activeRange.insertNode(textNode);
-    setCaretInTextNode(textNode, text.length);
+    range.insertNode(textNode);
+    if (overlayOpenRef.current) {
+      const after = document.createRange();
+      after.setStart(textNode, text.length);
+      after.collapse(true);
+      setPendingCaret(after);
+    } else {
+      editor.focus();
+      setCaretInTextNode(textNode, text.length);
+    }
     syncContent();
+  };
+
+  // ---- Paste & drop --------------------------------------------------------
+
+  // Insert chips at `range` (else at the end) with a single space between them
+  // (and before the first with `leadingSpace`), put the caret after the last
+  // one unless `placeCaret` is false, and sync once. Between top-level lines
+  // they get a line of their own.
+  const insertNodesAtRange = (range, nodes, { placeCaret = true, leadingSpace = false } = {}) => {
+    const editor = editorRef.current;
+    if (!editor || nodes.length === 0) return;
+    const target = insertionRange(editor, range) || endOfEditorRange(editor);
+
+    const fragment = document.createDocumentFragment();
+    nodes.forEach((node, index) => {
+      if (index > 0 || leadingSpace) fragment.appendChild(document.createTextNode(' '));
+      fragment.appendChild(node);
+    });
+    target.deleteContents();
+    if (target.startContainer === editor) {
+      const line = document.createElement('div');
+      line.appendChild(fragment);
+      target.insertNode(line);
+    } else {
+      target.insertNode(fragment);
+    }
+
+    if (placeCaret) {
+      editor.focus({ preventScroll: true });
+      setCaretAfterNode(nodes[nodes.length - 1]);
+    }
+    syncContent();
+  };
+
+  // Type plain text at `range` (else the selection) with the browser's own
+  // insertText, so it stays on the undo stack. Flagged so a ':' in it never
+  // opens the `:` autocomplete (see handleEditorInput).
+  const insertPlainText = (text, range) => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || !text) return;
+    const live = selection.rangeCount ? selection.getRangeAt(0) : null;
+    const target = insertionRange(editor, range || live) || endOfEditorRange(editor);
+    if (target !== live) {
+      if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+      selection.removeAllRanges();
+      selection.addRange(target);
+    }
+
+    insertingTextRef.current = true;
+    try {
+      if (!document.execCommand('insertText', false, text)) insertTextAtCaret(text);
+    } finally {
+      insertingTextRef.current = false;
+    }
+  };
+
+  // Whether `noteId` is the open note — also under the new id `keep` gave it.
+  const isOpenNote = (noteId) => noteId === currentNoteIdRef.current
+    || noteIdChangesRef.current.get(noteId) === currentNoteIdRef.current;
+
+  // Copy pasted / dropped files beside the note and insert their chips at
+  // `range` — the same payload as the block editor's "Pick …" buttons. Each
+  // chip goes in as soon as its copy is done (one space after the previous
+  // one), so a long batch never outlives a copied file's cleanup grace period.
+  // Nothing blocks meanwhile; the caret follows only if it has not moved since.
+  const attachFiles = async (files, range) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const nameOf = (file) => file.name || 'file';
+    const accepted = files.filter((file) => {
+      if (file.size <= MAX_ASSET_BYTES) return true;
+      toast(`"${nameOf(file)}" is larger than 100 MB and was skipped`, { tone: 'error' });
+      return false;
+    });
+    if (accepted.length === 0) return;
+
+    // A copy of the spot (a live range, so it follows typing meanwhile); a
+    // selection there is replaced right away.
+    const anchor = (insertionRange(editor, range) || endOfEditorRange(editor)).cloneRange();
+    if (!anchor.collapsed) {
+      anchor.deleteContents();
+      syncContent();
+    }
+    const anchorContainer = anchor.startContainer;
+    let caretBefore = selectionPosition();
+    const note = currentNote;
+    // The chip this batch inserted last; the next one goes right after it.
+    let previousChip = null;
+
+    for (const file of accepted) {
+      let chip;
+      try {
+        const type = classifyFile(file);
+        const copied = await copyAssetToNoteFolder(note, file);
+        chip = createBlockChip(type, JSON.stringify({ ...copied, kind: type }));
+      } catch (error) {
+        console.error('Failed to copy a pasted / dropped file into the note folder:', error);
+        toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
+        continue;
+      }
+
+      // The note was closed or switched while copying: the chip has nowhere to
+      // go (the unreferenced copy is cleaned up later).
+      const current = editorRef.current;
+      if (!current || !isOpenNote(note?.id)) {
+        toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
+        continue;
+      }
+
+      const afterPrevious = Boolean(previousChip && current.contains(previousChip));
+      let spot;
+      if (afterPrevious) {
+        spot = collapsedRangeAfter(previousChip);
+      } else {
+        // The first chip goes at the spot; if its line was rebuilt meanwhile (or
+        // the previous chip is gone), at the caret, else the end.
+        const spotIntact = !previousChip && anchor.startContainer === anchorContainer && current.contains(anchorContainer);
+        const selection = window.getSelection();
+        spot = spotIntact ? anchor : (selection?.rangeCount ? selection.getRangeAt(0) : null);
+      }
+      const placeCaret = !overlayOpenRef.current && samePosition(selectionPosition(), caretBefore);
+      insertNodesAtRange(spot, [chip], { placeCaret, leadingSpace: afterPrevious });
+      // The caret we just moved keeps following the batch.
+      if (placeCaret) caretBefore = selectionPosition();
+      previousChip = chip;
+    }
+  };
+
+  // What a paste / drop resolved to (resolveTransfer), inserted at `range`.
+  const applyTransfer = (action, files, range) => {
+    if (action?.kind === 'files') attachFiles(files, range);
+    else if (action?.kind === 'block') insertNodesAtRange(range, [createBlockChip(action.type, action.content)]);
+    else if (action?.kind === 'text') insertPlainText(action.text, range);
+  };
+
+  // Files become blocks, a lone link becomes its block (when enabled), the
+  // rest is plain text: clipboard HTML never enters the note. Ctrl+Shift+V
+  // (flagged in handleEditorKeyDown) always pastes plain text.
+  const handleEditorPaste = (e) => {
+    const plainOnly = plainPasteRef.current;
+    plainPasteRef.current = false;
+    if (!e.clipboardData) return;
+    e.preventDefault();
+
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const transfer = readDataTransfer(e.clipboardData);
+    applyTransfer(resolveTransfer({ ...transfer, autoConvert, plainOnly }), transfer.files, range);
+  };
+
+  // A drag inside the note moves text or chips (the browser's own move). An
+  // image or link inside a chip is not dragged on its own — dropped back it
+  // would land as a stray <img> / <a> copy — unless the selection holds it.
+  const handleEditorDragStart = (e) => {
+    const source = e.target instanceof Element ? e.target : e.target?.parentElement;
+    const selection = window.getSelection();
+    const selected = Boolean(source && selection && !selection.isCollapsed && selection.containsNode(source, true));
+    if (source?.closest('[data-block-type]') && !selected) {
+      e.preventDefault();
+      return;
+    }
+    internalDragRef.current = true;
+  };
+
+  const handleEditorDragEnd = () => {
+    internalDragRef.current = false;
+    hideDropOverlay();
+  };
+
+  // The overlay shows while an external drag with files, a link or text is
+  // over the editor; the depth counter keeps child elements from flickering it.
+  const handleEditorDragEnter = (e) => {
+    if (internalDragRef.current || !isDroppableTransfer(e.dataTransfer?.types)) return;
+    dropDepthRef.current += 1;
+    if (dropDepthRef.current === 1) setDropActive(true);
+  };
+
+  const handleEditorDragLeave = () => {
+    if (dropDepthRef.current === 0) return;
+    dropDepthRef.current -= 1;
+    if (dropDepthRef.current === 0) setDropActive(false);
+  };
+
+  // Every external drop is handled here (rich HTML never enters the note); a
+  // drag that started inside the note keeps the browser's own move.
+  const handleEditorDragOver = (e) => {
+    if (internalDragRef.current) return;
+    e.preventDefault();
+    const { dataTransfer } = e;
+    if (!dataTransfer) return;
+    dataTransfer.dropEffect = isDroppableTransfer(dataTransfer.types) ? dropEffectFor(dataTransfer.effectAllowed) : 'none';
+  };
+
+  const handleEditorDrop = (e) => {
+    hideDropOverlay();
+    if (internalDragRef.current) {
+      // Moving text or a chip inside the note: synced by onInput.
+      internalDragRef.current = false;
+      return;
+    }
+    e.preventDefault();
+
+    const editor = editorRef.current;
+    const transfer = readDataTransfer(e.dataTransfer);
+    const action = resolveTransfer({ ...transfer, autoConvert });
+    if (!editor || !action) return;
+    const range = insertionRange(editor, rangeFromPoint(e.clientX, e.clientY)) || endOfEditorRange(editor);
+    applyTransfer(action, transfer.files, range);
   };
 
   const commitBlock = (nextContent = blockContent) => {
@@ -1415,15 +2758,28 @@ export default function Editor({ content, setContent, currentNote }) {
     }
 
     markerRef.current = null;
+    // Restored right after the chip once the modal has closed.
+    setPendingCaret(collapsedRangeAfter(chip));
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
     syncContent();
+  };
 
-    requestAnimationFrame(() => {
-      editor.focus();
-      setCaretAfterNode(chip);
-    });
+  const cancelBlockEditing = () => {
+    const marker = markerRef.current;
+    if (!editingBlockElement && marker && marker.parentNode) {
+      // Back to where the `:command` was typed.
+      setPendingCaret(removeMarkerKeepingCaret(marker));
+    } else if (editingBlockElement && editorRef.current?.contains(editingBlockElement) && !getSavedCaretRange()) {
+      // Editing an existing chip: keep the caret saved on open, else go after the chip.
+      setPendingCaret(collapsedRangeAfter(editingBlockElement));
+    }
+    markerRef.current = null;
+    setEditingBlock(null);
+    setEditingBlockElement(null);
+    setBlockContent('');
+    syncContent();
   };
 
   const handlePickedAsset = async (file, type) => {
@@ -1435,10 +2791,11 @@ export default function Editor({ content, setContent, currentNote }) {
         kind: type
       });
       setBlockContent(payload);
-      requestAnimationFrame(() => blockInputRef.current?.focus());
+      // The card (a replacement keeps it showing, so its effect doesn't run again).
+      requestAnimationFrame(() => (assetCardRef.current || blockInputRef.current)?.focus());
     } catch (error) {
       console.error('Failed to copy asset into note folder:', error);
-      window.alert('Could not copy that file into the note folder.');
+      toast('Could not copy that file into the note folder.', { tone: 'error' });
     }
   };
 
@@ -1448,11 +2805,11 @@ export default function Editor({ content, setContent, currentNote }) {
 
     if (type === 'separator') {
       const before = (textNode.textContent || '').slice(0, offset);
-      const separatorMatch = before.match(/:(seperator|separator)$/);
-      if (!separatorMatch) return;
+      const command = matchTrailingCommand(before, SEPARATOR_COMMAND_PATTERN);
+      if (!command) return;
 
-      const command = separatorMatch[0];
-      const commandStart = offset - command.length;
+      // Drop `:sep` but keep the whitespace in front of it.
+      const commandStart = command.start;
       textNode.textContent = (textNode.textContent || '').slice(0, commandStart) + (textNode.textContent || '').slice(offset);
 
       const selection = window.getSelection();
@@ -1469,11 +2826,11 @@ export default function Editor({ content, setContent, currentNote }) {
     }
 
     const before = (textNode.textContent || '').slice(0, offset);
-    const match = before.match(/:(code|math|graph|pie|link|image|video|file|checklist|md|markdown)$/);
-    if (!match) return;
+    const command = matchTrailingCommand(before, BLOCK_COMMAND_PATTERN);
+    if (!command) return;
 
-    const command = `:${type}`;
-    const commandStart = offset - command.length;
+    // Drop `:keyword` but keep the whitespace in front of it.
+    const commandStart = command.start;
     textNode.textContent = (textNode.textContent || '').slice(0, commandStart) + (textNode.textContent || '').slice(offset);
 
     const selection = window.getSelection();
@@ -1493,18 +2850,83 @@ export default function Editor({ content, setContent, currentNote }) {
 
     range.insertNode(marker);
     markerRef.current = marker;
-    setEditingBlock(type === 'latex' ? 'math' : type);
+    setEditingBlock(normalizeBlockType(type));
     setEditingBlockElement(null);
     setBlockContent('');
     syncContent();
   };
 
-  const closeWindow = async () => {
-    const appWindow = getCurrentWindow();
-    await appWindow.close();
+  // Accept a `:` autocomplete suggestion: the typed `:query` becomes the
+  // canonical `:type`, then the same path as Enter after a complete `:keyword`.
+  const acceptAutocomplete = (type) => {
+    const token = getCommandQueryAtCaret(editorRef.current);
+    closeAutocomplete();
+    if (!token) return;
+
+    const { textNode, start, offset } = token;
+    const text = textNode.textContent || '';
+    const command = `:${type}`;
+    textNode.textContent = text.slice(0, start) + command + text.slice(offset);
+    const end = start + command.length;
+    setCaretInTextNode(textNode, end);
+    openBlockEditorFromCommand(type, textNode, end);
   };
 
   const handleEditorKeyDown = (e) => {
+    // Ctrl+Shift+V: the paste it triggers is plain text (handleEditorPaste runs
+    // before the timeout; the flag is dropped if no paste comes).
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'KeyV' || e.key.toLowerCase() === 'v')) {
+      plainPasteRef.current = true;
+      setTimeout(() => {
+        plainPasteRef.current = false;
+      }, 0);
+    }
+
+    // The `:` autocomplete owns these keys while open — ahead of the Esc→menu and
+    // Enter `:keyword` branches below. Letters (j/k too) keep typing the query.
+    const suggestions = autocompleteRef.current;
+    if (suggestions && !e.nativeEvent.isComposing) {
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      // Ctrl+J / Ctrl+K by letter, or by physical key on non-Latin layouts.
+      const ctrlLetter = (letter) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+        && (e.key.toLowerCase() === letter || (e.code === `Key${letter.toUpperCase()}` && !/^[a-z]$/i.test(e.key)));
+      let step = 0;
+      if ((plain && e.key === 'ArrowDown') || ctrlLetter('j')) step = 1;
+      else if ((plain && e.key === 'ArrowUp') || ctrlLetter('k')) step = -1;
+
+      if (step) {
+        e.preventDefault();
+        const count = suggestions.items.length;
+        setAutocompleteState({ ...suggestions, selected: (suggestions.selected + step + count) % count, navigated: true });
+        return;
+      }
+
+      if (plain && e.key === 'Tab') {
+        e.preventDefault();
+        acceptAutocomplete(suggestions.items[suggestions.selected].type);
+        return;
+      }
+
+      // Enter accepts only a picked suggestion or an exact `:name`: text such as
+      // `Liste :` or `:p` must still get its new line (below) — see enterAcceptType.
+      if (plain && e.key === 'Enter') {
+        const type = enterAcceptType(suggestions);
+        if (type) {
+          e.preventDefault();
+          acceptAutocomplete(type);
+          return;
+        }
+        closeAutocomplete();
+      }
+
+      // Closes the suggestions only (leaves the typed text); never the notes menu.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAutocomplete();
+        return;
+      }
+    }
+
     if (e.ctrlKey && e.code === 'Space') {
       e.preventDefault();
       setCmdOpen((v) => !v);
@@ -1523,11 +2945,78 @@ export default function Editor({ content, setContent, currentNote }) {
       return;
     }
 
+    // Esc with nothing open goes back to the notes menu ("esc back"). An
+    // in-editor popover that closes on Esc must handle it (and return) above here.
+    if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+      if (!cmdOpen && !helpOpen && !helpDetail && !editingBlock) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
+      }
+      return;
+    }
+
     const editor = editorRef.current;
     const selection = window.getSelection();
     if (!editor || !selection || selection.rangeCount === 0) return;
 
+    const isShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+
+    // Ctrl+Enter: edit the block chip beside the caret, or follow its [[note link]].
+    // Without a chip it falls through to the normal Enter handling.
+    if (isShortcut && e.key === 'Enter') {
+      const chip = getChipNearCaret(editor);
+      if (chip) {
+        e.preventDefault();
+        if (chip.hasAttribute('data-note-link')) {
+          window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: chip.getAttribute('data-note-link') }));
+        } else {
+          window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
+        }
+        return;
+      }
+    }
+
+    // Ctrl+O opens the chip's link / file outside the app; Ctrl+Shift+O shows
+    // its file in the folder. By physical key, so non-Latin layouts work too.
+    if (isShortcut && e.code === 'KeyO') {
+      e.preventDefault();
+      const chip = getChipNearCaret(editor);
+      const target = chip?.hasAttribute('data-block-type')
+        ? getBlockOpenTarget(chip.getAttribute('data-block-type'), chip.getAttribute('data-block-content'))
+        : null;
+      if (target) {
+        if (e.shiftKey) revealBlockTarget(target);
+        else openBlockTarget(target);
+      }
+      return;
+    }
+
     const range = selection.getRangeAt(0);
+
+    // A complete `:keyword` opens its block on Enter or Space — in any line,
+    // headings included. Checked before the heading Enter and the Space Markdown
+    // shortcuts below: those return first, so Space never reached it before.
+    if ((e.key === 'Enter' || e.key === ' ') && range.collapsed) {
+      const container = range.startContainer;
+      const offset = range.startOffset;
+
+      if (container.nodeType === Node.TEXT_NODE) {
+        // Only at a word start: `see :code` triggers, `host:code` does not.
+        const textBefore = (container.textContent || '').slice(0, offset);
+        if (matchTrailingCommand(textBefore, SEPARATOR_COMMAND_PATTERN)) {
+          e.preventDefault();
+          openBlockEditorFromCommand('separator', container, offset);
+          return;
+        }
+
+        const command = matchTrailingCommand(textBefore, BLOCK_COMMAND_PATTERN);
+        if (command) {
+          e.preventDefault();
+          openBlockEditorFromCommand(command.keyword, container, offset);
+          return;
+        }
+      }
+    }
 
     if (e.key === 'Enter' && !e.shiftKey && range.collapsed) {
       const blockEl = getClosestBlockElement(range.startContainer, editor);
@@ -1647,28 +3136,6 @@ export default function Editor({ content, setContent, currentNote }) {
       }
     }
 
-    if ((e.key === 'Enter' || e.key === ' ') && range.collapsed) {
-      const container = range.startContainer;
-      const offset = range.startOffset;
-
-      if (container.nodeType === Node.TEXT_NODE) {
-        const textBefore = (container.textContent || '').slice(0, offset);
-        const separatorMatch = textBefore.match(/:(seperator|separator)$/);
-        if (separatorMatch) {
-          e.preventDefault();
-          openBlockEditorFromCommand('separator', container, offset);
-          return;
-        }
-
-        const match = textBefore.match(/:(code|math|graph|pie|link|image|video|file|checklist|md|markdown)$/);
-        if (match) {
-          e.preventDefault();
-          openBlockEditorFromCommand(match[1], container, offset);
-          return;
-        }
-      }
-    }
-
     if ((e.key === 'Backspace' || e.key === 'Delete') && range.collapsed) {
       const container = range.startContainer;
       const offset = range.startOffset;
@@ -1696,8 +3163,14 @@ export default function Editor({ content, setContent, currentNote }) {
     }
   };
 
-  const handleEditorInput = () => {
+  const handleEditorInput = (e) => {
+    const { inputType, data } = e.nativeEvent;
+    // Chips moved by dragging inside the note arrive as the browser's copies.
+    if (inputType === 'insertFromDrop') reviveCopiedChips(editorRef.current);
     syncContent();
+    // A ':' typed at a word start opens the `:` autocomplete; other input
+    // updates (or closes) an open one. Text a paste / drop inserts never opens it.
+    refreshAutocomplete(!insertingTextRef.current && inputType === 'insertText' && data === ':');
   };
 
   const handleBlockKeyDown = (e) => {
@@ -1712,14 +3185,7 @@ export default function Editor({ content, setContent, currentNote }) {
     if (e.key === 'Escape') {
       if (editingBlock) {
         e.preventDefault();
-        const marker = markerRef.current;
-        if (!editingBlockElement && marker && marker.parentNode) marker.remove();
-        markerRef.current = null;
-        setEditingBlock(null);
-        setEditingBlockElement(null);
-        setBlockContent('');
-        syncContent();
-        requestAnimationFrame(() => editorRef.current?.focus());
+        cancelBlockEditing();
       } else if (!cmdOpen) {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
@@ -1737,99 +3203,216 @@ export default function Editor({ content, setContent, currentNote }) {
 
     if (editingBlock === 'pie') return; // Handled by PieEditor internally
 
-    const pairs = {
-      '(': ')',
-      '[': ']',
-      '{': '}',
-      '<': '>',
-      '"': '"',
-      "'": "'",
-      '`': '`'
-    };
-
-    const close = pairs[e.key];
-    if (!close) return;
-
-    e.preventDefault();
+    // Auto-pairing (see autoPairEdit): pairs and wraps brackets/quotes, steps
+    // over a typed closer, Backspace in an empty pair deletes both. Real
+    // Ctrl/Cmd shortcuts (Ctrl+Backspace) are left alone; AltGr (Ctrl+Alt) types.
+    if (((e.ctrlKey || e.metaKey) && !e.altKey) || e.nativeEvent.isComposing) return;
     const textarea = blockInputRef.current;
     if (!textarea) return;
 
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selected = blockContent.slice(start, end);
+    const edit = autoPairEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, e.key);
+    if (!edit) return;
 
-    if (start !== end) {
-      const next = blockContent.slice(0, start) + e.key + selected + close + blockContent.slice(end);
-      setBlockContent(next);
-      requestAnimationFrame(() => {
-        textarea.selectionStart = start + 1;
-        textarea.selectionEnd = end + 1;
-      });
+    e.preventDefault();
+    if (edit.value === textarea.value) {
+      textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd);
       return;
     }
 
-    const next = blockContent.slice(0, start) + e.key + close + blockContent.slice(start);
-    setBlockContent(next);
+    setBlockContent(edit.value);
     requestAnimationFrame(() => {
-      textarea.selectionStart = start + 1;
-      textarea.selectionEnd = start + 1;
+      textarea.selectionStart = edit.selectionStart;
+      textarea.selectionEnd = edit.selectionEnd;
     });
   };
 
+  // Ctrl+O in an asset block editor presses its "Pick …" button, whichever
+  // element inside the modal has focus.
+  const handleBlockModalKeyDown = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyO') return;
+    if (!pickButtonRef.current) return;
+    e.preventDefault();
+    pickButtonRef.current.click();
+  };
+
+  // The asset card: Backspace / Delete clear the picked file (back to the empty
+  // textarea, which the focus effect focuses), Tab or Enter insert the block,
+  // Esc cancels. Ctrl+O reaches handleBlockModalKeyDown to pick a replacement.
+  const handleAssetCardKeyDown = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      setBlockContent('');
+    } else if (e.key === 'Tab' || e.key === 'Enter') {
+      e.preventDefault();
+      commitBlock();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelBlockEditing();
+    }
+  };
+
+  // Anchors inside chips (link, embed bar, file/doc actions, links rendered in
+  // md / spoiler bodies) must never navigate the webview: open them outside.
+  const handleEditorClick = (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    const anchor = e.target?.closest?.('a[href]');
+    const chip = anchor?.closest('[data-block-type]');
+    if (!chip || !editorRef.current?.contains(chip)) return;
+    e.preventDefault();
+    // The second click of a double-click: the first one already opened it.
+    if (e.detail > 1) return;
+
+    const action = anchor.getAttribute('data-chip-action');
+    if (action) {
+      const target = getBlockOpenTarget(chip.getAttribute('data-block-type'), chip.getAttribute('data-block-content'));
+      if (action === 'reveal') revealBlockTarget(target);
+      else openBlockTarget(target);
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (isExternalUrl(href)) openBlockTarget({ kind: 'url', value: href.trim() });
+  };
+
   return (
-    <div className="qn-editor h-full relative overflow-hidden">
-        <div className={`absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none transition-all duration-250 ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
-          Write your note...
+    <div className={`qn-editor h-full relative overflow-hidden${dropActive ? ' qn-editor-dropping' : ''}`}>
+        <div className={`qn-editor-placeholder absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
+          Write your note… type : for blocks · Ctrl+Space for commands
         </div>
       <div
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
+        aria-activedescendant={autocomplete ? `qn-autocomplete-${autocomplete.items[autocomplete.selected].type}` : undefined}
         onKeyDown={handleEditorKeyDown}
         onKeyUp={normalizeCaretAfterBlock}
         onMouseUp={normalizeCaretAfterBlock}
+        onClick={handleEditorClick}
+        onAuxClick={handleEditorClick}
         onInput={handleEditorInput}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
-        className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
+        onPaste={handleEditorPaste}
+        onDragStart={handleEditorDragStart}
+        onDragEnd={handleEditorDragEnd}
+        onDragEnter={handleEditorDragEnter}
+        onDragLeave={handleEditorDragLeave}
+        onDragOver={handleEditorDragOver}
+        onDrop={handleEditorDrop}
+        onFocus={() => {
+          setIsFocused(true);
+          updateCaretAdjacentChip();
+        }}
+        onBlur={() => {
+          setIsFocused(false);
+          updateCaretAdjacentChip();
+          closeAutocomplete();
+        }}
+        onScroll={() => refreshAutocomplete()}
+        className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed px-6 pb-6 whitespace-pre-wrap break-words"
       />
 
+      {/* No title bar: this strip moves the window. It fills the editor's 10px
+          top band, above the scrolling note (see .qn-drag-strip). */}
+      <div className="qn-drag-strip" data-tauri-drag-region aria-hidden="true" />
+
+      {currentNote?.scratch && (
+        <div className="qn-pill qn-scratch-pill">Scratchpad · not saved</div>
+      )}
+
+      <div className="qn-drop-overlay" data-visible={dropActive} aria-hidden="true">
+        Drop to add as blocks
+      </div>
+
+      {autocomplete && (
+        // Mouse down anywhere on it keeps the focus (and caret) in the editor.
+        <div ref={autocompletePopoverRef} className="qn-autocomplete" onMouseDown={(e) => e.preventDefault()}>
+          <div role="listbox" aria-label="Blocks">
+            {autocomplete.items.map((item, index) => (
+              <div
+                key={item.type}
+                id={`qn-autocomplete-${item.type}`}
+                role="option"
+                aria-selected={index === autocomplete.selected}
+                className="qn-autocomplete-item"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (e.button === 0) acceptAutocomplete(item.type);
+                }}
+              >
+                <span className="qn-autocomplete-name">{item.type}</span>
+                <span className="qn-autocomplete-hint">{item.hint}</span>
+              </div>
+            ))}
+          </div>
+          <div className="qn-autocomplete-footer" aria-hidden="true">↑↓ select · Tab insert · Esc close</div>
+        </div>
+      )}
+
       {editingBlock && (
-        <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_190ms_linear] bg-black/50 z-50'>
-        <div className="absolute inset-0 flex items-center justify-center p-6 animate-[scalein_320ms_cubic-bezier(0.16,1,0.3,1)]">
+        <div className='qn-anim-overlay fixed inset-0 flex items-center justify-center p-4 bg-black/50 z-50' onKeyDown={handleBlockModalKeyDown}>
+        <div className="qn-anim-panel absolute inset-0 flex items-center justify-center p-6">
           <div className="qn-dialog w-full h-full border border-zinc-800 bg-zinc-900 p-6 flex flex-col">
-            <div className="text-xs text-zinc-400/70 mb-2 flex justify-between">
-              <span>{editingBlock.toUpperCase()} BLOCK</span>
-              <span>{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
+            <div className="mb-2 flex items-baseline justify-between gap-3">
+              <span className="qn-block-modal-title">{blockHint(editingBlock)}</span>
+              <span className="text-xs text-zinc-500 whitespace-nowrap">{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
             </div>
-            {(editingBlock === 'image' || editingBlock === 'file') && (
+            {(editingBlock === 'image' || editingBlock === 'file' || editingBlock === 'video' || editingBlock === 'doc') && (
               <div className="flex items-center gap-2 mb-3">
                 {editingBlock === 'image' && (
-                  <button
-                    type="button"
-                    className="qn-button text-xs"
-                    onClick={() => imageInputRef.current?.click()}
-                  >
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => imageInputRef.current?.click()}>
                     Pick image
                   </button>
                 )}
                 {editingBlock === 'file' && (
-                  <button
-                    type="button"
-                    className="qn-button text-xs"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => fileInputRef.current?.click()}>
                     Pick file
                   </button>
                 )}
-                <span className="text-xs text-zinc-500">
-                  {editingBlock === 'image' ? 'Type a URL or pick a local image.' : 'Pick a local file to copy beside this note.'}
-                </span>
+                {editingBlock === 'video' && (
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => videoInputRef.current?.click()}>
+                    Pick video
+                  </button>
+                )}
+                {editingBlock === 'doc' && (
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => docInputRef.current?.click()}>
+                    Pick document
+                  </button>
+                )}
+                {!assetCard && (
+                  <span className="text-xs text-zinc-500">
+                    {editingBlock === 'image' ? 'Ctrl+O to pick an image, or type a URL.'
+                      : editingBlock === 'video' ? 'Ctrl+O to pick a video, or paste a YouTube link / video URL.'
+                      : editingBlock === 'doc' ? 'Ctrl+O to pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
+                      : 'Ctrl+O to pick a local file to copy beside this note.'}
+                  </span>
+                )}
               </div>
             )}
-            
+
             {editingBlock === 'pie' ? (
-              <PieEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} />
+              <PieEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : editingBlock === 'table' ? (
+              <TableEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : editingBlock === 'spoiler' ? (
+              <SpoilerEditor value={blockContent} onChange={setBlockContent} onCommit={commitBlock} onCancel={cancelBlockEditing} />
+            ) : assetCard ? (
+              <div
+                ref={assetCardRef}
+                tabIndex={0}
+                role="group"
+                aria-label={`${assetCardTitle}: Ctrl+O replace, Backspace clear, Tab insert, Esc cancel`}
+                className="qn-asset-card"
+                onKeyDown={handleAssetCardKeyDown}
+              >
+                <span className={`qn-file-embed-preview qn-file-kind-${assetCardKind}`} aria-hidden="true">
+                  <span className="qn-file-embed-glyph">{FILE_GLYPH_LABELS[assetCardKind] || 'FILE'}</span>
+                </span>
+                <span className="qn-file-embed-body">
+                  <span className="qn-file-embed-title">{assetCardTitle}</span>
+                  <span className="qn-file-embed-meta">{formatBytes(assetCard.size) || assetCardKind.toUpperCase()}</span>
+                </span>
+                <span className="qn-asset-card-hint" aria-hidden="true">Ctrl+O replace · Backspace clear · Tab insert · Esc cancel</span>
+              </div>
             ) : (
               <textarea
                 ref={blockInputRef}
@@ -1839,10 +3422,14 @@ export default function Editor({ content, setContent, currentNote }) {
                 className={`qn-block-textarea w-full h-full bg-transparent outline-none text-sm resize-none leading-relaxed ${
                   (editingBlock === 'math' || editingBlock === 'graph') ? 'max-h-[32px]' : ''
                 }`}
-                placeholder={`Enter ${editingBlock} content...`}
+                placeholder={
+                  editingBlock === 'embed' ? 'Paste a webpage URL to embed...'
+                    : editingBlock === 'video' ? 'Paste a YouTube link or video URL...'
+                    : `Enter ${editingBlock} content...`
+                }
               />
             )}
-            
+
             <input
               ref={imageInputRef}
               type="file"
@@ -1864,6 +3451,28 @@ export default function Editor({ content, setContent, currentNote }) {
                 handlePickedAsset(file, 'file');
               }}
             />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                handlePickedAsset(file, 'video');
+              }}
+            />
+            <input
+              ref={docInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.odt,.odf,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                handlePickedAsset(file, 'doc');
+              }}
+            />
           </div>
         </div>
         </div>
@@ -1872,7 +3481,13 @@ export default function Editor({ content, setContent, currentNote }) {
       <CommandPalette
         open={cmdOpen}
         setOpen={setCmdOpen}
+        commands={currentNote?.scratch ? [...COMMANDS, KEEP_COMMAND] : COMMANDS}
         onCommand={(id) => {
+          if (id === 'keep') {
+            window.dispatchEvent(new CustomEvent('quicknote:keep-scratch'));
+            return;
+          }
+
           if (id === 'copyall') {
             navigator.clipboard.writeText(content || '');
             return;
@@ -1890,15 +3505,21 @@ export default function Editor({ content, setContent, currentNote }) {
           }
 
           if (id === 'importmd') {
+            // Imported as a new note (App.jsx, `quicknote:import-note`): the
+            // open note is never replaced.
             const input = document.createElement('input');
             input.type = 'file';
             input.accept = '.md,text/markdown,text/plain';
             input.onchange = async (event) => {
               const file = event.target.files?.[0];
               if (!file) return;
-              const text = await file.text();
-              setContent(text);
-              requestAnimationFrame(() => focusEditorAtEnd());
+              try {
+                const text = await file.text();
+                window.dispatchEvent(new CustomEvent('quicknote:import-note', { detail: { text, fileName: file.name } }));
+              } catch (error) {
+                console.error('Failed to read the imported file:', error);
+                toast(`Could not read "${file.name}"`, { tone: 'error' });
+              }
             };
             input.click();
             return;
