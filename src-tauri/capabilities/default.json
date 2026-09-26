@@ -19,6 +19,10 @@
     {
       "identifier": "fs:scope",
       "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [{ "path": "$APPDATA/**" }]
     }
   ]
 }

@@ -351,6 +351,12 @@ body {
   font-family: var(--qn-note-font);
 }
 
+/* The block chip / [[note link]] beside the caret — what Ctrl+Enter and Ctrl+O act on. */
+[data-caret-adjacent] {
+  outline: 1px solid color-mix(in srgb, var(--qn-accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
 .qn-chart-chip {
   line-height: 0;
   vertical-align: top;
@@ -455,7 +461,8 @@ body {
 }
 
 .qn-file-embed-inner:hover .qn-file-embed-actions,
-.qn-file-embed:focus-within .qn-file-embed-actions {
+.qn-file-embed:focus-within .qn-file-embed-actions,
+.qn-file-embed[data-caret-adjacent] .qn-file-embed-actions {
   opacity: 1;
 }
 

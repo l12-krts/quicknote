@@ -1,14 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CommandPalette from './CommandPalette';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { highlight, isHighlighterReady } from '../lib/shiki';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import { copyAssetToNoteFolder } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
+import { autoPairEdit, getBlockOpenTarget, isExternalUrl, matchTrailingCommand } from '../lib/editorHelpers';
 
 import { IoTrash } from 'react-icons/io5';
 
@@ -18,6 +18,8 @@ const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
 // Block keywords that open the modal editor when typed as `:keyword`.
 // `spoiler` is listed before the common misspelling `spoler` so both resolve.
 const BLOCK_COMMAND_PATTERN = 'code|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|spoler|embed|checklist|md|markdown';
+// `:sep` and friends insert a separator directly (no modal).
+const SEPARATOR_COMMAND_PATTERN = 'seperator|separator|sep';
 
 // Canonical type used for storage/rendering (collapses aliases).
 function normalizeBlockType(type) {
@@ -51,7 +53,11 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-settings', label: 'ctrl+, settings' },
   { id: 'noop-menu', label: 'ctrl+shift+w notes menu' },
   { id: 'noop-close', label: 'ctrl+w close window' },
-  { id: 'noop-block', label: 'tab insert block' }
+  { id: 'noop-block', label: 'tab insert block' },
+  { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
+  { id: 'noop-open-block', label: 'ctrl+o open block target' },
+  { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
+  { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' }
 ];
 
 const CHEAT_COMMANDS = [
@@ -95,7 +101,7 @@ function unescapeBlockContent(value) {
 function asHref(value) {
   if (!value) return '#';
   if (/^(asset|file|data|blob):/i.test(value)) return value;
-  if (/^https?:\/\//i.test(value)) return value;
+  if (/^https?:\/\//i.test(value) || /^(mailto|tel):/i.test(value)) return value;
   return `https://${value}`;
 }
 
@@ -104,6 +110,33 @@ function asAssetSrc(value) {
   if (!raw) return '';
   if (/^(https?|asset|file|data|blob):/i.test(raw)) return raw;
   return convertFileSrc(raw);
+}
+
+// Open a chip's target outside the webview (target="_blank" does nothing in
+// Tauri): URLs in the system browser, asset files with their default app.
+async function openBlockTarget(target) {
+  if (!target) return;
+  try {
+    if (target.kind === 'url') {
+      await invoke('plugin:opener|open_url', { url: target.value });
+    } else {
+      await invoke('plugin:opener|open_path', { path: target.value });
+    }
+  } catch (error) {
+    console.error('Failed to open block target:', error);
+    toast('Could not open that item', { tone: 'error' });
+  }
+}
+
+// Show an asset file selected in the system file manager.
+async function revealBlockTarget(target) {
+  try {
+    if (target?.kind !== 'path') throw new Error('Not a local file');
+    await invoke('plugin:opener|reveal_item_in_dir', { paths: [target.value] });
+  } catch (error) {
+    console.error('Failed to show block file in folder:', error);
+    toast('Could not open that item', { tone: 'error' });
+  }
 }
 
 function getFileKind(data) {
@@ -385,6 +418,28 @@ function renderMarkdownWithHighlighting(markdownText) {
   return marked.parse(markdownText || '', { gfm: true, breaks: true, renderer });
 }
 
+// "open" / "show in folder" links for file and doc chips. The editor's delegated
+// click handler runs them (data-chip-action) through the opener plugin;
+// "show in folder" only exists for local files.
+function createChipFileActions(type, value, href) {
+  const makeAction = (action, label) => {
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.className = 'qn-file-embed-action';
+    anchor.setAttribute('data-chip-action', action);
+    anchor.textContent = label;
+    return anchor;
+  };
+
+  const actions = [makeAction('open', 'open')];
+  if (getBlockOpenTarget(type, value)?.kind === 'path') {
+    actions.push(makeAction('reveal', 'show in folder'));
+  }
+  return actions;
+}
+
 function createBlockChip(type, value) {
   const chip = document.createElement('span');
   const normalizedType = normalizeBlockType(type);
@@ -641,19 +696,7 @@ function createBlockChip(type, value) {
 
     const actions = document.createElement('span');
     actions.className = 'qn-doc-actions';
-    const open = document.createElement('a');
-    open.href = href;
-    open.target = '_blank';
-    open.rel = 'noopener noreferrer';
-    open.className = 'qn-file-embed-action';
-    open.textContent = 'open';
-    const download = document.createElement('a');
-    download.href = href;
-    download.download = data.title || 'document';
-    download.className = 'qn-file-embed-action';
-    download.textContent = 'download';
-    actions.appendChild(open);
-    actions.appendChild(download);
+    createChipFileActions(normalizedType, value, href).forEach((action) => actions.appendChild(action));
 
     bar.appendChild(glyph);
     bar.appendChild(titleWrap);
@@ -715,20 +758,8 @@ function createBlockChip(type, value) {
     meta.textContent = formatBytes(data.size) || kind.toUpperCase();
     const actions = document.createElement('span');
     actions.className = 'qn-file-embed-actions';
-    const open = document.createElement('a');
-    open.href = href;
-    open.target = '_blank';
-    open.rel = 'noopener noreferrer';
-    open.className = 'qn-file-embed-action';
-    open.textContent = 'open';
-    const download = document.createElement('a');
-    download.href = href;
-    download.download = data.title || 'download';
-    download.className = 'qn-file-embed-action';
-    download.textContent = 'download';
+    createChipFileActions(normalizedType, value, href).forEach((action) => actions.appendChild(action));
 
-    actions.appendChild(open);
-    actions.appendChild(download);
     body.appendChild(title);
     body.appendChild(meta);
     body.appendChild(actions);
@@ -1012,7 +1043,9 @@ function serializeEditor(root) {
 
   const walk = (node, context = {}) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      result += node.textContent || '';
+      const text = node.textContent || '';
+      // A Markdown heading is exactly one line.
+      result += context.inHeading ? text.replace(/\n/g, ' ') : text;
       return;
     }
 
@@ -1027,7 +1060,7 @@ function serializeEditor(root) {
     }
 
     if (el.tagName === 'BR') {
-      result += '\n';
+      if (!context.inHeading) result += '\n';
       return;
     }
 
@@ -1069,15 +1102,17 @@ function serializeEditor(root) {
 
     const headingLevelAttr = el.getAttribute('data-heading-level');
     if (/^H[1-6]$/.test(el.tagName) || headingLevelAttr) {
-      const level = headingLevelAttr ? Number(headingLevelAttr) : Number(el.tagName[1]);
-      result += `<h${level}>`;
-      el.childNodes.forEach((child) => walk(child, context));
-      result += `</h${level}>`;
-      if (!result.endsWith('\n')) result += '\n';
+      const level = Math.min(6, Math.max(1, Number(headingLevelAttr || el.tagName[1]) || 1));
+      // `## text` on its own line; <br>s and nested lines inside it are dropped
+      // (see inHeading) so the heading never spills onto a second line.
+      if (result && !result.endsWith('\n')) result += '\n';
+      result += `${'#'.repeat(level)} `;
+      el.childNodes.forEach((child) => walk(child, { ...context, inHeading: true }));
+      result += '\n';
       return;
     }
 
-    const isLineContainer = el.tagName === 'DIV' || el.tagName === 'P';
+    const isLineContainer = (el.tagName === 'DIV' || el.tagName === 'P') && !context.inHeading;
     const before = result.length;
     el.childNodes.forEach((child) => walk(child, context));
 
@@ -1109,6 +1144,71 @@ function setCaretAfterNode(node) {
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+}
+
+function collapsedRangeAfter(node) {
+  const range = document.createRange();
+  range.setStartAfter(node);
+  range.collapse(true);
+  return range;
+}
+
+// Remove the zero-width `:command` marker and return a collapsed range where it
+// sat, merging the text it split so typing continues in one text node.
+function removeMarkerKeepingCaret(marker) {
+  const range = document.createRange();
+  const previous = marker.previousSibling;
+  const next = marker.nextSibling;
+  if (previous?.nodeType === Node.TEXT_NODE) {
+    const offset = previous.data.length;
+    marker.remove();
+    if (next?.nodeType === Node.TEXT_NODE) {
+      previous.appendData(next.data);
+      next.remove();
+    }
+    range.setStart(previous, offset);
+  } else {
+    range.setStartBefore(marker);
+    marker.remove();
+  }
+  range.collapse(true);
+  return range;
+}
+
+function isChipNode(node) {
+  return node?.nodeType === Node.ELEMENT_NODE
+    && (node.hasAttribute('data-block-type') || node.hasAttribute('data-note-link'));
+}
+
+// The block chip or [[note link]] right before the collapsed caret, else right
+// after it. Same candidates as the Backspace/Delete handling: text-node offsets
+// 0 / end, or the children around an element-container offset.
+function getChipNearCaret(editor) {
+  const selection = window.getSelection();
+  if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const container = range.startContainer;
+  const offset = range.startOffset;
+  if (!editor.contains(container)) return null;
+
+  // A selection that ended up inside a chip belongs to that chip.
+  const host = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)
+    ?.closest('[data-block-type], [data-note-link]');
+  if (host && host !== editor && editor.contains(host)) return host;
+
+  let before = null;
+  let after = null;
+  if (container.nodeType === Node.TEXT_NODE) {
+    if (offset === 0) before = container.previousSibling;
+    if (offset === (container.textContent || '').length) after = container.nextSibling;
+  } else if (container.nodeType === Node.ELEMENT_NODE) {
+    before = offset > 0 ? container.childNodes[offset - 1] : null;
+    after = container.childNodes[offset] || null;
+  }
+
+  if (isChipNode(before)) return before;
+  if (isChipNode(after)) return after;
+  return null;
 }
 
 function setCaretAtStart(node) {
@@ -1828,10 +1928,20 @@ export default function Editor({ content, setContent, currentNote }) {
   const fileInputRef = useRef(null);
   const videoInputRef = useRef(null);
   const docInputRef = useRef(null);
+  const pickButtonRef = useRef(null);
   const markerRef = useRef(null);
   const initializedRef = useRef(false);
   const forceNextRenderRef = useRef(false);
+  // Where the caret goes back when the palettes / block editor close: saved when
+  // one opens, replaced by commitBlock ("after the chip") / cancelBlockEditing
+  // ("at the marker"). { range, container } — container is the node the range
+  // started in, so a range the DOM moved (its line was rebuilt) is detected.
+  const savedCaretRef = useRef(null);
+  const overlayOpenRef = useRef(false);
+  const caretAdjacentRef = useRef(null);
   const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
+
+  const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
 
   const focusEditorAtEnd = () => {
     const editor = editorRef.current;
@@ -1846,13 +1956,90 @@ export default function Editor({ content, setContent, currentNote }) {
     selection.addRange(range);
   };
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) return;
+  const setPendingCaret = (range) => {
+    savedCaretRef.current = range ? { range, container: range.startContainer } : null;
+  };
 
-    window.addEventListener("quicknote:focus-editor", focusEditorAtEnd);
+  // The saved caret, if it still points where it did (its container is still in the editor).
+  const getSavedCaretRange = () => {
+    const editor = editorRef.current;
+    const saved = savedCaretRef.current;
+    if (!editor || !saved) return null;
+    if (saved.range.startContainer !== saved.container || !editor.contains(saved.container)) return null;
+    return saved.range;
+  };
+
+  const saveEditorSelection = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.startContainer)) return;
+    setPendingCaret(range.cloneRange());
+  };
+
+  const restoreEditorSelection = () => {
+    const editor = editorRef.current;
+    const range = getSavedCaretRange();
+    savedCaretRef.current = null;
+    if (!editor) return;
+    if (!range) {
+      focusEditorAtEnd();
+      return;
+    }
+    editor.focus();
+    const selection = window.getSelection();
+    if (!selection) return;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+
+  // Save the caret when the first palette / block editor opens; hand it back
+  // once they are all closed (a palette can open another one, e.g. help).
+  useLayoutEffect(() => {
+    const wasOpen = overlayOpenRef.current;
+    overlayOpenRef.current = overlayOpen;
+    if (overlayOpen && !wasOpen) {
+      if (!savedCaretRef.current) saveEditorSelection();
+    } else if (!overlayOpen && wasOpen) {
+      requestAnimationFrame(() => {
+        if (!overlayOpenRef.current) restoreEditorSelection();
+      });
+    }
+  }, [overlayOpen]);
+
+  useEffect(() => {
+    // `quicknote:focus-editor` (palette commands, rename dialog). A palette or the
+    // block editor that is open, or whose caret is still being handed back, owns
+    // the caret; otherwise focus at the end.
+    const handleFocusEditor = () => {
+      if (overlayOpenRef.current || savedCaretRef.current) return;
+      if (document.activeElement === editorRef.current) return;
+      focusEditorAtEnd();
+    };
+
+    window.addEventListener('quicknote:focus-editor', handleFocusEditor);
     return () => {
-      window.removeEventListener("quicknote:focus-editor", focusEditorAtEnd);
+      window.removeEventListener('quicknote:focus-editor', handleFocusEditor);
+    };
+  }, []);
+
+  // Mark the chip / [[note link]] beside the caret (Ctrl+Enter / Ctrl+O act on it).
+  const updateCaretAdjacentChip = () => {
+    const editor = editorRef.current;
+    const next = editor && document.activeElement === editor ? getChipNearCaret(editor) : null;
+    if (next === caretAdjacentRef.current) return;
+    // Sweep rather than only clearing the last one, in case a marked chip was copied.
+    editor?.querySelectorAll('[data-caret-adjacent]').forEach((node) => node.removeAttribute('data-caret-adjacent'));
+    caretAdjacentRef.current?.removeAttribute('data-caret-adjacent');
+    caretAdjacentRef.current = next;
+    next?.setAttribute('data-caret-adjacent', 'true');
+  };
+
+  useEffect(() => {
+    document.addEventListener('selectionchange', updateCaretAdjacentChip);
+    return () => {
+      document.removeEventListener('selectionchange', updateCaretAdjacentChip);
     };
   }, []);
 
@@ -1948,13 +2135,13 @@ export default function Editor({ content, setContent, currentNote }) {
     }
   }, [editingBlock]);
 
+  // Opening a note (first mount or switching notes) starts at the end. Declared
+  // after the content effect so this frame runs after its caret restore.
   useEffect(() => {
-    if (!cmdOpen && !editingBlock) {
-      requestAnimationFrame(() => {
-        focusEditorAtEnd();
-      });
-    }
-  }, [cmdOpen, editingBlock]);
+    savedCaretRef.current = null;
+    const frame = requestAnimationFrame(() => focusEditorAtEnd());
+    return () => cancelAnimationFrame(frame);
+  }, [currentNote?.id]);
 
   const syncContent = () => {
     const editor = editorRef.current;
@@ -1962,26 +2149,35 @@ export default function Editor({ content, setContent, currentNote }) {
     setContent(serializeEditor(editor));
   };
 
+  // Insert text at the caret. From a palette (cheats) the live selection is in the
+  // palette's input, so use the caret saved when it opened and leave the caret
+  // after the text for the palette's close to restore.
   const insertTextAtCaret = (text) => {
     const editor = editorRef.current;
     if (!editor) return;
 
-    editor.focus();
     const selection = window.getSelection();
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const activeRange = range && editor.contains(range.startContainer) ? range : document.createRange();
-
-    if (!range || !editor.contains(range.startContainer)) {
-      activeRange.selectNodeContents(editor);
-      activeRange.collapse(false);
-      selection?.removeAllRanges();
-      selection?.addRange(activeRange);
+    const live = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const liveInEditor = live && editor.contains(live.startContainer) ? live : null;
+    let range = overlayOpenRef.current ? getSavedCaretRange() || liveInEditor : liveInEditor;
+    if (!range) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
     }
 
-    activeRange.deleteContents();
+    range.deleteContents();
     const textNode = document.createTextNode(text);
-    activeRange.insertNode(textNode);
-    setCaretInTextNode(textNode, text.length);
+    range.insertNode(textNode);
+    if (overlayOpenRef.current) {
+      const after = document.createRange();
+      after.setStart(textNode, text.length);
+      after.collapse(true);
+      setPendingCaret(after);
+    } else {
+      editor.focus();
+      setCaretInTextNode(textNode, text.length);
+    }
     syncContent();
   };
 
@@ -1999,26 +2195,28 @@ export default function Editor({ content, setContent, currentNote }) {
     }
 
     markerRef.current = null;
+    // Restored right after the chip once the modal has closed.
+    setPendingCaret(collapsedRangeAfter(chip));
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
     syncContent();
-
-    requestAnimationFrame(() => {
-      editor.focus();
-      setCaretAfterNode(chip);
-    });
   };
 
   const cancelBlockEditing = () => {
     const marker = markerRef.current;
-    if (!editingBlockElement && marker && marker.parentNode) marker.remove();
+    if (!editingBlockElement && marker && marker.parentNode) {
+      // Back to where the `:command` was typed.
+      setPendingCaret(removeMarkerKeepingCaret(marker));
+    } else if (editingBlockElement && editorRef.current?.contains(editingBlockElement) && !getSavedCaretRange()) {
+      // Editing an existing chip: keep the caret saved on open, else go after the chip.
+      setPendingCaret(collapsedRangeAfter(editingBlockElement));
+    }
     markerRef.current = null;
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
     syncContent();
-    requestAnimationFrame(() => editorRef.current?.focus());
   };
 
   const handlePickedAsset = async (file, type) => {
@@ -2043,11 +2241,11 @@ export default function Editor({ content, setContent, currentNote }) {
 
     if (type === 'separator') {
       const before = (textNode.textContent || '').slice(0, offset);
-      const separatorMatch = before.match(/:(seperator|separator|sep)$/);
-      if (!separatorMatch) return;
+      const command = matchTrailingCommand(before, SEPARATOR_COMMAND_PATTERN);
+      if (!command) return;
 
-      const command = separatorMatch[0];
-      const commandStart = offset - command.length;
+      // Drop `:sep` but keep the whitespace in front of it.
+      const commandStart = command.start;
       textNode.textContent = (textNode.textContent || '').slice(0, commandStart) + (textNode.textContent || '').slice(offset);
 
       const selection = window.getSelection();
@@ -2064,11 +2262,11 @@ export default function Editor({ content, setContent, currentNote }) {
     }
 
     const before = (textNode.textContent || '').slice(0, offset);
-    const match = before.match(new RegExp(`:(${BLOCK_COMMAND_PATTERN})$`));
-    if (!match) return;
+    const command = matchTrailingCommand(before, BLOCK_COMMAND_PATTERN);
+    if (!command) return;
 
-    const command = `:${type}`;
-    const commandStart = offset - command.length;
+    // Drop `:keyword` but keep the whitespace in front of it.
+    const commandStart = command.start;
     textNode.textContent = (textNode.textContent || '').slice(0, commandStart) + (textNode.textContent || '').slice(offset);
 
     const selection = window.getSelection();
@@ -2094,11 +2292,6 @@ export default function Editor({ content, setContent, currentNote }) {
     syncContent();
   };
 
-  const closeWindow = async () => {
-    const appWindow = getCurrentWindow();
-    await appWindow.close();
-  };
-
   const handleEditorKeyDown = (e) => {
     if (e.ctrlKey && e.code === 'Space') {
       e.preventDefault();
@@ -2118,9 +2311,51 @@ export default function Editor({ content, setContent, currentNote }) {
       return;
     }
 
+    // Esc with nothing open goes back to the notes menu ("esc back"). An
+    // in-editor popover that closes on Esc must handle it (and return) above here.
+    if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+      if (!cmdOpen && !helpOpen && !helpDetail && !editingBlock) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
+      }
+      return;
+    }
+
     const editor = editorRef.current;
     const selection = window.getSelection();
     if (!editor || !selection || selection.rangeCount === 0) return;
+
+    const isShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+
+    // Ctrl+Enter: edit the block chip beside the caret, or follow its [[note link]].
+    // Without a chip it falls through to the normal Enter handling.
+    if (isShortcut && e.key === 'Enter') {
+      const chip = getChipNearCaret(editor);
+      if (chip) {
+        e.preventDefault();
+        if (chip.hasAttribute('data-note-link')) {
+          window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: chip.getAttribute('data-note-link') }));
+        } else {
+          window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
+        }
+        return;
+      }
+    }
+
+    // Ctrl+O opens the chip's link / file outside the app; Ctrl+Shift+O shows
+    // its file in the folder. By physical key, so non-Latin layouts work too.
+    if (isShortcut && e.code === 'KeyO') {
+      e.preventDefault();
+      const chip = getChipNearCaret(editor);
+      const target = chip?.hasAttribute('data-block-type')
+        ? getBlockOpenTarget(chip.getAttribute('data-block-type'), chip.getAttribute('data-block-content'))
+        : null;
+      if (target) {
+        if (e.shiftKey) revealBlockTarget(target);
+        else openBlockTarget(target);
+      }
+      return;
+    }
 
     const range = selection.getRangeAt(0);
 
@@ -2247,18 +2482,18 @@ export default function Editor({ content, setContent, currentNote }) {
       const offset = range.startOffset;
 
       if (container.nodeType === Node.TEXT_NODE) {
+        // Only at a word start: `see :code` triggers, `host:code` does not.
         const textBefore = (container.textContent || '').slice(0, offset);
-        const separatorMatch = textBefore.match(/:(seperator|separator|sep)$/);
-        if (separatorMatch) {
+        if (matchTrailingCommand(textBefore, SEPARATOR_COMMAND_PATTERN)) {
           e.preventDefault();
           openBlockEditorFromCommand('separator', container, offset);
           return;
         }
 
-        const match = textBefore.match(new RegExp(`:(${BLOCK_COMMAND_PATTERN})$`));
-        if (match) {
+        const command = matchTrailingCommand(textBefore, BLOCK_COMMAND_PATTERN);
+        if (command) {
           e.preventDefault();
-          openBlockEditorFromCommand(match[1], container, offset);
+          openBlockEditorFromCommand(command.keyword, container, offset);
           return;
         }
       }
@@ -2325,43 +2560,57 @@ export default function Editor({ content, setContent, currentNote }) {
 
     if (editingBlock === 'pie') return; // Handled by PieEditor internally
 
-    const pairs = {
-      '(': ')',
-      '[': ']',
-      '{': '}',
-      '<': '>',
-      '"': '"',
-      "'": "'",
-      '`': '`'
-    };
-
-    const close = pairs[e.key];
-    if (!close) return;
-
-    e.preventDefault();
+    // Auto-pairing (see autoPairEdit): pairs and wraps brackets/quotes, steps
+    // over a typed closer, Backspace in an empty pair deletes both. Real
+    // Ctrl/Cmd shortcuts (Ctrl+Backspace) are left alone; AltGr (Ctrl+Alt) types.
+    if (((e.ctrlKey || e.metaKey) && !e.altKey) || e.nativeEvent.isComposing) return;
     const textarea = blockInputRef.current;
     if (!textarea) return;
 
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selected = blockContent.slice(start, end);
+    const edit = autoPairEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, e.key);
+    if (!edit) return;
 
-    if (start !== end) {
-      const next = blockContent.slice(0, start) + e.key + selected + close + blockContent.slice(end);
-      setBlockContent(next);
-      requestAnimationFrame(() => {
-        textarea.selectionStart = start + 1;
-        textarea.selectionEnd = end + 1;
-      });
+    e.preventDefault();
+    if (edit.value === textarea.value) {
+      textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd);
       return;
     }
 
-    const next = blockContent.slice(0, start) + e.key + close + blockContent.slice(start);
-    setBlockContent(next);
+    setBlockContent(edit.value);
     requestAnimationFrame(() => {
-      textarea.selectionStart = start + 1;
-      textarea.selectionEnd = start + 1;
+      textarea.selectionStart = edit.selectionStart;
+      textarea.selectionEnd = edit.selectionEnd;
     });
+  };
+
+  // Ctrl+O in an asset block editor presses its "Pick …" button, whichever
+  // element inside the modal has focus.
+  const handleBlockModalKeyDown = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyO') return;
+    if (!pickButtonRef.current) return;
+    e.preventDefault();
+    pickButtonRef.current.click();
+  };
+
+  // Anchors inside chips (link, embed bar, file/doc actions, links rendered in
+  // md / spoiler bodies) must never navigate the webview: open them outside.
+  const handleEditorClick = (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    const anchor = e.target?.closest?.('a[href]');
+    const chip = anchor?.closest('[data-block-type]');
+    if (!chip || !editorRef.current?.contains(chip)) return;
+    e.preventDefault();
+
+    const action = anchor.getAttribute('data-chip-action');
+    if (action) {
+      const target = getBlockOpenTarget(chip.getAttribute('data-block-type'), chip.getAttribute('data-block-content'));
+      if (action === 'reveal') revealBlockTarget(target);
+      else openBlockTarget(target);
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (isExternalUrl(href)) openBlockTarget({ kind: 'url', value: href.trim() });
   };
 
   return (
@@ -2376,14 +2625,22 @@ export default function Editor({ content, setContent, currentNote }) {
         onKeyDown={handleEditorKeyDown}
         onKeyUp={normalizeCaretAfterBlock}
         onMouseUp={normalizeCaretAfterBlock}
+        onClick={handleEditorClick}
+        onAuxClick={handleEditorClick}
         onInput={handleEditorInput}
-        onFocus={() => setIsFocused(true)}
-        onBlur={() => setIsFocused(false)}
+        onFocus={() => {
+          setIsFocused(true);
+          updateCaretAdjacentChip();
+        }}
+        onBlur={() => {
+          setIsFocused(false);
+          updateCaretAdjacentChip();
+        }}
         className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
       />
 
       {editingBlock && (
-        <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_190ms_linear] bg-black/50 z-50'>
+        <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_190ms_linear] bg-black/50 z-50' onKeyDown={handleBlockModalKeyDown}>
         <div className="absolute inset-0 flex items-center justify-center p-6 animate-[scalein_320ms_cubic-bezier(0.16,1,0.3,1)]">
           <div className="qn-dialog w-full h-full border border-zinc-800 bg-zinc-900 p-6 flex flex-col">
             <div className="text-xs text-zinc-400/70 mb-2 flex justify-between">
@@ -2393,30 +2650,30 @@ export default function Editor({ content, setContent, currentNote }) {
             {(editingBlock === 'image' || editingBlock === 'file' || editingBlock === 'video' || editingBlock === 'doc') && (
               <div className="flex items-center gap-2 mb-3">
                 {editingBlock === 'image' && (
-                  <button type="button" className="qn-button text-xs" onClick={() => imageInputRef.current?.click()}>
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => imageInputRef.current?.click()}>
                     Pick image
                   </button>
                 )}
                 {editingBlock === 'file' && (
-                  <button type="button" className="qn-button text-xs" onClick={() => fileInputRef.current?.click()}>
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => fileInputRef.current?.click()}>
                     Pick file
                   </button>
                 )}
                 {editingBlock === 'video' && (
-                  <button type="button" className="qn-button text-xs" onClick={() => videoInputRef.current?.click()}>
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => videoInputRef.current?.click()}>
                     Pick video
                   </button>
                 )}
                 {editingBlock === 'doc' && (
-                  <button type="button" className="qn-button text-xs" onClick={() => docInputRef.current?.click()}>
+                  <button ref={pickButtonRef} type="button" className="qn-button text-xs" onClick={() => docInputRef.current?.click()}>
                     Pick document
                   </button>
                 )}
                 <span className="text-xs text-zinc-500">
-                  {editingBlock === 'image' ? 'Type a URL or pick a local image.'
-                    : editingBlock === 'video' ? 'Paste a YouTube link / video URL, or pick a local file.'
-                    : editingBlock === 'doc' ? 'Pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
-                    : 'Pick a local file to copy beside this note.'}
+                  {editingBlock === 'image' ? 'Ctrl+O to pick an image, or type a URL.'
+                    : editingBlock === 'video' ? 'Ctrl+O to pick a video, or paste a YouTube link / video URL.'
+                    : editingBlock === 'doc' ? 'Ctrl+O to pick a PDF, DOC, DOCX, ODT or ODF (PDFs preview inline).'
+                    : 'Ctrl+O to pick a local file to copy beside this note.'}
                 </span>
               </div>
             )}
