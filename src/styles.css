@@ -226,6 +226,10 @@ body {
   border-color: color-mix(in srgb, var(--qn-accent) 45%, var(--qn-border));
 }
 
+.qn-button-danger {
+  border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
+}
+
 .qn-icon-button:hover,
 .qn-button:hover,
 .qn-theme-option:hover,
@@ -260,6 +264,10 @@ body {
 .qn-note-row.is-selected {
   border-color: color-mix(in srgb, var(--qn-accent) 42%, var(--qn-border));
   background: color-mix(in srgb, var(--qn-accent) 10%, var(--qn-surface));
+}
+
+.qn-note-row.is-armed {
+  border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
 }
 
 .qn-editor {

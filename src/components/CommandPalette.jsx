@@ -1,13 +1,20 @@
 import { Command } from 'cmdk';
 import { useEffect, useRef, useState } from 'react';
 
-const COMMANDS = [
+export const COMMANDS = [
   { id: 'exit', label: 'exit', hint: 'Go to notes menu' },
   { id: 'settings', label: 'settings', hint: 'Open settings' },
   { id: 'rename', label: 'rename', hint: 'Rename current note' },
   { id: 'copyall', label: 'copyall', hint: 'Copy entire note' },
+  { id: 'exportmd', label: 'exportmd', hint: 'Export note as Markdown' },
+  { id: 'importmd', label: 'importmd', hint: 'Import Markdown into this note' },
   { id: 'help', label: 'help', hint: 'Help Menu' }
 ];
+
+// Commands whose own flow (or Task 6's `keep`) already puts focus where it
+// belongs; the palette's Enter path skips the `quicknote:focus-editor`
+// dispatch for these ids.
+export const NO_REFOCUS_COMMANDS = ['exit', 'rename', 'settings', 'deleteall', 'keep'];
 
 export default function CommandPalette({ open, setOpen, onCommand, commands = COMMANDS, title = 'Commands' }) {
   const inputRef = useRef(null);
@@ -65,8 +72,8 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
     if (!value) {
       if (activeValue) {
         runCommand(activeValue);
-        // Only focus editor if we're not exiting or renaming (rename has its own focus logic)
-        if (activeValue !== 'exit' && activeValue !== 'rename' && activeValue !== 'settings') {
+        // Only focus editor for commands that don't already manage focus themselves.
+        if (!NO_REFOCUS_COMMANDS.includes(activeValue)) {
           setTimeout(() => {
             window.dispatchEvent(new CustomEvent('quicknote:focus-editor'));
           }, 10);
@@ -88,7 +95,7 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
 
     event.preventDefault();
     runCommand(match.id);
-    if (match.id !== 'exit' && match.id !== 'rename' && match.id !== 'settings') {
+    if (!NO_REFOCUS_COMMANDS.includes(match.id)) {
       window.dispatchEvent(new CustomEvent('quicknote:focus-editor'));
     }
   };
@@ -111,7 +118,7 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
           placeholder="Type a command or search..."
           className="qn-input qn-command-input bg-zinc-800 text-zinc-100 border-none p-3 mb-2 outline-none focus:outline-none w-full" 
         />
-        <Command.List className="max-h-60 overflow-y-auto p-2 overflow-x-hidden no-scrollbar pointer-events-none">
+        <Command.List className="max-h-60 overflow-y-auto p-2 overflow-x-hidden no-scrollbar">
           <Command.Empty>No results found.</Command.Empty>
 
           <Command.Group heading={title}>

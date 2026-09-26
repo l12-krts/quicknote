@@ -55,6 +55,7 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-escape', label: 'esc back or cancel' },
   { id: 'noop-j', label: 'j / arrowdown next item' },
   { id: 'noop-k', label: 'k / arrowup previous item' },
+  { id: 'noop-filter', label: '/ filter notes' },
   { id: 'noop-enter', label: 'enter select item' },
   { id: 'noop-rename', label: 'f2 or ctrl+r rename note' },
   { id: 'noop-settings', label: 'ctrl+, settings' },

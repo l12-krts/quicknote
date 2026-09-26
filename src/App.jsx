@@ -5,7 +5,8 @@ import Editor from './components/Editor';
 import CommandPalette from './components/CommandPalette';
 import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
-import { deriveNoteTitle } from './lib/noteText';
+import { deriveNoteTitle, notePreviewText } from './lib/noteText';
+import { filterNotes } from './lib/noteFilter';
 import { toast } from './lib/toast';
 import {
   flushNotes,
@@ -40,9 +41,12 @@ const MENU_COMMANDS = [
 ];
 
 function focusEditor() {
-  setTimeout(() => {
-    
-  }, 10);
+  // Dispatch after the dialog closes (next animation frame) so the editor
+  // (already listening for this event) can hand the caret back once its own
+  // DOM is visible again.
+  requestAnimationFrame(() => {
+    window.dispatchEvent(new CustomEvent('quicknote:focus-editor'));
+  });
 }
 
 function ToggleSwitch({ checked, onChange, label, description }) {
@@ -105,7 +109,20 @@ function SettingsPage({
 
   const handleSettingsKeyDown = (event) => {
     const isTextField = ['INPUT', 'TEXTAREA'].includes(event.target?.tagName);
-    if (isTextField && event.key.length === 1 && event.key !== 'j' && event.key !== 'k') return;
+
+    if (isTextField) {
+      // Only arrows / Ctrl+J / Ctrl+K navigate; plain j/k (and every other
+      // character) type into the field normally.
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      if (event.key === 'ArrowDown' || (ctrlOrMeta && (event.key === 'j' || event.key === 'J'))) {
+        event.preventDefault();
+        focusNextControl(1);
+      } else if (event.key === 'ArrowUp' || (ctrlOrMeta && (event.key === 'k' || event.key === 'K'))) {
+        event.preventDefault();
+        focusNextControl(-1);
+      }
+      return;
+    }
 
     if (event.key === 'ArrowDown' || event.key === 'j') {
       event.preventDefault();
@@ -117,6 +134,33 @@ function SettingsPage({
       focusNextControl(-1);
       return;
     }
+
+    const role = event.target?.getAttribute?.('role');
+    const isHorizontal = event.key === 'h' || event.key === 'ArrowLeft' || event.key === 'l' || event.key === 'ArrowRight';
+
+    // h/l or ←/→ on a toggle switch turns it off/on (not a blind toggle).
+    if (role === 'switch' && isHorizontal) {
+      event.preventDefault();
+      const isOn = event.target.getAttribute('aria-checked') === 'true';
+      const wantsOff = event.key === 'h' || event.key === 'ArrowLeft';
+      if (wantsOff === isOn) event.target.click();
+      return;
+    }
+
+    // h/l or ←/→ on a theme option moves to the previous/next option and selects it.
+    if (role === 'radio' && isHorizontal) {
+      event.preventDefault();
+      const options = Array.from(rootRef.current?.querySelectorAll('[role="radio"]') || []);
+      const currentIndex = options.indexOf(event.target);
+      if (currentIndex === -1) return;
+      const direction = (event.key === 'h' || event.key === 'ArrowLeft') ? -1 : 1;
+      const nextIndex = Math.max(0, Math.min(options.length - 1, currentIndex + direction));
+      const nextOption = options[nextIndex];
+      nextOption?.focus();
+      nextOption?.click();
+      return;
+    }
+
     if ((event.key === 'Enter' || event.key === ' ') && event.target?.tagName === 'BUTTON') {
       event.preventDefault();
       event.target.click();
@@ -233,6 +277,10 @@ export default function App() {
   const [menuCmdOpen, setMenuCmdOpen] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [menuSelectedIndex, setMenuSelectedIndex] = useState(0);
+  const [armedDeleteId, setArmedDeleteId] = useState(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('quicknote-theme') || 'dark');
   const [useMonospaceNotes, setUseMonospaceNotes] = useState(() => localStorage.getItem('quicknote-notes-monospace') !== 'false');
   const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem('quicknote-reduced-motion') === 'true');
@@ -261,6 +309,10 @@ export default function App() {
   const renameInputRef = useRef(null);
   const themeInputRef = useRef(null);
   const menuListRef = useRef(null);
+  const filterInputRef = useRef(null);
+  const armedDeleteTimeoutRef = useRef(null);
+  const deleteAllCancelRef = useRef(null);
+  const deleteAllConfirmRef = useRef(null);
 
 
   useEffect(() => {
@@ -381,6 +433,13 @@ export default function App() {
     [notes]
   );
 
+  // The menu's `/` filter narrows this further; keyboard nav, auto-scroll and
+  // d-arming all key off the filtered list so indices stay consistent.
+  const filteredMenuNotes = useMemo(
+    () => filterNotes(menuNotes, filterQuery),
+    [menuNotes, filterQuery]
+  );
+
   const shouldPersistNote = (note) => {
     const title = String(note?.title || '').trim();
     const rawContent = String(note?.content || '');
@@ -428,7 +487,25 @@ export default function App() {
     setView('editor');
   };
 
+  const disarmDelete = () => {
+    if (armedDeleteTimeoutRef.current) {
+      clearTimeout(armedDeleteTimeoutRef.current);
+      armedDeleteTimeoutRef.current = null;
+    }
+    setArmedDeleteId(null);
+  };
+
+  const armDelete = (noteId) => {
+    if (armedDeleteTimeoutRef.current) clearTimeout(armedDeleteTimeoutRef.current);
+    setArmedDeleteId(noteId);
+    armedDeleteTimeoutRef.current = setTimeout(() => {
+      armedDeleteTimeoutRef.current = null;
+      setArmedDeleteId(null);
+    }, 4000);
+  };
+
   const deleteNote = (noteId) => {
+    if (armedDeleteId === noteId) disarmDelete();
     setNotes((prev) => {
       const nextNotes = prev.filter((note) => note.id !== noteId);
       if (nextNotes.length === 0) {
@@ -544,9 +621,13 @@ export default function App() {
       }
 
       setHasLoadedNotes(true);
+      // Settings + notes are loaded — render the app now. The syntax
+      // highlighter finishes in the background; the editor re-renders code
+      // chips itself on `quicknote:highlighter-ready`.
+      setIsReady(true);
 
       try {
-        // Avoid blocking app startup forever if highlighter init stalls.
+        // Avoid blocking startup forever if highlighter init stalls.
         await Promise.race([
           initHighlighter(),
           new Promise((_, reject) => {
@@ -555,8 +636,6 @@ export default function App() {
         ]);
       } catch (error) {
         console.error('Highlighter initialization failed. Continuing without syntax highlighting.', error);
-      } finally {
-        setIsReady(true);
       }
     };
     init();
@@ -631,6 +710,9 @@ export default function App() {
     const openMenu = () => {
       setMenuCmdOpen(false);
       setMenuSelectedIndex(0);
+      disarmDelete();
+      setFilterOpen(false);
+      setFilterQuery('');
       lastMenuOpenTime.current = Date.now();
       setNotes((prev) => {
         const active = prev.find((note) => note.id === activeNoteId);
@@ -678,7 +760,9 @@ export default function App() {
       }
       setNotes((prev) =>
         prev.map((note) =>
-          note.id === activeNoteId ? { ...note, title: nextLocation.title, folder: nextLocation.folder, manuallyRenamed: true } : note
+          note.id === activeNoteId
+            ? { ...note, title: nextLocation.title, folder: nextLocation.folder, manuallyRenamed: true, updatedAt: new Date().toISOString() }
+            : note
         )
       );
       setRenameOpen(false);
@@ -734,10 +818,14 @@ export default function App() {
   useEffect(() => {
     const handleMenuShortcuts = (event) => {
       if (view !== 'menu') return;
-      if (menuCmdOpen) return;
+      if (menuCmdOpen || deleteAllOpen) return;
 
       // Cooldown to prevent accidental double-triggers when switching views
       if (Date.now() - lastMenuOpenTime.current < 400) return;
+
+      // While the filter input is focused, typed letters (j/k/d/n/s) must go
+      // into it instead of firing menu shortcuts.
+      const filterFocused = filterOpen && document.activeElement === filterInputRef.current;
 
       if (event.ctrlKey && event.code === 'Space') {
         event.preventDefault();
@@ -745,32 +833,81 @@ export default function App() {
         return;
       }
 
-      if (event.key === 'ArrowDown' || event.key === 'j') {
+      if (!filterFocused && event.key === '/') {
         event.preventDefault();
-        setMenuSelectedIndex((prev) => Math.min(prev + 1, menuNotes.length - 1));
-      } else if (event.key === 'ArrowUp' || event.key === 'k') {
+        setFilterOpen(true);
+        setFilterQuery('');
+        return;
+      }
+
+      const ctrlOrMeta = event.ctrlKey || event.metaKey;
+      const wantsDown = event.key === 'ArrowDown' || (!filterFocused && event.key === 'j') || (ctrlOrMeta && event.key === 'j');
+      const wantsUp = event.key === 'ArrowUp' || (!filterFocused && event.key === 'k') || (ctrlOrMeta && event.key === 'k');
+
+      if (wantsDown) {
         event.preventDefault();
+        disarmDelete();
+        setMenuSelectedIndex((prev) => Math.min(prev + 1, filteredMenuNotes.length - 1));
+        return;
+      }
+      if (wantsUp) {
+        event.preventDefault();
+        disarmDelete();
         setMenuSelectedIndex((prev) => Math.max(prev - 1, 0));
-      } else if (event.key === 'Enter') {
+        return;
+      }
+
+      if (event.key === 'Enter') {
         event.preventDefault();
-        const selectedNote = menuNotes[menuSelectedIndex];
+        const selectedNote = filteredMenuNotes[menuSelectedIndex];
         if (selectedNote) {
           setActiveNoteId(selectedNote.id);
           setView('editor');
         }
-      } else if (event.key === 'Delete' || (event.key === 'd' && !event.ctrlKey && !event.metaKey)) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
         event.preventDefault();
-        const selectedNote = menuNotes[menuSelectedIndex];
-        if (selectedNote) {
+        // Priority: close the filter, then disarm a pending delete, then
+        // (item 4) return to the editor on the current note (no-op if none).
+        if (filterOpen) {
+          setFilterOpen(false);
+          setFilterQuery('');
+          return;
+        }
+        if (armedDeleteId) {
+          disarmDelete();
+          return;
+        }
+        if (activeNote) {
+          setView('editor');
+        }
+        return;
+      }
+
+      if (!filterFocused && (event.key === 'Delete' || (event.key === 'd' && !event.ctrlKey && !event.metaKey))) {
+        event.preventDefault();
+        const selectedNote = filteredMenuNotes[menuSelectedIndex];
+        if (!selectedNote) return;
+        if (armedDeleteId === selectedNote.id) {
           deleteNote(selectedNote.id);
           // Selection adjustment happens naturally because the list shrinks;
           // clamp in case we deleted the last item.
-          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, menuNotes.length - 2)));
+          setMenuSelectedIndex((prev) => Math.min(prev, Math.max(0, filteredMenuNotes.length - 2)));
+        } else {
+          armDelete(selectedNote.id);
         }
-      } else if (event.key === 'n' && !event.ctrlKey && !event.metaKey) {
+        return;
+      }
+
+      if (!filterFocused && event.key === 'n' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         createNote();
-      } else if (event.key === 's' && !event.ctrlKey && !event.metaKey) {
+        return;
+      }
+
+      if (!filterFocused && event.key === 's' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         openSettings('menu');
       }
@@ -780,14 +917,29 @@ export default function App() {
     return () => {
       window.removeEventListener('keydown', handleMenuShortcuts);
     };
-  }, [view, menuCmdOpen, menuNotes, menuSelectedIndex]);
+  }, [view, menuCmdOpen, deleteAllOpen, filterOpen, filteredMenuNotes, menuSelectedIndex, armedDeleteId, activeNote]);
+
+  // Reset the filtered-list selection (and any armed delete) whenever the
+  // query changes, since positions shift under the filter.
+  useEffect(() => {
+    setMenuSelectedIndex(0);
+    disarmDelete();
+  }, [filterQuery]);
+
+  // Autofocus the filter input when it opens.
+  useEffect(() => {
+    if (!filterOpen) return;
+    requestAnimationFrame(() => {
+      filterInputRef.current?.focus();
+    });
+  }, [filterOpen]);
 
   // Keep the keyboard-selected note scrolled into view in the menu list.
   useEffect(() => {
     if (view !== 'menu') return;
     const selected = menuListRef.current?.querySelector(`[data-note-index="${menuSelectedIndex}"]`);
     selected?.scrollIntoView({ block: 'nearest' });
-  }, [menuSelectedIndex, view, menuNotes]);
+  }, [menuSelectedIndex, view, filteredMenuNotes]);
 
   useEffect(() => {
     if (renameOpen) {
@@ -805,6 +957,48 @@ export default function App() {
 
   const submitRename = () => {
     window.dispatchEvent(new CustomEvent('quicknote:rename-submit'));
+  };
+
+  useEffect(() => {
+    if (deleteAllOpen) {
+      window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
+      requestAnimationFrame(() => {
+        deleteAllCancelRef.current?.focus();
+      });
+    } else {
+      window.dispatchEvent(new CustomEvent('quicknote:show-cursor'));
+    }
+  }, [deleteAllOpen]);
+
+  const confirmDeleteAll = () => {
+    setNotes([]);
+    setActiveNoteId(null);
+    setDeleteAllOpen(false);
+  };
+
+  // Cancel focused by default; h/l, arrows and Tab move between the two buttons.
+  const handleDeleteAllKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setDeleteAllOpen(false);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      document.activeElement?.click?.();
+      return;
+    }
+
+    const buttons = [deleteAllCancelRef.current, deleteAllConfirmRef.current];
+    const wantsNext = event.key === 'ArrowRight' || event.key === 'l' || (event.key === 'Tab' && !event.shiftKey);
+    const wantsPrev = event.key === 'ArrowLeft' || event.key === 'h' || (event.key === 'Tab' && event.shiftKey);
+    if (wantsNext || wantsPrev) {
+      event.preventDefault();
+      const currentIndex = buttons.indexOf(document.activeElement);
+      const direction = wantsNext ? 1 : -1;
+      const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
+      buttons[nextIndex]?.focus();
+    }
   };
 
   const handleThemeFileChange = async (event) => {
@@ -904,54 +1098,79 @@ export default function App() {
               <IoAdd/>
             </button>
           </div>
+          {filterOpen && (
+            <input
+              ref={filterInputRef}
+              value={filterQuery}
+              onChange={(event) => setFilterQuery(event.target.value)}
+              placeholder="Filter notes…"
+              className="qn-input"
+              aria-label="Filter notes"
+            />
+          )}
           <div ref={menuListRef} className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
-            {menuNotes.map((note, index) => (
-              <div
-                key={note.id}
-                role="button"
-                tabIndex={0}
-                data-note-index={index}
-                onClick={() => {
-                  setActiveNoteId(note.id);
-                  setMenuSelectedIndex(index);
-                  setView('editor');
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
+            {filteredMenuNotes.length === 0 && filterQuery.trim() && (
+              <div className="text-xs text-zinc-500 px-1 py-2">No notes match</div>
+            )}
+            {filteredMenuNotes.map((note, index) => {
+              const isArmed = armedDeleteId === note.id;
+              const hasContent = String(note.content || '').trim().length > 0;
+              const preview = hasContent ? notePreviewText(note.content) : '';
+              return (
+                <div
+                  key={note.id}
+                  role="button"
+                  tabIndex={0}
+                  data-note-index={index}
+                  onClick={() => {
                     setActiveNoteId(note.id);
                     setMenuSelectedIndex(index);
                     setView('editor');
-                  }
-                }}
-                onFocus={() => setMenuSelectedIndex(index)}
-                className={`qn-note-row animate-[fadeup_200ms_${index * 10}ms_cubic-bezier(0.16,1,0.3,1)] ${
-                  index === menuSelectedIndex ? 'is-selected' : ''
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="flex-1 text-left min-w-0">
-                    <div className="text-sm text-zinc-200">{note.folder ? `${note.folder}/${note.title}` : note.title}</div>
-                    <div className="text-xs text-zinc-500 truncate">
-                      {(note.content || '').replace(/\s+/g, ' ').slice(0, 90) || 'Empty note'}
-                    </div>
-                  </span>
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setActiveNoteId(note.id);
+                      setMenuSelectedIndex(index);
+                      setView('editor');
+                    }
+                  }}
+                  onFocus={() => {
+                    disarmDelete();
+                    setMenuSelectedIndex(index);
+                  }}
+                  className={`qn-note-row animate-[fadeup_200ms_${index * 10}ms_cubic-bezier(0.16,1,0.3,1)] ${
+                    index === menuSelectedIndex ? 'is-selected' : ''
+                  } ${isArmed ? 'is-armed' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="flex-1 text-left min-w-0">
+                      <div className="text-sm text-zinc-200">{note.folder ? `${note.folder}/${note.title}` : note.title}</div>
+                      {isArmed ? (
+                        <div className="text-xs text-zinc-500 truncate">Press d again to delete · Esc to cancel</div>
+                      ) : !hasContent ? (
+                        <div className="text-xs text-zinc-500 truncate">Empty note</div>
+                      ) : preview ? (
+                        <div className="text-xs text-zinc-500 truncate">{preview}</div>
+                      ) : null}
+                    </span>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteNote(note.id);
-                    }}
-                    className="qn-icon-button qn-icon-button-small"
-                    title="Delete note"
-                    aria-label={`Delete ${note.title}`}
-                  >
-                    <IoTrash/>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteNote(note.id);
+                      }}
+                      className="qn-icon-button qn-icon-button-small"
+                      title="Delete note"
+                      aria-label={`Delete ${note.title}`}
+                    >
+                      <IoTrash/>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
         </div>
@@ -968,9 +1187,8 @@ export default function App() {
             }
 
             if (id === 'deleteall') {
-              setNotes([]);
-              setActiveNoteId(null);
               setMenuCmdOpen(false);
+              setDeleteAllOpen(true);
               return;
             }
 
@@ -996,6 +1214,33 @@ export default function App() {
             }
           }}
         />
+        {deleteAllOpen && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="qn-dialog w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleDeleteAllKeyDown}>
+              <div className="text-sm text-zinc-200 mb-3">
+                Delete all {notes.length} notes? This removes their files from the vault.
+              </div>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  ref={deleteAllCancelRef}
+                  type="button"
+                  onClick={() => setDeleteAllOpen(false)}
+                  className="qn-button text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  ref={deleteAllConfirmRef}
+                  type="button"
+                  onClick={confirmDeleteAll}
+                  className="qn-button qn-button-danger text-xs"
+                >
+                  Delete all
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <Toaster />
       </div>
     );
