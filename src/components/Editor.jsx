@@ -16,6 +16,7 @@ import {
   isExternalUrl,
   matchTrailingCommand
 } from '../lib/editorHelpers';
+import { matchBlockCommands, matchCommandQuery } from '../lib/blockCommands';
 
 import { IoTrash } from 'react-icons/io5';
 
@@ -62,6 +63,9 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-menu', label: 'ctrl+shift+w notes menu' },
   { id: 'noop-close', label: 'ctrl+w close window' },
   { id: 'noop-block', label: 'tab insert block' },
+  { id: 'noop-autocomplete', label: ': block suggestions (at a word start)' },
+  { id: 'noop-autocomplete-move', label: 'arrowdown / arrowup or ctrl+j / ctrl+k next / previous suggestion' },
+  { id: 'noop-autocomplete-insert', label: 'tab or enter insert suggestion · esc close suggestions' },
   { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
   { id: 'noop-open-block', label: 'ctrl+o open block target' },
   { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
@@ -1252,6 +1256,34 @@ function getChipNearCaret(editor) {
   return null;
 }
 
+// The `:query` the collapsed caret sits right after (see matchCommandQuery), in
+// text typed into the note rather than inside a chip:
+// { textNode, start, offset, query } with `start` the index of the ':', or null.
+function getCommandQueryAtCaret(editor) {
+  const selection = window.getSelection();
+  if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const textNode = range.startContainer;
+  if (textNode.nodeType !== Node.TEXT_NODE || !editor.contains(textNode)) return null;
+  if (textNode.parentElement?.closest('[data-block-type], [data-note-link]')) return null;
+  const match = matchCommandQuery((textNode.textContent || '').slice(0, range.startOffset));
+  if (!match) return null;
+  return { textNode, start: match.start, offset: range.startOffset, query: match.query };
+}
+
+// Where a `:query` token is on screen. Measured over its characters (the ':' is
+// always there) because a collapsed caret range can report an all-zero rect;
+// the last line box is the one the caret is on.
+function getCommandQueryRect(token) {
+  const range = document.createRange();
+  range.setStart(token.textNode, token.start);
+  range.setEnd(token.textNode, token.offset);
+  const rects = range.getClientRects();
+  const rect = rects[rects.length - 1];
+  if (!rect || (!rect.width && !rect.height)) return null;
+  return { left: rect.left, top: rect.top, bottom: rect.bottom };
+}
+
 function setCaretAtStart(node) {
   const selection = window.getSelection();
   if (!selection || !node) return;
@@ -1994,6 +2026,11 @@ export default function Editor({ content, setContent, currentNote }) {
   const savedCaretRef = useRef(null);
   const overlayOpenRef = useRef(false);
   const caretAdjacentRef = useRef(null);
+  // The `:` block autocomplete while open: { query, items, selected, anchor }.
+  // Mirrored in a ref for the keydown / selectionchange handlers.
+  const [autocomplete, setAutocomplete] = useState(null);
+  const autocompleteRef = useRef(null);
+  const autocompletePopoverRef = useRef(null);
   const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
 
   const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
@@ -2049,12 +2086,48 @@ export default function Editor({ content, setContent, currentNote }) {
     selection.addRange(range);
   };
 
+  const setAutocompleteState = (next) => {
+    autocompleteRef.current = next;
+    setAutocomplete(next);
+  };
+
+  const closeAutocomplete = () => {
+    if (autocompleteRef.current) setAutocompleteState(null);
+  };
+
+  // Keep the `:` autocomplete on the `:query` before the caret (typing, Backspace,
+  // arrows, scrolling). `opening`: a ':' was just typed, so it may open. It closes
+  // once the caret leaves the token, whitespace ends it, nothing matches, the
+  // editor loses focus or a palette / block editor opens.
+  const refreshAutocomplete = (opening = false) => {
+    const current = autocompleteRef.current;
+    if (!current && !opening) return;
+    const editor = editorRef.current;
+    const token = editor && !overlayOpenRef.current && document.activeElement === editor
+      ? getCommandQueryAtCaret(editor)
+      : null;
+    const items = token ? matchBlockCommands(token.query) : [];
+    const anchor = items.length ? getCommandQueryRect(token) || current?.anchor : null;
+    if (!anchor) {
+      closeAutocomplete();
+      return;
+    }
+    setAutocompleteState({
+      query: token.query,
+      items,
+      // A new query starts again from the first suggestion.
+      selected: current?.query === token.query ? current.selected : 0,
+      anchor
+    });
+  };
+
   // Save the caret when the first palette / block editor opens; hand it back
   // once they are all closed (a palette can open another one, e.g. help).
   useLayoutEffect(() => {
     const wasOpen = overlayOpenRef.current;
     overlayOpenRef.current = overlayOpen;
     if (overlayOpen && !wasOpen) {
+      closeAutocomplete();
       if (!savedCaretRef.current) saveEditorSelection();
     } else if (!overlayOpen && wasOpen) {
       requestAnimationFrame(() => {
@@ -2092,11 +2165,43 @@ export default function Editor({ content, setContent, currentNote }) {
   };
 
   useEffect(() => {
-    document.addEventListener('selectionchange', updateCaretAdjacentChip);
+    const handleSelectionChange = () => {
+      updateCaretAdjacentChip();
+      refreshAutocomplete();
+    };
+    // A resize reflows the text: move an open `:` autocomplete with its token.
+    const handleResize = () => refreshAutocomplete();
+
+    document.addEventListener('selectionchange', handleSelectionChange);
+    window.addEventListener('resize', handleResize);
     return () => {
-      document.removeEventListener('selectionchange', updateCaretAdjacentChip);
+      document.removeEventListener('selectionchange', handleSelectionChange);
+      window.removeEventListener('resize', handleResize);
     };
   }, []);
+
+  // Place the open `:` autocomplete below its token, or above it when there is
+  // no room below, kept inside the editor's visible box. Measured before paint.
+  useLayoutEffect(() => {
+    const popover = autocompletePopoverRef.current;
+    const editor = editorRef.current;
+    if (!autocomplete || !popover || !editor) return;
+
+    const bounds = editor.getBoundingClientRect();
+    const { anchor } = autocomplete;
+    const gap = 4;
+    // Measure at the left edge: a previous spot near the right edge would narrow it.
+    popover.style.left = '0px';
+    const width = popover.offsetWidth;
+    const height = popover.offsetHeight;
+    const roomBelow = bounds.bottom - anchor.bottom - gap;
+    const roomAbove = anchor.top - bounds.top - gap;
+    const below = roomBelow >= height || roomBelow >= roomAbove;
+    const top = below ? anchor.bottom + gap : anchor.top - gap - height;
+
+    popover.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;
+    popover.style.left = `${Math.max(bounds.left, Math.min(anchor.left, bounds.right - width))}px`;
+  }, [autocomplete]);
 
   useEffect(() => {
     const handleEditBlock = (event) => {
@@ -2194,6 +2299,7 @@ export default function Editor({ content, setContent, currentNote }) {
   // after the content effect so this frame runs after its caret restore.
   useEffect(() => {
     savedCaretRef.current = null;
+    closeAutocomplete();
     const frame = requestAnimationFrame(() => focusEditorAtEnd());
     return () => cancelAnimationFrame(frame);
   }, [currentNote?.id]);
@@ -2347,7 +2453,56 @@ export default function Editor({ content, setContent, currentNote }) {
     syncContent();
   };
 
+  // Accept a `:` autocomplete suggestion: the typed `:query` becomes the
+  // canonical `:type`, then the same path as Enter after a complete `:keyword`.
+  const acceptAutocomplete = (type) => {
+    const token = getCommandQueryAtCaret(editorRef.current);
+    closeAutocomplete();
+    if (!token) return;
+
+    const { textNode, start, offset } = token;
+    const text = textNode.textContent || '';
+    const command = `:${type}`;
+    textNode.textContent = text.slice(0, start) + command + text.slice(offset);
+    const end = start + command.length;
+    setCaretInTextNode(textNode, end);
+    openBlockEditorFromCommand(type, textNode, end);
+  };
+
   const handleEditorKeyDown = (e) => {
+    // The `:` autocomplete owns these keys while open — ahead of the Esc→menu and
+    // Enter `:keyword` branches below. Letters (j/k too) keep typing the query.
+    const suggestions = autocompleteRef.current;
+    if (suggestions && !e.nativeEvent.isComposing) {
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      // Ctrl+J / Ctrl+K by letter, or by physical key on non-Latin layouts.
+      const ctrlLetter = (letter) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+        && (e.key.toLowerCase() === letter || (e.code === `Key${letter.toUpperCase()}` && !/^[a-z]$/i.test(e.key)));
+      let step = 0;
+      if ((plain && e.key === 'ArrowDown') || ctrlLetter('j')) step = 1;
+      else if ((plain && e.key === 'ArrowUp') || ctrlLetter('k')) step = -1;
+
+      if (step) {
+        e.preventDefault();
+        const count = suggestions.items.length;
+        setAutocompleteState({ ...suggestions, selected: (suggestions.selected + step + count) % count });
+        return;
+      }
+
+      if (plain && (e.key === 'Tab' || e.key === 'Enter')) {
+        e.preventDefault();
+        acceptAutocomplete(suggestions.items[suggestions.selected].type);
+        return;
+      }
+
+      // Closes the suggestions only (leaves the typed text); never the notes menu.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAutocomplete();
+        return;
+      }
+    }
+
     if (e.ctrlKey && e.code === 'Space') {
       e.preventDefault();
       setCmdOpen((v) => !v);
@@ -2581,8 +2736,12 @@ export default function Editor({ content, setContent, currentNote }) {
     }
   };
 
-  const handleEditorInput = () => {
+  const handleEditorInput = (e) => {
     syncContent();
+    // A ':' typed at a word start opens the `:` autocomplete; other input
+    // updates (or closes) an open one.
+    const { inputType, data } = e.nativeEvent;
+    refreshAutocomplete(inputType === 'insertText' && data === ':');
   };
 
   const handleBlockKeyDown = (e) => {
@@ -2671,12 +2830,13 @@ export default function Editor({ content, setContent, currentNote }) {
   return (
     <div className="qn-editor h-full relative overflow-hidden">
         <div className={`absolute top-6 left-6 text-zinc-500 text-sm pointer-events-none transition-all duration-250 ${placeholderVisible ? 'opacity-100' : 'opacity-0'}`}>
-          Write your note...
+          Write your note… type : for blocks · Ctrl+Space for commands
         </div>
       <div
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
+        aria-activedescendant={autocomplete ? `qn-autocomplete-${autocomplete.items[autocomplete.selected].type}` : undefined}
         onKeyDown={handleEditorKeyDown}
         onKeyUp={normalizeCaretAfterBlock}
         onMouseUp={normalizeCaretAfterBlock}
@@ -2690,9 +2850,36 @@ export default function Editor({ content, setContent, currentNote }) {
         onBlur={() => {
           setIsFocused(false);
           updateCaretAdjacentChip();
+          closeAutocomplete();
         }}
+        onScroll={() => refreshAutocomplete()}
         className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
       />
+
+      {autocomplete && (
+        // Mouse down anywhere on it keeps the focus (and caret) in the editor.
+        <div ref={autocompletePopoverRef} className="qn-autocomplete" onMouseDown={(e) => e.preventDefault()}>
+          <div role="listbox" aria-label="Blocks">
+            {autocomplete.items.map((item, index) => (
+              <div
+                key={item.type}
+                id={`qn-autocomplete-${item.type}`}
+                role="option"
+                aria-selected={index === autocomplete.selected}
+                className="qn-autocomplete-item"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  if (e.button === 0) acceptAutocomplete(item.type);
+                }}
+              >
+                <span className="qn-autocomplete-name">{item.type}</span>
+                <span className="qn-autocomplete-hint">{item.hint}</span>
+              </div>
+            ))}
+          </div>
+          <div className="qn-autocomplete-footer" aria-hidden="true">↑↓ select · Tab insert · Esc close</div>
+        </div>
+      )}
 
       {editingBlock && (
         <div className='fixed inset-0 flex items-center justify-center p-4 animate-[fadein_190ms_linear] bg-black/50 z-50' onKeyDown={handleBlockModalKeyDown}>

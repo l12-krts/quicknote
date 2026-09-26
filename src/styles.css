@@ -359,6 +359,68 @@ body {
   font-family: var(--qn-note-font);
 }
 
+/* `:` block autocomplete — the command palette's look, inline at the caret.
+   Keyboard-driven and used constantly, so no open/close or selection motion. */
+.qn-autocomplete {
+  position: fixed;
+  z-index: 40; /* above the editor, below the block editor modal and palettes (z-50) */
+  min-width: 220px;
+  max-width: 280px;
+  padding: 4px;
+  border: 1px solid var(--qn-border);
+  border-radius: var(--qn-radius-sm);
+  background: var(--qn-surface);
+  box-shadow: var(--qn-shadow);
+  color: var(--qn-text);
+  font-family: var(--qn-ui-font);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  user-select: none;
+}
+
+.qn-autocomplete-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.qn-autocomplete-item[aria-selected='true'] {
+  background: var(--qn-surface-2);
+  box-shadow: inset 2px 0 0 var(--qn-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-autocomplete-item:hover:not([aria-selected='true']) {
+    background: color-mix(in srgb, var(--qn-surface-2) 55%, transparent);
+  }
+}
+
+/* Keyword in the palette items' monospace. */
+.qn-autocomplete-name {
+  color: var(--qn-text);
+  font-family: var(--qn-note-font);
+}
+
+.qn-autocomplete-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qn-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qn-autocomplete-footer {
+  margin-top: 4px;
+  padding: 6px 8px 2px;
+  border-top: 1px solid var(--qn-border);
+  color: var(--qn-muted);
+  font-size: 0.7rem;
+}
+
 /* The block chip / [[note link]] beside the caret — what Ctrl+Enter and Ctrl+O act on. */
 [data-caret-adjacent] {
   outline: 1px solid color-mix(in srgb, var(--qn-accent) 55%, transparent);
