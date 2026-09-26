@@ -38,6 +38,18 @@ After the block input appears, enter content and press `Tab`.
 - `copyall` — Copy entire note content
 - `exportmd` — Export current note as Markdown
 - `importmd` — Import Markdown into current note
+- `keep` — Save the scratchpad to the vault (listed only while a scratchpad is open)
+
+## Scratchpad
+
+Launch QuickNote with `--scratchpad` to open a temporary note that is never written to the vault:
+
+- Windows: `quicknote.exe --scratchpad`
+- Linux: `quicknote --scratchpad`
+
+The editor shows `Scratchpad · not saved`, and the notes menu tags it `scratch`. It stays in the menu for the rest of the session (unless it is empty) and is gone once QuickNote quits. Run `keep` from the command palette (`Ctrl + Space`) to turn it into a regular note, titled from its first line, and save it to the vault.
+
+Only one QuickNote runs at a time: launching it again (with or without `--scratchpad`) brings the running window to the front instead of opening a second one, and `--scratchpad` then opens a new scratchpad there.
 
 ## Development
 

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { encodeNoteFile } from '../src/lib/vaultFormat.js';
+import { createScratchNote, keepScratchNote, splitNotesForSave } from '../src/lib/scratchNotes.js';
 
 const FAKE_TAURI_URL = new URL('./helpers/fakeTauri.mjs', import.meta.url).href;
 
@@ -307,4 +308,45 @@ test('a note filed under a folder named *.assets is never deleted as an asset', 
 
   await storage.saveNotesToDisk([note('note-p', 'Paper', 'Paper\nbody', { folder: 'Refs.assets', manuallyRenamed: true })]);
   assert.deepEqual(listFake(), ['vault/notes/Refs.assets/Old paper.md', 'vault/notes/Refs.assets/Paper.md']);
+});
+
+// App.jsx saves through splitNotesForSave: scratch notes go in as referencedContent.
+const SCRATCH_ASSET = 'vault/notes/Scratchpad.assets/1-sketch.png';
+const scratchImage = `image+block{{"src":"x","relativePath":"${SCRATCH_ASSET}"\\}}`;
+const saveSplit = (storage, notes) => {
+  const { notes: persisted, referencedContent } = splitNotesForSave(notes);
+  return storage.saveNotesToDisk(persisted, referencedContent);
+};
+
+test('a scratch note is never written, but its assets survive until it is discarded', async () => {
+  const storage = await freshStorage();
+  seed(note('note-a', 'Alpha', 'body'));
+  const notes = await loadAndSettle(storage);
+  putFile(SCRATCH_ASSET, 'png');
+  const scratch = { ...createScratchNote(Date.parse(T1)), content: `sketch\n${scratchImage}` };
+  // A new regular note too, so this pass walks the vault and runs the asset cleanup.
+  const beta = note('note-b', 'Beta', 'beta');
+
+  await saveSplit(storage, [scratch, ...notes, beta]);
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md', 'vault/notes/Beta.md', SCRATCH_ASSET]);
+  assert.deepEqual(fallbackNotes().map((item) => item.id), ['note-a', 'note-b']);
+
+  await saveSplit(storage, [...notes, beta]); // discarded (quit, or deleted from the menu)
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md', 'vault/notes/Beta.md']);
+});
+
+test('a kept scratch note is written under its own title and keeps its assets', async () => {
+  const storage = await freshStorage();
+  seed(note('note-a', 'Alpha', 'body'));
+  const notes = await loadAndSettle(storage);
+  putFile(SCRATCH_ASSET, 'png');
+  const scratch = { ...createScratchNote(Date.parse(T1)), content: `# Sketches\n${scratchImage}` };
+  await saveSplit(storage, [scratch, ...notes]);
+
+  const kept = keepScratchNote(scratch, Date.parse(T2));
+  await saveSplit(storage, [kept, ...notes]);
+  assert.deepEqual(listFake(), ['vault/notes/Alpha.md', SCRATCH_ASSET, 'vault/notes/Sketches.md']);
+  assert.ok(readFake('vault/notes/Sketches.md').endsWith(`# Sketches\n${scratchImage}`));
+  assert.ok(!readFake('vault/notes/Sketches.md').includes('"scratch"'));
+  assert.deepEqual(syncedIds().sort(), [kept.id, 'note-a'].sort());
 });

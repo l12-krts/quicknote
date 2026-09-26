@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Editor from './components/Editor';
 import CommandPalette from './components/CommandPalette';
@@ -7,6 +8,14 @@ import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
 import { deriveNoteTitle, notePreviewText } from './lib/noteText';
 import { filterNotes } from './lib/noteFilter';
+import {
+  createScratchNote,
+  isBlankNote,
+  keepScratchNote,
+  shouldPersistNote,
+  splitNotesForSave,
+  withScratchNote
+} from './lib/scratchNotes';
 import { shouldGuardDrop } from './lib/contentConvert';
 import { toast } from './lib/toast';
 import {
@@ -40,6 +49,18 @@ const MENU_COMMANDS = [
   { id: 'quit', label: 'quit', hint: 'Close QuickNote' },
   { id: 'deleteall', label: 'deleteall', hint: 'Delete all notes' }
 ];
+
+// How this process was launched (`quicknote --scratchpad`). Never rejects:
+// outside Tauri, or if the command fails, it's a plain launch.
+async function loadLaunchOptions() {
+  try {
+    const options = await invoke('launch_options');
+    return { scratchpad: Boolean(options?.scratchpad) };
+  } catch (error) {
+    console.error('Failed to read launch options:', error);
+    return { scratchpad: false };
+  }
+}
 
 function focusEditor() {
   // Dispatch after the dialog closes (next animation frame) so the editor
@@ -274,6 +295,12 @@ export default function App() {
   const notesRef = useRef(notes);
   notesRef.current = notes;
   const [activeNoteId, setActiveNoteId] = useState('note-1');
+  const activeNoteIdRef = useRef(activeNoteId);
+  activeNoteIdRef.current = activeNoteId;
+  // A `--scratchpad` relaunch that arrives before init has put the loaded notes
+  // in place is left to init, whose setNotes would drop a note added earlier.
+  const notesPlacedRef = useRef(false);
+  const scratchBeforeLoadRef = useRef(false);
   const [view, setView] = useState('editor');
   const [previousView, setPreviousView] = useState('editor');
   const [isReady, setIsReady] = useState(false);
@@ -474,22 +501,15 @@ export default function App() {
     [menuNotes, filterQuery]
   );
 
-  const shouldPersistNote = (note) => {
-    const title = String(note?.title || '').trim();
-    const rawContent = String(note?.content || '');
-    const plainContent = rawContent.replace(/<[^>]*>/g, '').trim();
-    const hasCustomTitle = title.length > 0 && title !== 'Untitled Note';
-    const hasContent = plainContent.length > 0;
-    return hasCustomTitle || hasContent;
-  };
-
   // Persist the latest notes before the app goes away. Bounded, so a hung disk
   // can never block closing forever.
   const flushBeforeExit = async () => {
     // Until notes have loaded the list is a placeholder; saving it would wipe the
     // local safety-net copy.
     if (hasLoadedNotesRef.current) {
-      saveNotesToDisk(notesRef.current.filter(shouldPersistNote));
+      // Same split as the save effect: scratch notes are not written.
+      const { notes: notesToPersist, referencedContent } = splitNotesForSave(notesRef.current);
+      saveNotesToDisk(notesToPersist, referencedContent);
     }
     await Promise.race([flushNotes(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   };
@@ -518,6 +538,20 @@ export default function App() {
     const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
     setNotes((prev) => [newNote, ...prev]);
     setActiveNoteId(id);
+    setView('editor');
+  };
+
+  // A new scratch note, active in the editor, from any view. The note being
+  // left is dropped if blank. Only setters and refs: the `--scratchpad`
+  // listener registered on mount calls this.
+  const openScratchNote = () => {
+    const scratchNote = createScratchNote();
+    const leftNoteId = activeNoteIdRef.current;
+    setNotes((prev) => withScratchNote(prev, leftNoteId, scratchNote));
+    setActiveNoteId(scratchNote.id);
+    setRenameOpen(false);
+    setMenuCmdOpen(false);
+    setDeleteAllOpen(false);
     setView('editor');
   };
 
@@ -617,9 +651,7 @@ export default function App() {
 
   useEffect(() => {
     const init = async () => {
-      const freshId = `note-${Date.now()}`;
-      const now = new Date().toISOString();
-      const freshNote = { id: freshId, title: 'Untitled Note', folder: '', content: '', createdAt: now, updatedAt: now };
+      const launchOptionsPromise = loadLaunchOptions();
 
       try {
         const [storedSettings, storedThemes] = await Promise.all([
@@ -645,17 +677,30 @@ export default function App() {
         setHasLoadedSettings(true);
       }
 
+      let storedNotes = [];
       try {
-        const storedNotes = await loadNotesFromDisk();
-        const mergedNotes = [freshNote, ...storedNotes];
-        setNotes(mergedNotes);
-        setActiveNoteId(freshId);
+        storedNotes = await loadNotesFromDisk();
       } catch (error) {
         // Keep app usable even if note loading fails.
         console.error('Failed to load notes from disk:', error);
-        setNotes([freshNote]);
-        setActiveNoteId(freshId);
       }
+      const { scratchpad } = await launchOptionsPromise;
+
+      // No await from here to setNotes: a `--scratchpad` relaunch handled before
+      // this point is in scratchBeforeLoadRef, a later one lands on top of these notes.
+      notesPlacedRef.current = true;
+      // Launched with `--scratchpad` (or relaunched so while loading): the note
+      // it opens on is a scratch note instead of the usual empty one.
+      let freshNote;
+      if (scratchpad || scratchBeforeLoadRef.current) {
+        freshNote = createScratchNote();
+        setView('editor');
+      } else {
+        const now = new Date().toISOString();
+        freshNote = { id: `note-${Date.now()}`, title: 'Untitled Note', folder: '', content: '', createdAt: now, updatedAt: now };
+      }
+      setNotes([freshNote, ...storedNotes]);
+      setActiveNoteId(freshNote.id);
 
       setHasLoadedNotes(true);
       // Settings + notes are loaded — render the app now. The syntax
@@ -680,8 +725,9 @@ export default function App() {
 
   useEffect(() => {
     if (!hasLoadedNotes) return;
-    const notesToPersist = notes.filter(shouldPersistNote);
-    saveNotesToDisk(notesToPersist).catch((error) => {
+    // Scratch notes are never written; their contents keep their assets alive.
+    const { notes: notesToPersist, referencedContent } = splitNotesForSave(notes);
+    saveNotesToDisk(notesToPersist, referencedContent).catch((error) => {
       console.error('Failed to persist notes:', error);
     });
   }, [notes, hasLoadedNotes]);
@@ -712,6 +758,40 @@ export default function App() {
       })
       .catch((error) => {
         console.error('Failed to register the close handler:', error);
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // `quicknote --scratchpad` while QuickNote is running: that second launch
+  // exits and this instance gets the event (src-tauri/src/lib.rs).
+  useEffect(() => {
+    let disposed = false;
+    let unlisten = null;
+    const handleScratchpad = () => {
+      if (!notesPlacedRef.current) {
+        scratchBeforeLoadRef.current = true;
+        return;
+      }
+      openScratchNote();
+    };
+
+    // Promise.resolve() first so a non-Tauri environment rejects instead of throwing.
+    Promise.resolve()
+      .then(() => listen('quicknote://scratchpad', handleScratchpad))
+      .then((stopListening) => {
+        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to listen for scratchpad launches:', error);
       });
 
     return () => {
@@ -752,8 +832,10 @@ export default function App() {
       setFilterQuery('');
       lastMenuOpenTime.current = Date.now();
       setNotes((prev) => {
+        // A blank note is dropped on the way out. Written scratch notes stay in
+        // this session's list (they're gone after quitting).
         const active = prev.find((note) => note.id === activeNoteId);
-        if (!active || shouldPersistNote(active)) {
+        if (!active || !isBlankNote(active)) {
           return prev;
         }
 
@@ -805,12 +887,25 @@ export default function App() {
       setRenameOpen(false);
     };
 
+    // The palette's `keep`: the open scratch note becomes a regular note, saved
+    // to the vault from now on (its assets stay where they are, still referenced).
+    const keepScratch = () => {
+      const scratchNote = notes.find((note) => note.id === activeNoteId && note.scratch);
+      if (!scratchNote) return;
+      const kept = keepScratchNote(scratchNote);
+      setNotes((prev) => prev.map((note) => (note.id === scratchNote.id ? kept : note)));
+      setActiveNoteId(kept.id);
+      // An empty one only reaches the vault once there is something in it.
+      toast(shouldPersistNote(kept) ? 'Scratchpad saved to vault' : 'Scratchpad kept — it saves once it has content');
+    };
+
     window.addEventListener('quicknote:go-menu', openMenu);
     window.addEventListener('quicknote:open-rename', openRename);
     window.addEventListener('quicknote:rename-note', openRename);
     window.addEventListener('quicknote:rename-submit', renameNote);
     window.addEventListener('quicknote:open-settings', handleOpenSettings);
     window.addEventListener('quicknote:open-note-link', openNoteLink);
+    window.addEventListener('quicknote:keep-scratch', keepScratch);
     return () => {
       window.removeEventListener('quicknote:go-menu', openMenu);
       window.removeEventListener('quicknote:open-rename', openRename);
@@ -818,6 +913,7 @@ export default function App() {
       window.removeEventListener('quicknote:rename-submit', renameNote);
       window.removeEventListener('quicknote:open-settings', handleOpenSettings);
       window.removeEventListener('quicknote:open-note-link', openNoteLink);
+      window.removeEventListener('quicknote:keep-scratch', keepScratch);
     };
   }, [notes, activeNoteId, renameValue, view, previousView]);
 
@@ -1184,7 +1280,10 @@ export default function App() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="flex-1 text-left min-w-0">
-                      <div className="text-sm text-zinc-200">{note.folder ? `${note.folder}/${note.title}` : note.title}</div>
+                      <div className="text-sm text-zinc-200">
+                        {note.folder ? `${note.folder}/${note.title}` : note.title}
+                        {note.scratch && <span className="qn-pill">scratch</span>}
+                      </div>
                       {isArmed ? (
                         <div className="text-xs text-zinc-500 truncate">Press d again to delete · Esc to cancel</div>
                       ) : !hasContent ? (

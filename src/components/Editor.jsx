@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import CommandPalette from './CommandPalette';
+import CommandPalette, { COMMANDS, KEEP_COMMAND } from './CommandPalette';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { highlight, isHighlighterReady } from '../lib/shiki';
@@ -2436,10 +2436,20 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   }, [editingBlock]);
 
   // Opening a note (first mount or switching notes) starts at the end. Declared
-  // after the content effect so this frame runs after its caret restore.
+  // after the content effect so this frame runs after its caret restore. A note
+  // opened from outside (a `--scratchpad` relaunch) doesn't inherit a palette or
+  // block editor left open on the previous one.
   useEffect(() => {
     savedCaretRef.current = null;
     closeAutocomplete();
+    setCmdOpen(false);
+    setHelpOpen(false);
+    setHelpDetail(null);
+    markerRef.current?.remove();
+    markerRef.current = null;
+    setEditingBlock(null);
+    setEditingBlockElement(null);
+    setBlockContent('');
     const frame = requestAnimationFrame(() => focusEditorAtEnd());
     return () => cancelAnimationFrame(frame);
   }, [currentNote?.id]);
@@ -3220,6 +3230,10 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         className="qn-editor-surface w-full h-full overflow-y-auto subtle-scrollbar outline-none text-sm leading-relaxed p-6 whitespace-pre-wrap break-words"
       />
 
+      {currentNote?.scratch && (
+        <div className="qn-pill qn-scratch-pill">Scratchpad · not saved</div>
+      )}
+
       <div className="qn-drop-overlay" data-visible={dropActive} aria-hidden="true">
         Drop to add as blocks
       </div>
@@ -3362,7 +3376,13 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       <CommandPalette
         open={cmdOpen}
         setOpen={setCmdOpen}
+        commands={currentNote?.scratch ? [KEEP_COMMAND, ...COMMANDS] : COMMANDS}
         onCommand={(id) => {
+          if (id === 'keep') {
+            window.dispatchEvent(new CustomEvent('quicknote:keep-scratch'));
+            return;
+          }
+
           if (id === 'copyall') {
             navigator.clipboard.writeText(content || '');
             return;

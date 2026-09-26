@@ -1,9 +1,21 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-use tauri::{LogicalSize, Manager, Size, WebviewWindow};
+use tauri::{Emitter, LogicalSize, Manager, Size, WebviewWindow};
 
+// Opens a temporary note that is never written to the vault.
+const SCRATCHPAD_ARG: &str = "--scratchpad";
+
+#[derive(serde::Serialize)]
+struct LaunchOptions {
+    scratchpad: bool,
+}
+
+// How this process was launched; the frontend asks once, at startup.
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn launch_options() -> LaunchOptions {
+    LaunchOptions {
+        // args_os: a non-Unicode argument must not panic the command.
+        scratchpad: std::env::args_os().any(|arg| arg == SCRATCHPAD_ARG),
+    }
 }
 
 #[tauri::command]
@@ -102,6 +114,19 @@ fn startup_window_size(window: &WebviewWindow) -> (f64, f64) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First plugin, as the plugin requires. A second launch never opens a
+        // second window (two processes would race on the vault): it exits and
+        // hands its arguments to this instance, which comes to the front.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            if args.iter().any(|arg| arg == SCRATCHPAD_ARG) {
+                let _ = app.emit("quicknote://scratchpad", ());
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init()) // Register the FS plugin
         .setup(|app| {
@@ -114,7 +139,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, quit_app, open_notes_folder])
+        .invoke_handler(tauri::generate_handler![launch_options, quit_app, open_notes_folder])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

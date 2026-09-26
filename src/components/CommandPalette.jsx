@@ -11,9 +11,12 @@ export const COMMANDS = [
   { id: 'help', label: 'help', hint: 'Help Menu' }
 ];
 
-// Commands whose own flow (or Task 6's `keep`) already puts focus where it
-// belongs; the palette's Enter path skips the `quicknote:focus-editor`
-// dispatch for these ids.
+// Listed first in the editor's palette while the open note is a scratch note.
+export const KEEP_COMMAND = { id: 'keep', label: 'keep', hint: 'Save scratchpad to vault' };
+
+// Commands whose own flow already puts focus where it belongs (`keep` gives the
+// note a new id, and the editor focuses a newly opened note itself); the
+// palette's Enter path skips the `quicknote:focus-editor` dispatch for these ids.
 export const NO_REFOCUS_COMMANDS = ['exit', 'rename', 'settings', 'deleteall', 'keep'];
 
 export default function CommandPalette({ open, setOpen, onCommand, commands = COMMANDS, title = 'Commands' }) {

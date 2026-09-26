@@ -270,6 +270,38 @@ body {
   border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
 }
 
+/* Small status label: `scratch` on menu rows, `Scratchpad · not saved` in the editor. */
+.qn-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--qn-border);
+  border-radius: 999px;
+  color: var(--qn-muted);
+  font-size: 0.65rem;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.qn-note-row .qn-pill {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+/* Top-right of the editor: inside the note's top padding (p-6, so it never
+   covers the first line), clear of the scrollbar, and click-through. Opaque
+   so text scrolled beneath it stays out of the way. */
+.qn-scratch-pill {
+  position: absolute;
+  top: 4px;
+  right: 16px;
+  z-index: 20; /* above the note, below the drop overlay (30) */
+  background: var(--qn-bg);
+  pointer-events: none;
+  user-select: none;
+}
+
 .qn-editor {
   font-family: var(--qn-ui-font);
 }
