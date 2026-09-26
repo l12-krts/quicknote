@@ -50,8 +50,8 @@ export function deriveNoteTitle(content) {
 }
 
 // The text after the title line, blocks shown as [type], joined with ' · '.
-// Reads lines only until the preview is past `maxLength`, so a long note costs
-// no more than a short one.
+// Reads lines only until the preview is past `maxLength`, so a long note is not
+// read to its end (the result is the same as building the whole preview).
 export function notePreviewText(content, maxLength = 90) {
   const text = String(content || '');
   const parts = [];
