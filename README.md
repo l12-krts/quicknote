@@ -43,7 +43,7 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 - `Space` or `Enter` right after a complete `:keyword` — Open that block's editor directly
 - `Tab` — Insert/commit the open block; `Esc` cancels it
 - `Ctrl + Enter` — Edit the block chip next to the caret, or open a `[[note link]]`
-- `Ctrl + O` — Open a chip's link/file with its default app or browser (an executable is revealed in its folder instead of being run)
+- `Ctrl + O` — Open a chip's link in the browser, or its attached file with its default app — only for document and media types; any other file is shown in its folder instead (see "Opening attachments" below)
 - `Ctrl + Shift + O` — Always show the chip's file in its folder
 - `Ctrl + Shift + V` — Paste as plain text, skipping link/file auto-conversion
 
@@ -64,17 +64,21 @@ Type `:` to open the block autocomplete, or type a full keyword and press `Enter
 - `:pie` — Pie chart
 - `:table` — Table with formulas (see below)
 - `:checklist` — Checklist
-- `:spoiler` (`:spoler`) — Collapsible section
+- `:spoiler` (`:spoler`) — Collapsible section (its body is Markdown; raw HTML is shown as text)
 - `:link` — Link
 - `:image` (`:img`) — Image (a picked file or a URL)
 - `:video` — Video (a picked file, a direct URL, or a YouTube link — rendered as a privacy-friendly embed)
 - `:file` — Attach a file
 - `:doc` (`:document`) — PDF / Word document (PDFs preview inline)
 - `:embed` — Embed a webpage (sandboxed iframe)
-- `:md` (`:markdown`) — Markdown block
+- `:md` (`:markdown`) — Markdown block (raw HTML is shown as text, and links only keep `http(s)`, `mailto` and `#` targets)
 - `:separator` (`:sep`, `:seperator`) — Horizontal separator
 
 Once the block editor opens, enter content and press `Tab` to insert it (`Esc` cancels). Image / video / file / doc blocks add a "Pick…" button (`Ctrl+O`) to attach a local file instead of typing a URL; `Backspace`/`Delete` clears a picked file.
+
+### Opening attachments
+
+A chip's "open" action (or `Ctrl + O`) opens an attached file with its default app only for these types: `pdf`, images (`png jpg jpeg gif webp svg bmp avif ico`), audio (`mp3 wav flac ogg m4a aac`), video (`mp4 webm mov m4v ogv mkv avi`), text (`txt md csv json log`) and office documents (`docx xlsx pptx odt ods odp odf`). Any other file — programs, scripts, shortcuts, older Office formats like `doc` or `rtf`, unknown types — is shown selected in its folder instead, so nothing in a note can ever run a program. Only files inside the vault's `.assets` folders can be opened this way; "show in folder" (`Ctrl + Shift + O`) works for any attachment.
 
 Table cells starting with `=` are formulas: cell refs (`A1`), ranges (`A1:B3`), `+ - * / % ^`, comparisons, `&& || !`, and `SUM AVG/AVERAGE MIN MAX COUNT PRODUCT MEDIAN MOD ABS ROUND FLOOR CEIL INT SQRT POW IF AND OR NOT`. Insert a reference into a formula by typing it (`A2`) or clicking a cell while editing the formula.
 

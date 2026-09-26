@@ -4,7 +4,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { highlight, isHighlighterReady } from '../lib/shiki';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { marked } from 'marked';
+import { renderSafeMarkdown } from '../lib/safeMarkdown';
 import { copyAssetToNoteFolder } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
@@ -139,20 +139,18 @@ function asAssetSrc(value) {
 }
 
 // Open a chip's target outside the webview (target="_blank" does nothing in
-// Tauri): URLs in the system browser, asset files with their default app.
-// Programs and scripts are never run — they are shown in their folder instead.
+// Tauri): URLs in the system browser, attachments through the `open_asset`
+// command (src-tauri/src/lib.rs). Its allow-list alone decides: documents and
+// media open with their default app, anything else (programs, scripts,
+// unknown types) is shown in its folder instead, and paths outside the
+// vault's `.assets` folders are refused.
 async function openBlockTarget(target) {
   if (!target) return;
-  if (target.kind === 'path' && isExecutablePath(target.value)) {
-    toast('Programs are shown in their folder, not run.');
-    await revealBlockTarget(target);
-    return;
-  }
   try {
     if (target.kind === 'url') {
       await invoke('plugin:opener|open_url', { url: target.value });
-    } else {
-      await invoke('plugin:opener|open_path', { path: target.value });
+    } else if (await invoke('open_asset', { path: target.value }) === 'revealed') {
+      toast("Shown in folder — this file type isn't opened directly");
     }
   } catch (error) {
     console.error('Failed to open block target:', error);
@@ -346,7 +344,7 @@ function createGraphSvg(value) {
       <line x1="${padding}" y1="${zeroY}" x2="${width - padding}" y2="${zeroY}" stroke="#3f3f46" stroke-width="1"/>
       <line x1="${zeroX}" y1="${padding}" x2="${zeroX}" y2="${height - padding}" stroke="#3f3f46" stroke-width="1"/>
       <polyline fill="none" stroke="#60a5fa" stroke-width="2" points="${polyline}"/>
-      <text x="12" y="18" fill="#a1a1aa" font-size="11">y=${String(value || '').replace(/^y\s*=\s*/i, '')}</text>
+      <text x="12" y="18" fill="#a1a1aa" font-size="11">y=${escapeSvgText(String(value || '').replace(/^y\s*=\s*/i, ''))}</text>
     </svg>
   `;
 }
@@ -421,26 +419,10 @@ function formatChecklistLine({ checked, text }) {
   return `- [${checked ? 'x' : ' '}] ${text || ''}`;
 }
 
+// md / spoiler bodies: raw HTML shows as text and only web / mail / in-page
+// links survive (lib/safeMarkdown.js), since the result goes into innerHTML.
 function renderMarkdownWithHighlighting(markdownText) {
-  const renderer = new marked.Renderer();
-
-  renderer.code = (...args) => {
-    let code = '';
-    let lang = '';
-
-    const [first, second] = args;
-    if (first && typeof first === 'object') {
-      code = first.text || '';
-      lang = first.lang || '';
-    } else {
-      code = first || '';
-      lang = second || '';
-    }
-
-    return highlight(code, lang || undefined);
-  };
-
-  return marked.parse(markdownText || '', { gfm: true, breaks: true, renderer });
+  return renderSafeMarkdown(markdownText, { highlightCode: highlight });
 }
 
 // "open" / "show in folder" links for file and doc chips. The editor's delegated

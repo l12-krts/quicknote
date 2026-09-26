@@ -70,8 +70,9 @@ export function headingBreakText(textSoFar, contentFollows) {
 
 // ---- Executables -------------------------------------------------------------
 
-// Opening one of these hands it to the OS, which would run it. Attachments copied
-// in lose Mark-of-the-Web, so nothing would warn first.
+// Display only: the file chip shows these with the EXE glyph. What an "open"
+// actually does is decided by the `open_asset` command's allow-list in
+// src-tauri/src/lib.rs (anything not on it is shown in its folder, not run).
 export const EXECUTABLE_EXTENSIONS = new Set([
   'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'msc', 'lnk',
   'reg', 'jar', 'app', 'sh', 'run', 'appimage', 'desktop', 'cpl', 'pif', 'url', 'appref-ms', 'chm',

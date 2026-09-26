@@ -167,7 +167,7 @@ test('toExternalUrl mirrors the link chip href rules', () => {
   assert.equal(toExternalUrl('   '), null);
 });
 
-// ---- executables are never opened --------------------------------------------
+// ---- executable glyph (display only; open_asset in lib.rs decides what opens) --
 
 const RULED_EXTENSIONS = [
   'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'msc', 'lnk',
@@ -222,7 +222,7 @@ test('ordinary documents and media are not executable', () => {
   assert.equal(isExecutablePath(null), false);
 });
 
-test('asset URLs arrive decoded to a path, which is then checked', () => {
+test('asset URLs arrive decoded to a path, whose name is what counts', () => {
   const path = 'C:\\notes\\N.assets\\1-installer.msi';
   const target = getBlockOpenTarget('file', `http://asset.localhost/${encodeURIComponent(path)}`);
   assert.deepEqual(target, { kind: 'path', value: path });
