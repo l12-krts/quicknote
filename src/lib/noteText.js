@@ -1,8 +1,6 @@
 // Pure text helpers for note titles and menu previews. No Tauri or DOM imports,
 // so Node can test them.
-
-// Same token grammar as storage/Editor: type+block{<content with '}' escaped as '\}'>}.
-export const BLOCK_TOKEN_REGEX = /([a-z]+)\+block\{((?:\\}|[^}])*)\}/g;
+import { BLOCK_TOKEN_REGEX } from './blockTokens.js';
 
 const UNTITLED = 'Untitled Note';
 

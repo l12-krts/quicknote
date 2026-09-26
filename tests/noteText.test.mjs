@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK_TOKEN_REGEX, cleanLine, deriveNoteTitle, notePreviewText } from '../src/lib/noteText.js';
+import { BLOCK_TOKEN_REGEX, formatBlockToken } from '../src/lib/blockTokens.js';
+import { cleanLine, deriveNoteTitle, notePreviewText } from '../src/lib/noteText.js';
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const TABLE_TOKEN = 'table+block{{"header":true,"rows":[["Item","Cost / unit"],["Tea","=A2/2"]]\\}}';
@@ -9,6 +10,12 @@ test('BLOCK_TOKEN_REGEX matches serialized block tokens', () => {
   assert.ok(BLOCK_TOKEN_REGEX.global);
   const matches = [...`a ${TABLE_TOKEN} b code+block{x\\}y}`.matchAll(BLOCK_TOKEN_REGEX)].map((m) => m[1]);
   assert.deepEqual(matches, ['table', 'code']);
+});
+
+test('a block ending in a backslash does not hide the lines after it', () => {
+  const content = `Title\n${formatBlockToken('math', 'x = 1 \\')} after\nnext line ${formatBlockToken('link', 'https://example.com')}`;
+  assert.equal(notePreviewText(content, 500), '[math] after · next line [link]');
+  assert.equal(deriveNoteTitle(`${formatBlockToken('code', 'C:\\dir\\')}\nReal title}`), 'Real title}');
 });
 
 test('a markdown heading first line becomes the title', () => {

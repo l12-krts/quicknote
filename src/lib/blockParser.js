@@ -1,5 +1,11 @@
+// Legacy helper (the editor parses tokens itself); the token grammar comes
+// from blockTokens.js like everywhere else.
+import { blockTokenRegex } from './blockTokens.js';
+
+const LEGACY_BLOCK_TYPES = 'code|latex|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown';
+
 export function parseBlockInput(text) {
-  const regex = /(code|latex|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{([\s\S]*?)\}$/;
+  const regex = new RegExp(`${blockTokenRegex(LEGACY_BLOCK_TYPES).source}$`);
   const match = text.match(regex);
   if (!match) return null;
 
@@ -11,7 +17,7 @@ export function parseBlockInput(text) {
 
 // Parse entire content and split into segments (text and blocks)
 export function parseContent(content) {
-  const blockRegex = /(code|latex|math|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{([^\}]*)\}/g;
+  const blockRegex = blockTokenRegex(LEGACY_BLOCK_TYPES);
   const segments = [];
   let lastIndex = 0;
   let match;

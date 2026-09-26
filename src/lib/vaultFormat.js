@@ -1,5 +1,6 @@
 // Pure helpers for the on-disk vault format: file naming, note (de)serialization
 // and asset reference extraction. No Tauri or DOM imports, so Node can test them.
+import { BLOCK_TOKEN_REGEX, unescapeBlockContent } from './blockTokens.js';
 
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const METADATA_COMMENT = /^<!--\s*quicknote:\s*([\s\S]*?)-->[ \t]*\n?/;
@@ -109,13 +110,10 @@ export function extractAssetsFromContent(content) {
   // Match any block; an asset is any block whose JSON payload carries a
   // relativePath (image, img, video, file, doc, ...). Keeping this type-agnostic
   // means new block types automatically participate in asset cleanup.
-  const BLOCK_REGEX = /([a-z]+)\+block\{((?:\\}|[^}])*)\}/g;
-  const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
   const assets = new Set();
-  let match;
 
-  while ((match = BLOCK_REGEX.exec(content)) !== null) {
-    const blockContent = match[2].replace(/\\}/g, '}').replaceAll(BLOCK_NEWLINE_TOKEN, '\n');
+  for (const match of String(content || '').matchAll(BLOCK_TOKEN_REGEX)) {
+    const blockContent = unescapeBlockContent(match[2]);
     try {
       const data = JSON.parse(blockContent);
       if (data && data.relativePath) {

@@ -132,6 +132,8 @@ Each note is one `.md` file (named after its title, nested under its folder if i
 Regular Markdown from here on — headings, lists, blocks, ...
 ```
 
+Blocks are stored inline as `type+block{…}`; inside the braces `}` is written as `\}`, a line break as `__QN_BLOCK_NL__`, and backslashes at the very end of a block as `__QN_BLOCK_BS__` (so a block ending in `\`, like a Windows folder path, can't swallow the text after it).
+
 A note's attachments live beside it in a `<title>.assets` folder. Settings and custom themes are stored as JSON in the same vault folder (`vault/settings.json`, `vault/themes.json`).
 
 ## Development

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { formatBlockToken } from '../src/lib/blockTokens.js';
 import {
   disambiguateRelativePath,
   encodeNoteFile,
@@ -181,6 +182,12 @@ test('extractAssetsFromContent finds relativePath in JSON blocks with escaped br
     [...extractAssetsFromContent(content)].sort(),
     ['vault/notes/A.assets/1-a.png', 'vault/notes/B.assets/2-b.pdf']
   );
+});
+
+test('an asset after a block ending in a backslash is still found', () => {
+  const image = formatBlockToken('image', JSON.stringify({ src: 'x', relativePath: 'vault/notes/A.assets/1-a.png' }));
+  const content = `${formatBlockToken('code', 'cd C:\\dir\\')}\nsome text }\n${image}`;
+  assert.deepEqual([...extractAssetsFromContent(content)], ['vault/notes/A.assets/1-a.png']);
 });
 
 test('noteTimestamp prefers updatedAt, then createdAt, then 0', () => {

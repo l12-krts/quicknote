@@ -229,7 +229,7 @@ test('canonicalBlockType collapses aliases to the canonical type', () => {
 // separate list that must keep reading old alias tokens (latex, markdown).
 test('BLOCK_REGEX reads every canonical type and the old alias tokens', () => {
   const source = readFileSync(new URL('../src/components/Editor.jsx', import.meta.url), 'utf8');
-  const types = source.match(/const BLOCK_REGEX = \/\(([^)]+)\)\\\+block/)[1].split('|');
+  const types = source.match(/const BLOCK_REGEX = blockTokenRegex\('([^']+)'\)/)[1].split('|');
   for (const { type } of BLOCK_COMMANDS) assert.ok(types.includes(type), type);
   assert.ok(types.includes('latex'));
   assert.ok(types.includes('markdown'));

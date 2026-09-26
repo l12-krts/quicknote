@@ -37,10 +37,18 @@ import {
   resolveTransfer
 } from '../lib/contentConvert';
 
+import {
+  blockTokenRegex,
+  formatBlockToken,
+  keepBlockTokensOnOneLine,
+  unescapeBlockContent
+} from '../lib/blockTokens';
+
 import { IoTrash } from 'react-icons/io5';
 
-const BLOCK_REGEX = /(code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown)\+block\{((?:\\}|[^}])*)\}/g;
-const BLOCK_NEWLINE_TOKEN = '__QN_BLOCK_NL__';
+// Saved tokens of the block types the editor renders (old aliases included).
+// The token grammar itself (escaping, content pattern) is lib/blockTokens.js.
+const BLOCK_REGEX = blockTokenRegex('code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown');
 
 // The `:keyword` names that open the modal editor (BLOCK_COMMAND_PATTERN) and
 // that insert a separator directly (SEPARATOR_COMMAND_PATTERN, `:sep` and
@@ -115,18 +123,6 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-quote', label: '> quote', insert: '> ' },
   { id: 'cheat-paste', label: 'paste or drop a link/file → block' }
 ];
-
-function escapeBlockContent(value) {
-  return String(value || '')
-    .replace(/\n/g, BLOCK_NEWLINE_TOKEN)
-    .replace(/}/g, '\\}');
-}
-
-function unescapeBlockContent(value) {
-  return String(value || '')
-    .replace(/\\}/g, '}')
-    .replaceAll(BLOCK_NEWLINE_TOKEN, '\n');
-}
 
 function asHref(value) {
   if (!value) return '#';
@@ -908,10 +904,8 @@ function createBlockChip(type, value) {
 }
 
 function parseInlineNodes(text) {
-  BLOCK_REGEX.lastIndex = 0;
   const nodes = [];
   let lastIndex = 0;
-  let match;
 
   const parseInlineMarkdownText = (value) => {
     const source = String(value || '');
@@ -956,12 +950,12 @@ function parseInlineNodes(text) {
     return inlineNodes;
   };
 
-  while ((match = BLOCK_REGEX.exec(text)) !== null) {
+  for (const match of text.matchAll(BLOCK_REGEX)) {
     if (match.index > lastIndex) {
       parseInlineMarkdownText(text.slice(lastIndex, match.index)).forEach((node) => nodes.push(node));
     }
     nodes.push(createBlockChip(match[1], unescapeBlockContent(match[2])));
-    lastIndex = BLOCK_REGEX.lastIndex;
+    lastIndex = match.index + match[0].length;
   }
 
   if (lastIndex < text.length) {
@@ -973,10 +967,7 @@ function parseInlineNodes(text) {
 
 function parseContentToNodes(content) {
   const normalized = String(content || '').replace(/\r\n?/g, '\n');
-  const safeContent = normalized.replace(BLOCK_REGEX, (_full, type, blockContent) => {
-    const escapedNewlines = String(blockContent || '').replace(/\n/g, BLOCK_NEWLINE_TOKEN);
-    return `${type}+block{${escapedNewlines}}`;
-  });
+  const safeContent = keepBlockTokensOnOneLine(normalized, BLOCK_REGEX);
   const lines = safeContent.split('\n');
   const nodes = [];
   let index = 0;
@@ -1111,8 +1102,7 @@ function serializeEditor(root) {
     const el = node;
     const blockType = el.getAttribute('data-block-type');
     if (blockType) {
-      const blockContent = el.getAttribute('data-block-content') || '';
-      result += `${blockType}+block{${escapeBlockContent(blockContent)}}`;
+      result += formatBlockToken(blockType, el.getAttribute('data-block-content') || '');
       return;
     }
 
