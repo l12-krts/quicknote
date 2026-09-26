@@ -7,6 +7,7 @@ import {
   MAX_BLOCK_SUGGESTIONS,
   SEPARATOR_COMMAND_PATTERN,
   canonicalBlockType,
+  enterAcceptType,
   matchBlockCommands,
   matchCommandQuery
 } from '../src/lib/blockCommands.js';
@@ -133,6 +134,36 @@ test('no colon, no query', () => {
   assert.equal(matchCommandQuery(''), null);
   assert.equal(matchCommandQuery(undefined), null);
   assert.equal(matchCommandQuery('plain text'), null);
+});
+
+// ---- What Enter accepts ---------------------------------------------------------
+
+const popover = (query, selected = 0, navigated = false) => ({ query, items: matchBlockCommands(query), selected, navigated });
+
+test('Enter does not accept a suggestion for ordinary text ending in a colon word', () => {
+  // `Liste :`, `that's funny :p`, `:s`, `:d`, `:c` — Enter must make a new line.
+  for (const query of ['', 'p', 's', 'd', 'c', 'co', 'imag', 'spoi', 'mark']) {
+    assert.equal(enterAcceptType(popover(query)), null, query);
+  }
+});
+
+test('Enter accepts the exact name or alias that was typed', () => {
+  assert.equal(enterAcceptType(popover('code')), 'code');
+  assert.equal(enterAcceptType(popover('doc')), 'doc');
+  assert.equal(enterAcceptType(popover('document')), 'doc');
+  assert.equal(enterAcceptType(popover('img')), 'image');
+  assert.equal(enterAcceptType(popover('latex')), 'math');
+  assert.equal(enterAcceptType(popover('markdown')), 'md');
+  assert.equal(enterAcceptType(popover('md')), 'md');
+  assert.equal(enterAcceptType(popover('sep')), 'separator');
+  assert.equal(enterAcceptType(popover('pie')), 'pie');
+});
+
+test('once the selection was moved, Enter accepts the selected suggestion', () => {
+  assert.equal(enterAcceptType(popover('', 0, true)), 'code');
+  assert.equal(enterAcceptType(popover('', 2, true)), 'graph');
+  assert.equal(enterAcceptType(popover('s', 1, true)), 'separator');
+  assert.equal(enterAcceptType(popover('c', 1, true)), 'checklist');
 });
 
 // ---- The Enter/Space trigger accepts the same names ---------------------------

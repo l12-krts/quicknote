@@ -20,6 +20,7 @@ import {
   BLOCK_COMMAND_PATTERN,
   SEPARATOR_COMMAND_PATTERN,
   canonicalBlockType,
+  enterAcceptType,
   matchBlockCommands,
   matchCommandQuery
 } from '../lib/blockCommands';
@@ -67,7 +68,7 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-block', label: 'tab insert block' },
   { id: 'noop-autocomplete', label: ': block suggestions (at a word start)' },
   { id: 'noop-autocomplete-move', label: 'arrowdown / arrowup or ctrl+j / ctrl+k next / previous suggestion' },
-  { id: 'noop-autocomplete-insert', label: 'tab or enter insert suggestion · esc close suggestions' },
+  { id: 'noop-autocomplete-insert', label: 'tab insert suggestion (enter once picked with arrows) · esc close suggestions' },
   { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
   { id: 'noop-open-block', label: 'ctrl+o open block target' },
   { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
@@ -2028,7 +2029,8 @@ export default function Editor({ content, setContent, currentNote }) {
   const savedCaretRef = useRef(null);
   const overlayOpenRef = useRef(false);
   const caretAdjacentRef = useRef(null);
-  // The `:` block autocomplete while open: { query, items, selected, anchor }.
+  // The `:` block autocomplete while open: { query, items, selected, navigated,
+  // anchor } — `navigated`: the selection was moved since the query last changed.
   // Mirrored in a ref for the keydown / selectionchange handlers.
   const [autocomplete, setAutocomplete] = useState(null);
   const autocompleteRef = useRef(null);
@@ -2114,11 +2116,13 @@ export default function Editor({ content, setContent, currentNote }) {
       closeAutocomplete();
       return;
     }
+    // A new query starts again from the first, not yet picked, suggestion.
+    const sameQuery = current?.query === token.query;
     setAutocompleteState({
       query: token.query,
       items,
-      // A new query starts again from the first suggestion.
-      selected: current?.query === token.query ? current.selected : 0,
+      selected: sameQuery ? current.selected : 0,
+      navigated: sameQuery ? current.navigated : false,
       anchor
     });
   };
@@ -2487,14 +2491,26 @@ export default function Editor({ content, setContent, currentNote }) {
       if (step) {
         e.preventDefault();
         const count = suggestions.items.length;
-        setAutocompleteState({ ...suggestions, selected: (suggestions.selected + step + count) % count });
+        setAutocompleteState({ ...suggestions, selected: (suggestions.selected + step + count) % count, navigated: true });
         return;
       }
 
-      if (plain && (e.key === 'Tab' || e.key === 'Enter')) {
+      if (plain && e.key === 'Tab') {
         e.preventDefault();
         acceptAutocomplete(suggestions.items[suggestions.selected].type);
         return;
+      }
+
+      // Enter accepts only a picked suggestion or an exact `:name`: text such as
+      // `Liste :` or `:p` must still get its new line (below) — see enterAcceptType.
+      if (plain && e.key === 'Enter') {
+        const type = enterAcceptType(suggestions);
+        if (type) {
+          e.preventDefault();
+          acceptAutocomplete(type);
+          return;
+        }
+        closeAutocomplete();
       }
 
       // Closes the suggestions only (leaves the typed text); never the notes menu.

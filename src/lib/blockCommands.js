@@ -48,6 +48,16 @@ export function canonicalBlockType(name) {
   return CANONICAL_TYPES.get(name) ?? name;
 }
 
+// The block type Enter accepts in the open `:` autocomplete, or null to leave
+// Enter to the editor (a new line). Ordinary text can end in a word-start colon
+// (`Liste :`, `:p`), so Enter only accepts the suggestion the user picked with
+// the arrows (`navigated`, reset when the query changes) or the command the
+// typed query names exactly (`:code`, `:img`, `:sep`). Tab always accepts.
+export function enterAcceptType({ query, items, selected, navigated }) {
+  if (navigated) return items[selected]?.type ?? null;
+  return CANONICAL_TYPES.get(query) ?? null;
+}
+
 // The commands whose name or any alias starts with `query`, in list order,
 // at most MAX_BLOCK_SUGGESTIONS. An empty query lists the first ones.
 export function matchBlockCommands(query) {
