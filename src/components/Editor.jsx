@@ -1273,6 +1273,20 @@ function setCaretInTextNode(textNode, offset) {
   selection.addRange(range);
 }
 
+// Text typed into the note, leaving out block chips and [[note links]]: their
+// rendered text (KaTeX's TeX annotation `x_1`, code like `my_var`) is not raw
+// Markdown and must not force a re-render.
+function getTypedText(root) {
+  let text = '';
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.parentElement?.closest('[data-block-type], [data-note-link]')
+      ? NodeFilter.FILTER_REJECT
+      : NodeFilter.FILTER_ACCEPT)
+  });
+  while (walker.nextNode()) text += walker.currentNode.textContent || '';
+  return text;
+}
+
 function getCaretCharacterOffset(root) {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || !selection.isCollapsed || !root) return null;
@@ -2108,7 +2122,7 @@ export default function Editor({ content, setContent, currentNote }) {
       const hasHeadingMarkdown = /(^|\n)#{1,6}\s+/.test(content || '');
       const hasHeadingHtml = /<h[1-6]>[\s\S]*<\/h[1-6]>/i.test(content || '');
       const hasHeadingNodes = Boolean(editor.querySelector('h1,h2,h3,h4,h5,h6,[data-heading-level]'));
-      const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(editor.textContent || '');
+      const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(getTypedText(editor));
       if (((!hasHeadingMarkdown && !hasHeadingHtml) || hasHeadingNodes) && !hasRawInlineMarkdown) return;
     }
 
