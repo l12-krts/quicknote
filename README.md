@@ -12,7 +12,7 @@ QuickNote is a minimal Tauri desktop notes app tailored for programmers with an 
 - Markdown import/export
 - Paste and drag-and-drop: a link or file turns into the matching block automatically (toggle in Settings)
 - `--scratchpad`: a temporary note that's never saved to the vault unless you `keep` it
-- Five built-in themes plus a custom theme editor, adjustable UI/notes fonts, and a reduced-motion setting
+- Five built-in themes plus custom themes loaded from a JSON/Markdown file (Settings → Theme → "Load custom", see [docs/custom-themes.md](docs/custom-themes.md)), adjustable UI/notes fonts, and a reduced-motion setting
 
 ## Keyboard Shortcuts
 
@@ -37,7 +37,7 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 
 **Editor**
 
-- `Ctrl + R` or `F2` — Rename the current note
+- `Ctrl + R` or `F2` — Rename the current note (in the dialog: `Enter` saves, `Esc` cancels from anywhere in it, `Tab` cycles the field and the buttons, `←` / `→` or `h` / `l` move between the buttons; afterwards the caret is back where it was)
 - `Esc` — Back to the notes menu
 - `:` — Open the block autocomplete (see Block Commands below): arrows / `Ctrl+J` / `Ctrl+K` move the selection, `Tab` inserts the highlighted suggestion, `Enter` inserts only once you've picked one or typed an exact name, `Esc` closes it
 - `Space` or `Enter` right after a complete `:keyword` — Open that block's editor directly
@@ -107,7 +107,7 @@ Notes menu (`Ctrl + Space`):
 Pasting or dropping a single link, or one or more files, turns it into a block. Turn this off in Settings ("Convert pasted links and files into blocks"); `Ctrl+Shift+V` always pastes as plain text regardless of the setting.
 
 - A YouTube link (or a direct video URL) becomes a `video` block; an image URL becomes an `image` block; a PDF URL becomes a `doc` block; any other link becomes a `link` block.
-- A dropped/pasted file becomes an `image` or `video` block only if the webview can render it directly (`png jpg jpeg gif webp svg bmp avif ico` / `mp4 webm mov m4v ogv`); a PDF/DOC/DOCX/ODT/ODF becomes a `doc` block; everything else becomes a `file` block. Files over 100 MB are skipped.
+- A dropped/pasted file becomes an `image` or `video` block only if the webview can render it directly (`png jpg jpeg gif webp svg bmp avif ico` / `mp4 webm mov m4v ogv`); a PDF/DOC/DOCX/ODT/ODF/RTF becomes a `doc` block; everything else becomes a `file` block. Files over 100 MB are skipped.
 
 ## Scratchpad
 
@@ -138,7 +138,9 @@ Regular Markdown from here on — headings, lists, blocks, ...
 
 Blocks are stored inline as `type+block{…}`; inside the braces `}` is written as `\}`, a line break as `__QN_BLOCK_NL__`, and backslashes at the very end of a block as `__QN_BLOCK_BS__` (so a block ending in `\`, like a Windows folder path, can't swallow the text after it).
 
-A note's attachments live beside it in a `<title>.assets` folder. Settings and custom themes are stored as JSON in the same vault folder (`vault/settings.json`, `vault/themes.json`).
+A note's attachments live beside it in a `<title>.assets` folder.
+
+Notes are saved a moment after you stop typing (at least every 2 seconds while you keep typing), and right away when the window closes, is hidden or loses focus. A copy of all notes is also kept in the app's local storage: if the vault folder can't be read when QuickNote starts, you get that copy and a warning, and nothing is written to the vault until the next start (your edits stay in the local copy and are merged back in then). Settings and custom themes are stored as JSON in the same vault folder (`vault/settings.json`, `vault/themes.json`).
 
 ## Development
 
