@@ -3,8 +3,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Editor from './components/Editor';
 import CommandPalette from './components/CommandPalette';
+import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
+import { deriveNoteTitle } from './lib/noteText';
+import { toast } from './lib/toast';
 import {
+  flushNotes,
   loadAppSettingsFromDisk,
   loadNotesFromDisk,
   loadThemesFromDisk,
@@ -24,7 +28,7 @@ const BUILTIN_THEME_OPTIONS = [
 ];
 
 const CUSTOM_THEME_STORAGE_KEY = 'quicknote-custom-theme';
-const CUSTOM_THEME_KEYS = ['bg', 'surface', 'surface2', 'text', 'textSoft', 'muted', 'border', 'accent', 'accentSoft'];
+const CUSTOM_THEME_KEYS = ['bg', 'surface', 'surface2', 'text', 'textSoft', 'muted', 'border', 'accent', 'accentSoft', 'danger'];
 const DEFAULT_UI_FONT = '"Mulish", "Elms Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const DEFAULT_NOTES_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace';
 
@@ -213,12 +217,16 @@ function SettingsPage({
 
 export default function App() {
   const [notes, setNotes] = useState([{ id: 'note-1', title: 'Untitled Note', content: '' }]);
-  const notesRef = useRef(notes); // ADDED: Ref to hold the latest notes
+  // Latest notes for handlers registered once (the close/quit flush).
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
   const [activeNoteId, setActiveNoteId] = useState('note-1');
   const [view, setView] = useState('editor');
   const [previousView, setPreviousView] = useState('editor');
   const [isReady, setIsReady] = useState(false);
   const [hasLoadedNotes, setHasLoadedNotes] = useState(false);
+  const hasLoadedNotesRef = useRef(hasLoadedNotes);
+  hasLoadedNotesRef.current = hasLoadedNotes;
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
@@ -305,7 +313,8 @@ export default function App() {
       muted: objectValue.muted || objectValue['--qn-muted'],
       border: objectValue.border || objectValue['--qn-border'],
       accent: objectValue.accent || objectValue['--qn-accent'],
-      accentSoft: objectValue.accentSoft || objectValue.accent_soft || objectValue['--qn-accent-soft']
+      accentSoft: objectValue.accentSoft || objectValue.accent_soft || objectValue['--qn-accent-soft'],
+      danger: objectValue.danger || objectValue['--qn-danger']
     };
 
     if (!vars.bg || !vars.surface || !vars.text || !vars.accent) {
@@ -381,27 +390,24 @@ export default function App() {
     return hasCustomTitle || hasContent;
   };
 
+  // Persist the latest notes before the app goes away. Bounded, so a hung disk
+  // can never block closing forever.
+  const flushBeforeExit = async () => {
+    // Until notes have loaded the list is a placeholder; saving it would wipe the
+    // local safety-net copy.
+    if (hasLoadedNotesRef.current) {
+      saveNotesToDisk(notesRef.current.filter(shouldPersistNote));
+    }
+    await Promise.race([flushNotes(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  };
+
   const setActiveContent = (nextContent) => {
     setNotes((prev) =>
       prev.map((note) => {
         if (note.id === activeNoteId) {
           const updatedNote = { ...note, content: nextContent, updatedAt: new Date().toISOString() };
           if (!note.manuallyRenamed) {
-            const firstLine = nextContent.split('\n').find((l) => l.trim().length > 0) || '';
-            let newTitle = 'Untitled Note';
-
-            const headingMatch = firstLine.match(/^#{1,6}\s+(.*)$/);
-            const htmlHeadingMatch = firstLine.match(/^<h[1-6]>([\s\S]*)<\/h[1-6]>$/i);
-
-            if (headingMatch) {
-              newTitle = headingMatch[1].trim();
-            } else if (htmlHeadingMatch) {
-              newTitle = htmlHeadingMatch[1].replace(/<[^>]*>/g, '').trim();
-            } else if (firstLine) {
-              newTitle = firstLine.replace(/<[^>]*>/g, '').trim();
-            }
-
-            newTitle = newTitle.slice(0, 100) || 'Untitled Note';
+            const newTitle = deriveNoteTitle(nextContent);
             if (newTitle !== note.title) {
               updatedNote.title = newTitle;
             }
@@ -564,6 +570,63 @@ export default function App() {
     });
   }, [notes, hasLoadedNotes]);
 
+  // Flush pending saves whenever the window is asked to close (Ctrl+W, Alt+F4,
+  // the OS). Tauri destroys the window once this handler resolves.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten = null;
+    const handleCloseRequested = async () => {
+      try {
+        await flushBeforeExit();
+      } catch (error) {
+        console.error('Failed to flush notes before closing:', error);
+      }
+    };
+
+    // Promise.resolve() first so a non-Tauri environment rejects instead of throwing.
+    Promise.resolve()
+      .then(() => getCurrentWindow().onCloseRequested(handleCloseRequested))
+      .then((stopListening) => {
+        // StrictMode mounts effects twice; if this one was already cleaned up, detach now.
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to register the close handler:', error);
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // Tell the user when vault saves fail (at most every 15 s), and when they recover.
+  useEffect(() => {
+    let saveFailing = false;
+    let lastFailureToastAt = 0;
+    const handleSaveStatus = (event) => {
+      if (event.detail?.ok === false) {
+        saveFailing = true;
+        if (Date.now() - lastFailureToastAt >= 15000) {
+          lastFailureToastAt = Date.now();
+          toast("Couldn't save to the vault — a local copy is kept", { tone: 'error' });
+        }
+      } else if (event.detail?.ok === true && saveFailing) {
+        saveFailing = false;
+        toast('Vault saving recovered');
+      }
+    };
+
+    window.addEventListener('quicknote:save-status', handleSaveStatus);
+    return () => {
+      window.removeEventListener('quicknote:save-status', handleSaveStatus);
+    };
+  }, []);
+
   useEffect(() => {
     const openMenu = () => {
       setMenuCmdOpen(false);
@@ -644,7 +707,10 @@ export default function App() {
         if (event.shiftKey) {
           window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
         } else {
-          getCurrentWindow().close();
+          // Triggers the close-requested handler, which flushes saves first.
+          getCurrentWindow().close().catch((error) => {
+            console.error('Failed to close window:', error);
+          });
         }
       }
 
@@ -750,7 +816,7 @@ export default function App() {
     event.target.value = '';
 
     if (!parsed) {
-      window.alert('Could not parse custom theme file. See docs/custom-themes.md for format.');
+      toast('Could not parse custom theme file. See docs/custom-themes.md for format.', { tone: 'error' });
       return;
     }
 
@@ -763,7 +829,7 @@ export default function App() {
       await invoke('open_notes_folder');
     } catch (error) {
       console.error('Failed to open notes folder:', error);
-      window.alert('Could not open the notes folder.');
+      toast('Could not open the notes folder.', { tone: 'error' });
     }
   };
 
@@ -801,6 +867,7 @@ export default function App() {
           className="hidden"
           onChange={handleThemeFileChange}
         />
+        <Toaster />
       </div>
     );
   }
@@ -913,6 +980,8 @@ export default function App() {
             }
 
             if (id === 'quit') {
+              // quit_app exits immediately (no close-requested event), so flush first.
+              await flushBeforeExit();
               try {
                 await invoke('quit_app');
               } catch (invokeError) {
@@ -927,6 +996,7 @@ export default function App() {
             }
           }}
         />
+        <Toaster />
       </div>
     );
   }
@@ -979,6 +1049,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <Toaster />
     </div>
   );
 }

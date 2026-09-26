@@ -7,6 +7,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import { copyAssetToNoteFolder } from '../lib/storage';
+import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
 
 import { IoTrash } from 'react-icons/io5';
@@ -2032,7 +2033,7 @@ export default function Editor({ content, setContent, currentNote }) {
       requestAnimationFrame(() => blockInputRef.current?.focus());
     } catch (error) {
       console.error('Failed to copy asset into note folder:', error);
-      window.alert('Could not copy that file into the note folder.');
+      toast('Could not copy that file into the note folder.', { tone: 'error' });
     }
   };
 
