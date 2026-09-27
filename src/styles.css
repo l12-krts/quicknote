@@ -31,6 +31,7 @@
   --qn-danger: #f87171;
   --qn-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --qn-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --qn-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* iOS-like sheet curve (Ionic) */
   --qn-ui-font: "Mulish", "Elms Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --qn-note-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   --qn-fast: 110ms;
@@ -124,28 +125,163 @@
   }
 }
 
-/* Occasional UI (block editor, rename / confirm dialogs): the scrim fades in,
-   the panel scales up from 0.96. They close at once (exits beat enters). */
+@keyframes fadeout {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes scaleout {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes popin {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Popups come in with a quick fade and a scale up from 0.96 (strong ease-out)
+   and leave faster than they came. Kept short: several open from the keyboard
+   all day. List selection inside them never animates. */
+
+/* Dialogs — block editor, rename, delete-all: scrim and panel as one surface.
+   Rename and delete-all also play their exit (App.jsx keeps them mounted with
+   data-closing meanwhile); the block editor closes at once on insert / cancel. */
 .qn-anim-overlay {
-  animation: fadein 150ms var(--qn-ease-out);
+  animation: fadein 200ms var(--qn-ease-out);
 }
 
 .qn-anim-panel {
   animation: scalein 200ms var(--qn-ease-out);
 }
 
-/* Command palettes are opened from the keyboard all day: the panel is there
-   at once, only the dim behind it fades (opacity, under 100ms). */
-.qn-anim-backdrop {
-  animation: fadein 90ms var(--qn-ease-out);
+.qn-anim-overlay[data-closing] {
+  animation: fadeout 140ms var(--qn-ease-out) forwards;
+  pointer-events: none;
 }
 
-/* Notes menu: the first 8 rows fade up once per visit to the menu. App.jsx
-   sets the class and --qn-stagger (the row index) only while the menu is being
-   entered, so keyboard moves, filtering and deletes never replay it. */
-.qn-menu-enter {
-  animation: fadeup 180ms var(--qn-ease-out) backwards;
-  animation-delay: calc(var(--qn-stagger, 0) * 25ms);
+.qn-anim-overlay[data-closing] .qn-anim-panel {
+  animation: scaleout 140ms var(--qn-ease-out) forwards;
+}
+
+/* Command palettes (cmdk's Radix dialog: data-state="open" / "closed"; Radix keeps
+   it mounted until the closing animation ends). A command menu: 150ms in, 100ms
+   out. Only opacity on [cmdk-dialog] itself — a transform there would re-anchor
+   the fixed dim and panel inside it; the panel (.qn-command) does the scaling. */
+[cmdk-dialog][data-state='open'] {
+  animation: fadein 150ms var(--qn-ease-out);
+}
+
+[cmdk-dialog][data-state='open'] .qn-command {
+  animation: scalein 150ms var(--qn-ease-out);
+}
+
+[cmdk-dialog][data-state='closed'] {
+  animation: fadeout 100ms var(--qn-ease-out) forwards;
+  pointer-events: none;
+}
+
+[cmdk-dialog][data-state='closed'] .qn-command {
+  animation: scaleout 100ms var(--qn-ease-out) forwards;
+}
+
+/* Opening a note from the menu (App.jsx withNoteCardTransition): its row grows
+   into the editor until it covers the window; going back, the editor shrinks
+   into its row. The card clips what it shows while it changes size, and the
+   row's and editor's pictures crossfade inside it; the rest of the screen
+   crossfades underneath. Closing is quicker than opening. */
+::view-transition-group(qn-note-card) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--qn-ease-drawer);
+  overflow: clip;
+}
+
+:root[data-card-transition='close']::view-transition-group(qn-note-card) {
+  animation-duration: 240ms;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--qn-ease-out);
+}
+
+/* `:` suggestions: a small popover, 125ms, growing out of the `:` it belongs to
+   (Editor.jsx sets its transform-origin where it places it). It closes at once:
+   it goes away as the block editor opens or you keep typing. */
+.qn-autocomplete {
+  animation: popin 125ms var(--qn-ease-out);
+}
+
+/* Live preview (Obsidian-style, Editor.jsx): Markdown markers — `**`, `_`, `## ` —
+   stay in the text as .qn-md-mark, folded away until the caret is in their span
+   or heading line ([data-md-active]); then they open out in the muted color and
+   the text slides over to make room. Width animates to `auto` through
+   interpolate-size (Chromium); where that's missing they simply appear. */
+.qn-editor-surface {
+  interpolate-size: allow-keywords;
+}
+
+.qn-md-strong {
+  font-weight: 700;
+}
+
+.qn-md-em {
+  font-style: italic;
+}
+
+.qn-md-mark {
+  display: inline-block;
+  width: 0;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: pre;
+  opacity: 0;
+  color: var(--qn-muted);
+  font-weight: 400;
+  font-style: normal;
+  transition: width 160ms var(--qn-ease-out), opacity 160ms var(--qn-ease-out);
+}
+
+.qn-md[data-md-active] > .qn-md-mark,
+[data-md-active] > .qn-md-hmark {
+  width: auto;
+  opacity: 1;
+}
+
+/* A line that was just rendered again shows its markers as they were: at once. */
+.qn-live-instant .qn-md-mark {
+  transition: none;
+}
+
+/* A chip dropped in with the mouse settles into place (Editor.jsx
+   markDroppedChip). A transition, not keyframes, so a quick second drop
+   retargets instead of restarting. */
+.qn-chip-enter {
+  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
+}
+
+@starting-style {
+  .qn-chip-enter {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 
 /* Developer-first defaults */
@@ -468,64 +604,41 @@ body {
 
 /* `:` block autocomplete — the command palette's look, inline at the caret.
    Keyboard-driven and used constantly, so no open/close or selection motion. */
+/* The `:` suggestions: just the block names, faded, on a soft surface — no
+   border, no hints. The highlighted one takes a faded wash of the theme accent. */
 .qn-autocomplete {
   position: fixed;
   z-index: 40; /* above the editor, below the block editor modal and palettes (z-50) */
-  min-width: 220px;
-  max-width: 280px;
+  min-width: 132px;
+  max-width: 220px;
   padding: 4px;
-  border: 1px solid var(--qn-border);
   border-radius: var(--qn-radius-sm);
   background: var(--qn-surface);
   box-shadow: var(--qn-shadow);
-  color: var(--qn-text);
-  font-family: var(--qn-ui-font);
+  color: var(--qn-muted);
+  font-family: var(--qn-note-font);
   font-size: 0.8rem;
   line-height: 1.35;
   user-select: none;
 }
 
 .qn-autocomplete-item {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 8px;
+  padding: 5px 10px;
   border-radius: 8px;
+  color: color-mix(in srgb, var(--qn-muted) 80%, transparent);
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .qn-autocomplete-item[aria-selected='true'] {
-  background: var(--qn-surface-2);
-  box-shadow: inset 2px 0 0 var(--qn-accent);
+  background: color-mix(in srgb, var(--qn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--qn-accent-soft) 85%, var(--qn-text));
 }
 
 @media (hover: hover) and (pointer: fine) {
   .qn-autocomplete-item:hover:not([aria-selected='true']) {
-    background: color-mix(in srgb, var(--qn-surface-2) 55%, transparent);
+    color: var(--qn-text-soft);
   }
-}
-
-/* Keyword in the palette items' monospace. */
-.qn-autocomplete-name {
-  color: var(--qn-text);
-  font-family: var(--qn-note-font);
-}
-
-.qn-autocomplete-hint {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--qn-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.qn-autocomplete-footer {
-  margin-top: 4px;
-  padding: 6px 8px 2px;
-  border-top: 1px solid var(--qn-border);
-  color: var(--qn-muted);
-  font-size: 0.7rem;
 }
 
 /* The block chip / [[note link]] beside the caret — what Ctrl+Enter and Ctrl+O act on. */
@@ -894,10 +1007,11 @@ body {
   }
 }
 
+/* The caret turns (a morph on the spot: ease-in-out) as the spoiler opens. */
 .qn-spoiler-caret {
   display: inline-block;
   color: var(--qn-muted);
-  transition: transform var(--qn-fast) ease;
+  transition: transform 160ms var(--qn-ease-in-out);
 }
 
 .qn-spoiler-details[open] .qn-spoiler-caret {
@@ -1031,24 +1145,27 @@ body {
   font-family: var(--qn-ui-font);
   font-size: 0.78rem;
   line-height: 1.35;
-  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
+  /* Rises from the bottom edge by its own height. `ease` over 400ms: a status
+     message can be a little unhurried. Transitions (not keyframes), so a burst
+     of toasts retargets smoothly. */
+  transition: opacity 400ms ease, transform 400ms ease;
 }
 
 .qn-toast-error {
   border-color: color-mix(in srgb, var(--qn-danger) 55%, var(--qn-border));
 }
 
-/* Exit is quicker than the enter. */
+/* It leaves the way it came (down), and faster. Toaster.jsx EXIT_MS matches. */
 .qn-toast[data-leaving='true'] {
   opacity: 0;
-  transform: translateY(8px);
-  transition-duration: 140ms;
+  transform: translateY(100%);
+  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
 }
 
 @starting-style {
   .qn-toast {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(100%);
   }
 }
 
@@ -1068,7 +1185,7 @@ body {
 }
 
 :root[data-reduced-motion='true'] .qn-toast[data-leaving='true'] {
-  transition-duration: 140ms !important;
+  transition-duration: 200ms !important;
 }
 
 .qn-settings-shell {
@@ -1176,8 +1293,11 @@ body {
   border-radius: 999px;
   background: var(--qn-surface-2);
   border: 1px solid var(--qn-border);
+  /* The track tints in step with the knob, so the switch reads as one change. */
+  transition: background-color 200ms ease, border-color 200ms ease;
 }
 
+/* The knob travels across the track: on-screen movement, so ease-in-out. */
 .qn-switch span {
   position: absolute;
   top: 3px;
@@ -1186,7 +1306,7 @@ body {
   height: 16px;
   border-radius: 999px;
   background: var(--qn-muted);
-  transition: transform var(--qn-fast) ease, background-color var(--qn-fast) ease;
+  transition: transform 200ms var(--qn-ease-in-out), background-color 200ms ease;
 }
 
 .qn-switch-on {
@@ -1376,8 +1496,10 @@ textarea,
 }
 
 /* Reduced motion (the system setting, or the app's own switch below): nothing
-   moves. Dialogs only fade (opacity), menu rows just appear, presses don't
-   shrink. Toasts and the drop overlay have their own rules next to them. */
+   moves. Popups and dropped chips only fade (opacity), live-preview markers fade
+   without sliding the text, the switch knob and spoiler caret jump to their new
+   place (colors still fade), presses don't shrink. Toasts and the drop overlay
+   have their own rules next to them. */
 @media (prefers-reduced-motion: reduce) {
   #root {
     animation: none;
@@ -1387,8 +1509,37 @@ textarea,
     animation-name: fadein;
   }
 
-  .qn-menu-enter {
-    animation: none;
+  .qn-anim-overlay[data-closing] .qn-anim-panel,
+  [cmdk-dialog][data-state='closed'] .qn-command {
+    animation-name: fadeout;
+  }
+
+  [cmdk-dialog][data-state='open'] .qn-command,
+  .qn-autocomplete {
+    animation-name: fadein;
+  }
+
+  .qn-md-mark {
+    transition-property: opacity;
+  }
+
+  /* App.jsx doesn't start the note card transition then; in case one runs anyway. */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  .qn-chip-enter {
+    transition-property: opacity;
+  }
+
+  .qn-switch span {
+    transition-property: background-color;
+  }
+
+  .qn-spoiler-caret {
+    transition: none;
   }
 
   .qn-icon-button:active,
@@ -1419,7 +1570,7 @@ textarea,
 
 /* The same fades as above, kept at their normal length past the 1ms rule below. */
 :root[data-reduced-motion='true'] .qn-anim-overlay {
-  animation-duration: 150ms !important;
+  animation-duration: 200ms !important;
 }
 
 :root[data-reduced-motion='true'] .qn-anim-panel {
@@ -1427,8 +1578,29 @@ textarea,
   animation-duration: 200ms !important;
 }
 
-:root[data-reduced-motion='true'] .qn-menu-enter {
-  animation: none;
+:root[data-reduced-motion='true'] .qn-anim-overlay[data-closing] {
+  animation-duration: 140ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-anim-overlay[data-closing] .qn-anim-panel {
+  animation-name: fadeout;
+  animation-duration: 140ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-md-mark {
+  transition-property: opacity;
+  transition-duration: 160ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-chip-enter {
+  transition-property: opacity;
+  transition-duration: 200ms !important;
+}
+
+:root[data-reduced-motion='true'] .qn-switch,
+:root[data-reduced-motion='true'] .qn-switch span {
+  transition-property: background-color, border-color;
+  transition-duration: 200ms !important;
 }
 
 :root[data-reduced-motion='true'] .qn-icon-button:active,

@@ -41,9 +41,9 @@ import {
 import {
   blockTokenRegex,
   formatBlockToken,
-  keepBlockTokensOnOneLine,
-  unescapeBlockContent
+  keepBlockTokensOnOneLine
 } from '../lib/blockTokens';
+import { headingPrefix, lineSegments, segmentSignature } from '../lib/livePreview';
 
 import { IoTrash } from 'react-icons/io5';
 
@@ -924,69 +924,76 @@ function createBlockChip(type, value) {
   return chip;
 }
 
-function parseInlineNodes(text) {
-  const nodes = [];
-  let lastIndex = 0;
+// ---- Live preview (Obsidian-style; the segments come from lib/livePreview.js) --
+// Markdown markers stay in the text as `.qn-md-mark` spans, hidden until the caret
+// is in their bold / italic span or heading line (updateLivePreview); so a line's
+// text is always exactly its source, and editing a marker re-renders the line.
 
-  const parseInlineMarkdownText = (value) => {
-    const source = String(value || '');
-    const inlineNodes = [];
-    const inlineRegex = /\[\[([^\]\n]+)\]\]|(\*\*|__)([^\n]+?)\2|(?<!\*)\*([^*\n]+)\*(?!\*)|(?<!_)_([^_\n]+)_(?!_)/g;
-    let cursor = 0;
-    let token;
-
-    while ((token = inlineRegex.exec(source)) !== null) {
-      if (token.index > cursor) {
-        inlineNodes.push(document.createTextNode(source.slice(cursor, token.index)));
-      }
-
-      if (token[1] != null) {
-        const noteLink = document.createElement('button');
-        noteLink.type = 'button';
-        noteLink.setAttribute('data-note-link', token[1]);
-        noteLink.setAttribute('contenteditable', 'false');
-        noteLink.className = 'text-blue-400 underline hover:text-blue-300';
-        noteLink.textContent = `[[${token[1]}]]`;
-        noteLink.addEventListener('click', () => {
-          window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: token[1] }));
-        });
-        inlineNodes.push(noteLink);
-      } else if (token[3] != null) {
-        const strong = document.createElement('strong');
-        strong.appendChild(document.createTextNode(token[3] || ''));
-        inlineNodes.push(strong);
-      } else {
-        const em = document.createElement('em');
-        em.appendChild(document.createTextNode(token[4] || token[5] || ''));
-        inlineNodes.push(em);
-      }
-
-      cursor = inlineRegex.lastIndex;
-    }
-
-    if (cursor < source.length) {
-      inlineNodes.push(document.createTextNode(source.slice(cursor)));
-    }
-
-    return inlineNodes;
-  };
-
-  for (const match of text.matchAll(BLOCK_REGEX)) {
-    if (match.index > lastIndex) {
-      parseInlineMarkdownText(text.slice(lastIndex, match.index)).forEach((node) => nodes.push(node));
-    }
-    nodes.push(createBlockChip(match[1], unescapeBlockContent(match[2])));
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < text.length) {
-    parseInlineMarkdownText(text.slice(lastIndex)).forEach((node) => nodes.push(node));
-  }
-
-  return nodes;
+function createMarkNode(text, headingMark = false) {
+  const mark = document.createElement('span');
+  mark.className = headingMark ? 'qn-md-mark qn-md-hmark' : 'qn-md-mark';
+  mark.textContent = text;
+  return mark;
 }
 
-function parseContentToNodes(content) {
+function createFormattedNode(segment) {
+  const span = document.createElement('span');
+  span.className = `qn-md qn-md-${segment.kind}`;
+  span.setAttribute('data-md', segment.kind);
+  span.appendChild(createMarkNode(segment.open));
+  span.appendChild(document.createTextNode(segment.content));
+  span.appendChild(createMarkNode(segment.close));
+  return span;
+}
+
+function createNoteLinkNode(target) {
+  const noteLink = document.createElement('button');
+  noteLink.type = 'button';
+  noteLink.setAttribute('data-note-link', target);
+  noteLink.setAttribute('contenteditable', 'false');
+  noteLink.className = 'text-blue-400 underline hover:text-blue-300';
+  noteLink.textContent = `[[${target}]]`;
+  noteLink.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: target }));
+  });
+  return noteLink;
+}
+
+// A line re-rendered from its text keeps its chips (no re-render of an embed,
+// video or KaTeX): the next chip in `pool` for this token, else null.
+function takeChip(pool, segment) {
+  if (!pool?.length) return null;
+  const type = normalizeBlockType(segment.type);
+  const index = pool.findIndex((chip) => chip.getAttribute('data-block-type') === type
+    && (chip.getAttribute('data-block-content') || '') === segment.content);
+  if (index < 0) return null;
+  pool.splice(0, index);
+  return pool.shift();
+}
+
+function parseInlineNodes(text, chipPool = null) {
+  return lineSegments(text, BLOCK_REGEX).map((segment) => {
+    if (segment.kind === 'text') return document.createTextNode(segment.text);
+    if (segment.kind === 'link') return createNoteLinkNode(segment.target);
+    if (segment.kind === 'chip') return takeChip(chipPool, segment) || createBlockChip(segment.type, segment.content);
+    return createFormattedNode(segment);
+  });
+}
+
+// `## Title`: the `## ` stays as the heading's first, hidden, mark. `data-live-heading`
+// tells the serializer the #s are in the text (even once the user deleted them).
+function createHeadingElement(level, markText, inlineNodes) {
+  const heading = document.createElement(`h${level}`);
+  heading.setAttribute('data-heading-level', String(level));
+  heading.setAttribute('data-live-heading', '');
+  applyHeadingStyles(heading, level);
+  heading.appendChild(createMarkNode(markText, true));
+  inlineNodes.forEach((node) => heading.appendChild(node));
+  if (inlineNodes.length === 0) heading.appendChild(document.createElement('br'));
+  return heading;
+}
+
+function parseContentToNodes(content, chipPool = null) {
   const normalized = String(content || '').replace(/\r\n?/g, '\n');
   const safeContent = keepBlockTokensOnOneLine(normalized, BLOCK_REGEX);
   const lines = safeContent.split('\n');
@@ -1009,7 +1016,7 @@ function parseContentToNodes(content) {
         if (!match) break;
 
         const block = document.createElement('div');
-        const inline = parseInlineNodes(match[1]);
+        const inline = parseInlineNodes(match[1], chipPool);
         if (inline.length === 0) {
           block.appendChild(document.createElement('br'));
         } else {
@@ -1035,7 +1042,7 @@ function parseContentToNodes(content) {
         if (!match) break;
 
         const li = document.createElement('li');
-        const inline = parseInlineNodes(match[1]);
+        const inline = parseInlineNodes(match[1], chipPool);
         if (inline.length === 0) {
           li.appendChild(document.createElement('br'));
         } else {
@@ -1049,27 +1056,20 @@ function parseContentToNodes(content) {
       continue;
     }
 
+    // Old notes saved headings as <h1>…</h1>: shown (and saved again) as `# …`.
     const htmlHeadingMatch = line.match(/^\s*<h([1-6])>([\s\S]*)<\/h\1>\s*$/i);
-    const markdownHeadingMatch = line.match(/^(#{1,6})\s+(.*)$/);
-    if (htmlHeadingMatch || markdownHeadingMatch) {
-      const level = htmlHeadingMatch ? Number(htmlHeadingMatch[1]) : markdownHeadingMatch[1].length;
-      const headingText = htmlHeadingMatch ? htmlHeadingMatch[2] : markdownHeadingMatch[2];
-      const heading = document.createElement(`h${level}`);
-      heading.setAttribute('data-heading-level', String(level));
-      applyHeadingStyles(heading, level);
-      const inline = parseInlineNodes(headingText);
-      if (inline.length === 0) {
-        heading.appendChild(document.createElement('br'));
-      } else {
-        inline.forEach((node) => heading.appendChild(node));
-      }
-      nodes.push(heading);
+    const prefix = headingPrefix(line);
+    if (htmlHeadingMatch || prefix) {
+      const level = htmlHeadingMatch ? Number(htmlHeadingMatch[1]) : prefix.trim().length;
+      const markText = htmlHeadingMatch ? `${'#'.repeat(level)} ` : prefix;
+      const headingText = htmlHeadingMatch ? htmlHeadingMatch[2] : line.slice(prefix.length);
+      nodes.push(createHeadingElement(level, markText, parseInlineNodes(headingText, chipPool)));
       index += 1;
       continue;
     }
 
     const block = document.createElement('div');
-    const inline = parseInlineNodes(line);
+    const inline = parseInlineNodes(line, chipPool);
     if (inline.length === 0) {
       block.appendChild(document.createElement('br'));
     } else {
@@ -1106,8 +1106,9 @@ function hasContentAfter(node, container) {
   return false;
 }
 
-function serializeEditor(root) {
-  if (!root) return '';
+// The Markdown of `nodes`: the editor's lines, or one line's children (see
+// liveLineSource). Live-preview marks are plain text here, so they need nothing.
+function serializeNodes(nodes) {
   let result = '';
 
   const walk = (node, context = {}) => {
@@ -1174,8 +1175,9 @@ function serializeEditor(root) {
       const level = Math.min(6, Math.max(1, Number(headingLevelAttr || el.tagName[1]) || 1));
       // `## text` on its own line; <br>s and nested lines inside it become
       // spaces (see context.heading) so the heading never spills onto a second line.
+      // A live heading has its `## ` in its text already (its first mark).
       if (result && !result.endsWith('\n')) result += '\n';
-      result += `${'#'.repeat(level)} `;
+      if (!el.hasAttribute('data-live-heading')) result += `${'#'.repeat(level)} `;
       el.childNodes.forEach((child) => walk(child, { ...context, heading: el }));
       result += '\n';
       return;
@@ -1204,13 +1206,239 @@ function serializeEditor(root) {
     }
   };
 
-  root.childNodes.forEach(walk);
+  Array.from(nodes).forEach((node) => walk(node));
+  return result;
+}
 
-  if (result.endsWith('\n')) {
-    result = result.replace(/\n+$/g, '\n');
+function serializeEditor(root) {
+  if (!root) return '';
+  const result = serializeNodes(root.childNodes);
+  return result.endsWith('\n') ? result.replace(/\n+$/g, '\n') : result;
+}
+
+// A line of the editor that live preview renders: { el, mode } — 'top' for a
+// top-level line (div / heading), 'inline' for a list item or a quote line
+// (only their text, the `- ` / `> ` is structure). Null outside any line.
+function liveLineOf(node, editor) {
+  let el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  while (el && el !== editor) {
+    const parent = el.parentElement;
+    if (parent === editor && /^(DIV|P|H[1-6])$/.test(el.tagName)) return { el, mode: 'top' };
+    if (parent?.parentElement === editor) {
+      if (el.tagName === 'LI' && /^(UL|OL)$/.test(parent.tagName)) return { el, mode: 'inline' };
+      if (el.tagName === 'DIV' && parent.tagName === 'BLOCKQUOTE') return { el, mode: 'inline' };
+    }
+    el = parent;
+  }
+  return null;
+}
+
+// Every line of the editor, for a check after a paste, undo, Enter, …
+function allLiveLines(editor) {
+  const lines = [];
+  Array.from(editor.children).forEach((el) => {
+    if (/^(DIV|P|H[1-6])$/.test(el.tagName)) {
+      lines.push({ el, mode: 'top' });
+    } else if (el.tagName === 'UL' || el.tagName === 'OL' || el.tagName === 'BLOCKQUOTE') {
+      const lineTag = el.tagName === 'BLOCKQUOTE' ? 'DIV' : 'LI';
+      Array.from(el.children).forEach((child) => {
+        if (child.tagName === lineTag) lines.push({ el: child, mode: 'inline' });
+      });
+    }
+  });
+  return lines;
+}
+
+// The line's source text (one line, or several when a <br> split it).
+function liveLineSource(el, mode) {
+  const raw = serializeNodes(mode === 'top' ? [el] : el.childNodes);
+  return raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+}
+
+// The same description as lib/livePreview.js segmentSignature, read from a
+// line's DOM: a mismatch means the line no longer shows its own text right.
+function domLineSignature(el) {
+  const parts = [];
+  let text = '';
+  const flush = () => {
+    if (text) parts.push(`t:${text}`);
+    text = '';
+  };
+  const children = Array.from(el.childNodes);
+  // A <br> at the very end is only an empty line's placeholder.
+  let last = children.length - 1;
+  while (last >= 0 && children[last].nodeType === Node.TEXT_NODE && !children[last].textContent) last -= 1;
+
+  children.forEach((node, index) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += node.textContent;
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    flush();
+    if (node.tagName === 'BR') {
+      if (index !== last) parts.push('br');
+    } else if (node.hasAttribute('data-block-type')) {
+      parts.push('c');
+    } else if (node.hasAttribute('data-note-link')) {
+      parts.push(`l:${node.getAttribute('data-note-link')}`);
+    } else if (node.classList.contains('qn-md-hmark')) {
+      parts.push(`m:${node.textContent}`);
+    } else if (node.hasAttribute('data-md')) {
+      // Exactly: mark, text, mark — anything else (a character typed outside
+      // the marks, a nested element) needs a re-render.
+      const [open, ...rest] = Array.from(node.childNodes);
+      const close = rest.pop();
+      const isMark = (item) => item?.nodeType === Node.ELEMENT_NODE && item.classList.contains('qn-md-mark');
+      parts.push(isMark(open) && isMark(close) && rest.every((item) => item.nodeType === Node.TEXT_NODE)
+        ? `${node.getAttribute('data-md')}:${open.textContent}|${rest.map((item) => item.textContent).join('')}|${close.textContent}`
+        : 'x:md');
+    } else {
+      parts.push(`x:${node.tagName}`);
+    }
+  });
+  flush();
+  return parts.join('\u0000');
+}
+
+// A list / quote / old <h1> line: what parseContentToNodes turns into structure.
+const STRUCTURAL_LINE = /^\s*(?:>\s?|[-*+]\s+|\d+\.\s+)|^\s*<h[1-6]>/i;
+
+// Whether a top-level line's DOM is what its text renders to.
+function topLineMatches(el, source) {
+  if (source.includes('\n') || STRUCTURAL_LINE.test(source)) return false;
+  const prefix = headingPrefix(source);
+  if (prefix) {
+    if (el.tagName !== `H${prefix.trim().length}` || !el.hasAttribute('data-live-heading')) return false;
+    const rest = segmentSignature(lineSegments(source.slice(prefix.length), BLOCK_REGEX));
+    return domLineSignature(el) === [`m:${prefix}`, rest].filter(Boolean).join('\u0000');
+  }
+  return el.tagName === 'DIV' && domLineSignature(el) === segmentSignature(lineSegments(source, BLOCK_REGEX));
+}
+
+// Render a line again from its text when its DOM no longer matches it (a marker
+// typed or deleted, a heading's `#` removed, pasted Markdown). Chips are carried
+// over. Returns { nodes, shift } — the nodes now standing for the line, and how
+// many characters of structure (`- `, `> `) left the text — or null if it was right.
+function renderLiveLine(el, mode) {
+  const source = liveLineSource(el, mode);
+  const pool = Array.from(el.querySelectorAll('[data-block-type]'));
+
+  if (mode === 'inline') {
+    if (source.includes('\n')) return null;
+    if (domLineSignature(el) === segmentSignature(lineSegments(source, BLOCK_REGEX))) return null;
+    const nodes = parseInlineNodes(source, pool);
+    el.replaceChildren(...(nodes.length ? nodes : [document.createElement('br')]));
+    return { nodes: [el], shift: 0 };
   }
 
-  return result;
+  if (topLineMatches(el, source)) return null;
+  const nodes = parseContentToNodes(source, pool);
+  el.replaceWith(...nodes);
+  const structure = /^(DIV|H[1-6])$/.test(nodes[0]?.tagName) ? '' : (source.match(STRUCTURAL_LINE)?.[0] || '');
+  return { nodes, shift: structure.length };
+}
+
+// The caret's character offset from the start of `el` (null if it isn't in it).
+function caretOffsetIn(el) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!el.contains(range.endContainer)) return null;
+  const probe = document.createRange();
+  probe.selectNodeContents(el);
+  probe.setEnd(range.endContainer, range.endOffset);
+  return probe.toString().length;
+}
+
+// A collapsed range `offset` characters into `nodes`. Chips and note links count
+// as one block (the caret never goes inside them). Where two text nodes meet,
+// the one that isn't a marker wins, so typing lands in the text, not in `**`.
+function rangeAtTextOffset(nodes, offset) {
+  const units = [];
+  const collect = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      units.push(node);
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.getAttribute('contenteditable') === 'false') units.push(node);
+      else node.childNodes.forEach(collect);
+    }
+  };
+  nodes.forEach(collect);
+
+  const range = document.createRange();
+  let remaining = Math.max(0, offset);
+  for (let index = 0; index < units.length; index += 1) {
+    const unit = units[index];
+    const length = (unit.textContent || '').length;
+    if (unit.nodeType !== Node.TEXT_NODE) {
+      if (remaining <= length) {
+        if (remaining > 0) range.setStartAfter(unit);
+        else range.setStartBefore(unit);
+        range.collapse(true);
+        return range;
+      }
+      remaining -= length;
+      continue;
+    }
+    const inMark = Boolean(unit.parentElement?.closest('.qn-md-mark'));
+    if (remaining < length || (remaining === length && !(inMark && units[index + 1]))) {
+      range.setStart(unit, remaining);
+      range.collapse(true);
+      return range;
+    }
+    remaining -= length;
+  }
+
+  // Past the end, or no text at all: the end of the last line (inside an empty
+  // line's <br> placeholder, before it).
+  const last = nodes[nodes.length - 1];
+  if (last?.nodeType === Node.ELEMENT_NODE && last.childNodes.length === 1 && last.firstChild.tagName === 'BR') {
+    range.setStart(last, 0);
+  } else if (last) {
+    range.selectNodeContents(last);
+    range.collapse(false);
+  }
+  return range;
+}
+
+// Whether `range` touches `el`: overlaps it or sits right against either side.
+function rangeTouches(el, range) {
+  const around = document.createRange();
+  const previous = el.previousSibling;
+  const next = el.nextSibling;
+  if (previous?.nodeType === Node.TEXT_NODE) around.setStart(previous, previous.textContent.length);
+  else around.setStartBefore(el);
+  if (next?.nodeType === Node.TEXT_NODE) around.setEnd(next, 0);
+  else around.setEndAfter(el);
+  try {
+    return around.comparePoint(range.startContainer, range.startOffset) <= 0
+      && around.comparePoint(range.endContainer, range.endOffset) >= 0;
+  } catch {
+    return false;
+  }
+}
+
+// The formatted spans and headings whose marks show for this caret / selection:
+// a span the caret touches (or the selection overlaps), the heading line it's in.
+function liveElementsAt(editor, range) {
+  const active = new Set();
+  if (range.collapsed) {
+    const line = liveLineOf(range.startContainer, editor)?.el;
+    if (!line) return active;
+    if (line.hasAttribute('data-live-heading')) active.add(line);
+    line.querySelectorAll('.qn-md').forEach((span) => {
+      if (rangeTouches(span, range)) active.add(span);
+    });
+    return active;
+  }
+  editor.querySelectorAll('[data-live-heading]').forEach((heading) => {
+    if (range.intersectsNode(heading)) active.add(heading);
+  });
+  editor.querySelectorAll('.qn-md').forEach((span) => {
+    if (rangeTouches(span, range)) active.add(span);
+  });
+  return active;
 }
 
 function setCaretAfterNode(node) {
@@ -1405,15 +1633,6 @@ function setCaretAtStart(node) {
   selection.addRange(range);
 }
 
-function replaceElementTag(element, nextTag) {
-  const replacement = document.createElement(nextTag);
-  while (element.firstChild) {
-    replacement.appendChild(element.firstChild);
-  }
-  element.replaceWith(replacement);
-  return replacement;
-}
-
 function applyHeadingStyles(element, level) {
   const sizes = {
     1: '2rem',
@@ -1436,16 +1655,6 @@ function applyHeadingStyles(element, level) {
   element.style.margin = '0';
 }
 
-function setCaretAtEnd(node) {
-  const selection = window.getSelection();
-  if (!selection || !node) return;
-  const range = document.createRange();
-  range.selectNodeContents(node);
-  range.collapse(false);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
 function setCaretInTextNode(textNode, offset) {
   const selection = window.getSelection();
   if (!selection || !textNode) return;
@@ -1455,20 +1664,6 @@ function setCaretInTextNode(textNode, offset) {
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
-}
-
-// Text typed into the note, leaving out block chips and [[note links]]: their
-// rendered text (KaTeX's TeX annotation `x_1`, code like `my_var`) is not raw
-// Markdown and must not force a re-render.
-function getTypedText(root) {
-  let text = '';
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement?.closest('[data-block-type], [data-note-link]')
-      ? NodeFilter.FILTER_REJECT
-      : NodeFilter.FILTER_ACCEPT)
-  });
-  while (walker.nextNode()) text += walker.currentNode.textContent || '';
-  return text;
 }
 
 function getCaretCharacterOffset(root) {
@@ -1481,51 +1676,6 @@ function getCaretCharacterOffset(root) {
   probe.selectNodeContents(root);
   probe.setEnd(range.startContainer, range.startOffset);
   return probe.toString().length;
-}
-
-function setCaretByCharacterOffset(root, offset) {
-  if (!root || offset == null) return;
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let remaining = Math.max(0, offset);
-  let node = walker.nextNode();
-
-  while (node) {
-    const len = (node.textContent || '').length;
-    if (remaining <= len) {
-      setCaretInTextNode(node, remaining);
-      return;
-    }
-    remaining -= len;
-    node = walker.nextNode();
-  }
-
-  setCaretAtEnd(root);
-}
-
-function normalizeHeadingElement(blockEl, level, textValue = '', caretToEnd = true) {
-  const headingTag = `h${level}`;
-  const isSameTag = blockEl.tagName?.toLowerCase() === headingTag;
-  const headingEl = isSameTag ? blockEl : replaceElementTag(blockEl, headingTag);
-
-  headingEl.setAttribute('data-heading-level', String(level));
-  applyHeadingStyles(headingEl, level);
-
-  headingEl.innerHTML = '';
-  if (!textValue) {
-    headingEl.appendChild(document.createElement('br'));
-    setCaretAtStart(headingEl);
-  } else {
-    const textNode = document.createTextNode(textValue);
-    headingEl.appendChild(textNode);
-    if (caretToEnd) {
-      setCaretInTextNode(textNode, textValue.length);
-    } else {
-      setCaretInTextNode(textNode, 0);
-    }
-  }
-
-  return headingEl;
 }
 
 function getClosestBlockElement(node, editorRoot) {
@@ -2142,6 +2292,8 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   const renameCaretRef = useRef(null);
   const overlayOpenRef = useRef(false);
   const caretAdjacentRef = useRef(null);
+  // Live preview: the spans / headings currently showing their markers.
+  const activeLiveRef = useRef(new Set());
   // The `:` block autocomplete while open: { query, items, selected, navigated,
   // anchor } — `navigated`: the selection was moved since the query last changed.
   // Mirrored in a ref for the keydown / selectionchange handlers.
@@ -2361,9 +2513,38 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     next?.setAttribute('data-caret-adjacent', 'true');
   };
 
+  // Live preview: the bold / italic spans the caret touches (or the selection
+  // overlaps) and the heading line it's in show their markers (`data-md-active`;
+  // styles.css opens them smoothly). `instant`: right after a line was
+  // re-rendered — its markers were visible text a moment ago, so no animation.
+  // While the focus is elsewhere (a palette) nothing changes.
+  const updateLivePreview = ({ instant = false } = {}) => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection?.rangeCount || document.activeElement !== editor) return;
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return;
+
+    const next = liveElementsAt(editor, range);
+    const previous = activeLiveRef.current;
+    if (next.size === previous.size && [...next].every((el) => previous.has(el))) return;
+
+    if (instant) editor.classList.add('qn-live-instant');
+    previous.forEach((el) => {
+      if (!next.has(el)) el.removeAttribute('data-md-active');
+    });
+    next.forEach((el) => el.setAttribute('data-md-active', ''));
+    activeLiveRef.current = next;
+    if (instant) {
+      void editor.offsetWidth; // apply the new widths before transitions come back
+      editor.classList.remove('qn-live-instant');
+    }
+  };
+
   useEffect(() => {
     const handleSelectionChange = () => {
       updateCaretAdjacentChip();
+      updateLivePreview();
       refreshAutocomplete();
     };
     // A resize reflows the text: move an open `:` autocomplete with its token.
@@ -2396,8 +2577,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const below = roomBelow >= height || roomBelow >= roomAbove;
     const top = below ? anchor.bottom + gap : anchor.top - gap - height;
 
+    const left = Math.max(bounds.left, Math.min(anchor.left, bounds.right - width));
     popover.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom - height))}px`;
-    popover.style.left = `${Math.max(bounds.left, Math.min(anchor.left, bounds.right - width))}px`;
+    popover.style.left = `${left}px`;
+    // It grows out of the `:` it belongs to (see .qn-autocomplete in styles.css).
+    popover.style.transformOrigin = `${Math.max(0, anchor.left - left)}px ${below ? 'top' : 'bottom'}`;
   }, [autocomplete]);
 
   useEffect(() => {
@@ -2468,23 +2652,24 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const editor = editorRef.current;
     if (!editor) return;
 
+    // Typing keeps its own line rendered (renderLiveAfterInput), so the whole
+    // note is rebuilt only for text that came from outside: another note, an
+    // import, the highlighter becoming ready.
     const current = serializeEditor(editor);
-    if (!forceNextRenderRef.current && initializedRef.current && current === content) {
-      // Spaces / tabs after the #s, not a newline: a lone `#` line is no heading.
-      const hasHeadingMarkdown = /(^|\n)#{1,6}[^\S\n]+/.test(content || '');
-      const hasHeadingHtml = /<h[1-6]>[\s\S]*<\/h[1-6]>/i.test(content || '');
-      const hasHeadingNodes = Boolean(editor.querySelector('h1,h2,h3,h4,h5,h6,[data-heading-level]'));
-      const hasRawInlineMarkdown = /(\*\*|__)[^\n]+?\1|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!_)_[^_\n]+_(?!_)/.test(getTypedText(editor));
-      if (((!hasHeadingMarkdown && !hasHeadingHtml) || hasHeadingNodes) && !hasRawInlineMarkdown) return;
-    }
+    if (!forceNextRenderRef.current && initializedRef.current && current === content) return;
 
     const caretOffset = getCaretCharacterOffset(editor);
 
     editor.innerHTML = '';
+    activeLiveRef.current = new Set();
     parseContentToNodes(content).forEach((node) => editor.appendChild(node));
     if (caretOffset != null) {
       requestAnimationFrame(() => {
-        setCaretByCharacterOffset(editor, caretOffset);
+        const range = rangeAtTextOffset(Array.from(editor.childNodes), caretOffset);
+        const selection = window.getSelection();
+        if (!selection || !editor.contains(range.startContainer)) return;
+        selection.removeAllRanges();
+        selection.addRange(range);
       });
     }
 
@@ -2536,6 +2721,90 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setContent(serializeEditor(editor));
   };
 
+  // Live preview after an edit: lines whose DOM no longer matches their text are
+  // rendered again (a `**` just closed, a heading's `# ` typed or deleted), with
+  // the caret kept at the same character. Typing or deleting in one line checks
+  // only that line; Enter, paste, undo, drop… check them all. `onlyCaretLine`
+  // forces the cheap check (after an IME composition).
+  const renderLiveAfterInput = (inputType, data, { onlyCaretLine = false } = {}) => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection) return;
+
+    const caretNode = selection.rangeCount ? selection.getRangeAt(0).startContainer : null;
+    let caretLine = caretNode && editor.contains(caretNode) ? liveLineOf(caretNode, editor) : null;
+    // Text typed straight into the editor (an emptied note) gets a line first.
+    if (!caretLine && caretNode?.parentNode === editor && caretNode.nodeType === Node.TEXT_NODE) {
+      ensureBlockElementAtCaret(editor, selection);
+      caretLine = liveLineOf(caretNode, editor);
+    }
+
+    const simple = onlyCaretLine || (!insertingTextRef.current
+      && ((inputType === 'insertText' && String(data || '').length <= 1) || String(inputType).startsWith('delete')));
+    const lines = simple ? (caretLine ? [caretLine] : []) : allLiveLines(editor);
+
+    let caretRange = null;
+    let rendered = false;
+    lines.forEach(({ el, mode }) => {
+      const offset = caretLine?.el === el ? caretOffsetIn(el) : null;
+      const result = renderLiveLine(el, mode);
+      if (!result) return;
+      rendered = true;
+      if (offset != null) caretRange = rangeAtTextOffset(result.nodes, offset - result.shift);
+    });
+
+    if (caretRange) {
+      selection.removeAllRanges();
+      selection.addRange(caretRange);
+    }
+    if (rendered) updateLivePreview({ instant: true });
+  };
+
+  // Enter in a quote line: the text after the caret leaves the quote for a normal
+  // line right below it; quote lines after this one stay quoted (in a quote of
+  // their own); a quote line left empty is dropped — so Enter on an empty quote
+  // line just steps out. With `continueQuote` (Shift+Enter) the text goes to a
+  // new quoted line instead.
+  const splitQuoteLine = (line, caret, continueQuote) => {
+    const quote = line.parentElement;
+    const tail = document.createRange();
+    tail.setStart(caret.startContainer, caret.startOffset);
+    tail.setEnd(line, line.childNodes.length);
+    const moved = tail.extractContents();
+
+    const newLine = document.createElement('div');
+    if (Array.from(moved.childNodes).some(nodeHasContent)) newLine.appendChild(moved);
+    else newLine.appendChild(document.createElement('br'));
+
+    let caretNodes;
+    if (continueQuote) {
+      line.after(newLine);
+      if (!nodeHasContent(line)) line.replaceChildren(document.createElement('br'));
+      renderLiveLine(line, 'inline');
+      caretNodes = renderLiveLine(newLine, 'inline')?.nodes || [newLine];
+    } else {
+      const rest = [];
+      for (let node = line.nextSibling; node; node = node.nextSibling) rest.push(node);
+      quote.after(newLine);
+      if (rest.length) {
+        const restQuote = document.createElement('blockquote');
+        restQuote.className = quote.className;
+        restQuote.append(...rest);
+        newLine.after(restQuote);
+      }
+      if (nodeHasContent(line)) renderLiveLine(line, 'inline');
+      else line.remove();
+      if (!quote.children.length) quote.remove();
+      caretNodes = renderLiveLine(newLine, 'top')?.nodes || [newLine];
+    }
+
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(rangeAtTextOffset(caretNodes, 0));
+    updateLivePreview({ instant: true });
+    syncContent();
+  };
+
   // Insert text at the caret. From a palette (cheats) the live selection is in the
   // palette's input, so use the caret saved when it opened and leave the caret
   // after the text for the palette's close to restore.
@@ -2556,14 +2825,25 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     range.deleteContents();
     const textNode = document.createTextNode(text);
     range.insertNode(textNode);
+    let after = document.createRange();
+    after.setStart(textNode, text.length);
+    after.collapse(true);
+    // Inserted Markdown (the `**bold**` cheat) shows formatted right away.
+    const line = liveLineOf(textNode, editor);
+    if (line) {
+      const probe = document.createRange();
+      probe.selectNodeContents(line.el);
+      probe.setEnd(textNode, text.length);
+      const offset = probe.toString().length;
+      const result = renderLiveLine(line.el, line.mode);
+      if (result) after = rangeAtTextOffset(result.nodes, offset - result.shift);
+    }
     if (overlayOpenRef.current) {
-      const after = document.createRange();
-      after.setStart(textNode, text.length);
-      after.collapse(true);
       setPendingCaret(after);
     } else {
       editor.focus();
-      setCaretInTextNode(textNode, text.length);
+      selection?.removeAllRanges();
+      selection?.addRange(after);
     }
     syncContent();
   };
@@ -2632,7 +2912,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // chip goes in as soon as its copy is done (one space after the previous
   // one), so a long batch never outlives a copied file's cleanup grace period.
   // Nothing blocks meanwhile; the caret follows only if it has not moved since.
-  const attachFiles = async (files, range) => {
+  const attachFiles = async (files, range, { dropped = false } = {}) => {
     const editor = editorRef.current;
     if (!editor) return;
     const nameOf = (file) => file.name || 'file';
@@ -2662,6 +2942,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         const type = classifyFile(file);
         const copied = await copyAssetToNoteFolder(note, file);
         chip = createBlockChip(type, JSON.stringify({ ...copied, kind: type }));
+        if (dropped) markDroppedChip(chip);
       } catch (error) {
         console.error('Failed to copy a pasted / dropped file into the note folder:', error);
         toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
@@ -2695,11 +2976,25 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     }
   };
 
+  // A chip brought in by a mouse drop settles into place (.qn-chip-enter), so
+  // it's clear where it landed. Pasted chips (Ctrl+V) appear at once. The class
+  // never reaches the note: the serializer reads only the data-block-* attributes.
+  const markDroppedChip = (chip) => {
+    chip.classList.add('qn-chip-enter');
+    chip.addEventListener('transitionend', () => chip.classList.remove('qn-chip-enter'), { once: true });
+  };
+
   // What a paste / drop resolved to (resolveTransfer), inserted at `range`.
-  const applyTransfer = (action, files, range) => {
-    if (action?.kind === 'files') attachFiles(files, range);
-    else if (action?.kind === 'block') insertNodesAtRange(range, [createBlockChip(action.type, action.content)]);
-    else if (action?.kind === 'text') insertPlainText(action.text, range);
+  const applyTransfer = (action, files, range, { dropped = false } = {}) => {
+    if (action?.kind === 'files') {
+      attachFiles(files, range, { dropped });
+    } else if (action?.kind === 'block') {
+      const chip = createBlockChip(action.type, action.content);
+      if (dropped) markDroppedChip(chip);
+      insertNodesAtRange(range, [chip]);
+    } else if (action?.kind === 'text') {
+      insertPlainText(action.text, range);
+    }
   };
 
   // Files become blocks, a lone link becomes its block (when enabled), the
@@ -2774,7 +3069,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const action = resolveTransfer({ ...transfer, autoConvert });
     if (!editor || !action) return;
     const range = insertionRange(editor, rangeFromPoint(e.clientX, e.clientY)) || endOfEditorRange(editor);
-    applyTransfer(action, transfer.files, range);
+    applyTransfer(action, transfer.files, range, { dropped: true });
   };
 
   const commitBlock = (nextContent = blockContent) => {
@@ -3051,6 +3346,17 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       }
     }
 
+    // Enter ends a blockquote instead of growing it: the text after the caret
+    // goes to a normal line below the quote. Shift+Enter adds a quoted line.
+    if (e.key === 'Enter' && range.collapsed && !isShortcut && !e.altKey && !e.nativeEvent.isComposing) {
+      const line = liveLineOf(range.startContainer, editor);
+      if (line?.mode === 'inline' && line.el.parentElement?.tagName === 'BLOCKQUOTE') {
+        e.preventDefault();
+        splitQuoteLine(line.el, range, e.shiftKey);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey && range.collapsed) {
       const blockEl = getClosestBlockElement(range.startContainer, editor);
       if (blockEl && /^H[1-6]$/.test(blockEl.tagName)) {
@@ -3100,10 +3406,12 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         }
       }
 
+      // `- `, `1. ` and `> ` become a list / quote. (`# ` needs nothing here: the
+      // space is typed and live preview renders the line as a heading.)
       let blockEl = getClosestBlockElement(range.startContainer, editor);
       let preText = blockEl ? getTextBeforeCaretInBlock(selection, blockEl).trim() : '';
 
-      const isMarkdownTrigger = /^(#{1,6}|[-*+]|\d+\.|>)$/.test(preText);
+      const isMarkdownTrigger = /^([-*+]|\d+\.|>)$/.test(preText);
       if (!isMarkdownTrigger) return;
 
       if (!blockEl) {
@@ -3111,21 +3419,16 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         preText = getTextBeforeCaretInBlock(selection, blockEl).trim();
       }
 
-      const headingMatch = preText.match(/^#{1,6}$/);
       const unorderedMatch = preText.match(/^[-*+]$/);
       const orderedMatch = preText.match(/^\d+\.$/);
       const quoteMatch = preText.match(/^>$/);
 
-      if ((headingMatch || unorderedMatch || orderedMatch || quoteMatch) && blockEl) {
+      if ((unorderedMatch || orderedMatch || quoteMatch) && blockEl) {
         e.preventDefault();
 
         const raw = blockEl.textContent || '';
 
-        if (headingMatch) {
-          const level = headingMatch[0].length;
-          const remaining = raw.replace(/^\s*#{1,6}\s?/, '');
-          normalizeHeadingElement(blockEl, level, remaining, true);
-        } else if (unorderedMatch) {
+        if (unorderedMatch) {
           const remaining = raw.replace(/^\s*[-*+]\s?/, '');
           const list = document.createElement('ul');
           const item = document.createElement('li');
@@ -3197,9 +3500,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   };
 
   const handleEditorInput = (e) => {
-    const { inputType, data } = e.nativeEvent;
+    const { inputType, data, isComposing } = e.nativeEvent;
     // Chips moved by dragging inside the note arrive as the browser's copies.
     if (inputType === 'insertFromDrop') reviveCopiedChips(editorRef.current);
+    // Never re-render under an IME composition; compositionend does it after.
+    if (!isComposing) renderLiveAfterInput(inputType, data);
     syncContent();
     // A ':' typed at a word start opens the `:` autocomplete; other input
     // updates (or closes) an open one. Text a paste / drop inserts never opens it.
@@ -3324,6 +3629,10 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         onClick={handleEditorClick}
         onAuxClick={handleEditorClick}
         onInput={handleEditorInput}
+        onCompositionEnd={() => {
+          renderLiveAfterInput('insertCompositionText', null, { onlyCaretLine: true });
+          syncContent();
+        }}
         onPaste={handleEditorPaste}
         onDragStart={handleEditorDragStart}
         onDragEnd={handleEditorDragEnd}
@@ -3372,12 +3681,10 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
                   if (e.button === 0) acceptAutocomplete(item.type);
                 }}
               >
-                <span className="qn-autocomplete-name">{item.type}</span>
-                <span className="qn-autocomplete-hint">{item.hint}</span>
+                {item.type}
               </div>
             ))}
           </div>
-          <div className="qn-autocomplete-footer" aria-hidden="true">↑↓ select · Tab insert · Esc close</div>
         </div>
       )}
 

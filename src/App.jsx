@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -52,13 +53,6 @@ const MENU_COMMANDS = [
   { id: 'deleteall', label: 'deleteall', hint: 'Delete all notes' }
 ];
 
-// Entering the notes menu, its first rows fade up one after another
-// (.qn-menu-enter in styles.css: 180ms, 25ms apart). The class is only on while
-// that plays, so keyboard moves, filtering and deletes never replay it.
-const MENU_ENTRANCE_ROWS = 8;
-// The last row's delay + duration, with slack for the first paint.
-const MENU_ENTRANCE_MS = (MENU_ENTRANCE_ROWS - 1) * 25 + 180 + 50;
-
 // Saves wait for a 300 ms pause in edits; continuous typing still saves at
 // least every 2 s. Closing, quitting, hiding or leaving the window saves at once.
 const SAVE_DEBOUNCE_MS = 300;
@@ -104,6 +98,28 @@ function focusEditor() {
   requestAnimationFrame(() => {
     window.dispatchEvent(new CustomEvent('quicknote:focus-editor'));
   });
+}
+
+// Matches the dialogs' exit animation (.qn-anim-overlay[data-closing], styles.css).
+const DIALOG_EXIT_MS = 140;
+
+// Keeps a dialog mounted while its exit animation plays after `open` turns false.
+// `closing` is derived during render, so the dialog is never unmounted in between.
+function usePresence(open, exitMs = DIALOG_EXIT_MS) {
+  const [closing, setClosing] = useState(false);
+  const [previousOpen, setPreviousOpen] = useState(open);
+  if (open !== previousOpen) {
+    setPreviousOpen(open);
+    setClosing(!open);
+  }
+
+  useEffect(() => {
+    if (!closing) return undefined;
+    const timer = setTimeout(() => setClosing(false), exitMs);
+    return () => clearTimeout(timer);
+  }, [closing, exitMs]);
+
+  return { mounted: open || closing, closing: !open && closing };
 }
 
 function ToggleSwitch({ checked, onChange, label, description }) {
@@ -353,15 +369,22 @@ export default function App() {
   const startupToastsRef = useRef(new Map());
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const renamePresence = usePresence(renameOpen);
   const [renameValue, setRenameValue] = useState('');
   const [menuCmdOpen, setMenuCmdOpen] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
   const [menuSelectedIndex, setMenuSelectedIndex] = useState(0);
+  // The note whose menu row and editor share `view-transition-name` while it
+  // opens or closes (withNoteCardTransition); null the rest of the time.
+  const [cardNoteId, setCardNoteId] = useState(null);
   const [armedDeleteId, setArmedDeleteId] = useState(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
-  const [menuEntering, setMenuEntering] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  // The count the confirmation asks about, kept while it fades out (by then
+  // the notes may already be gone).
+  const [deleteAllCount, setDeleteAllCount] = useState(0);
+  const deleteAllPresence = usePresence(deleteAllOpen);
   const [theme, setTheme] = useState(() => localStorage.getItem('quicknote-theme') || 'dark');
   const [useMonospaceNotes, setUseMonospaceNotes] = useState(() => localStorage.getItem('quicknote-notes-monospace') !== 'false');
   const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem('quicknote-reduced-motion') === 'true');
@@ -434,6 +457,36 @@ export default function App() {
   
   const lastMenuOpenTime = useRef(0);
 
+  // Opening a note from the menu, its row grows into the editor until it covers
+  // the screen; going back, the editor shrinks into its row. A shared-element
+  // view transition: the row and the editor carry the same view-transition-name
+  // (cardNoteId) across the switch, and ::view-transition-*(qn-note-card) in
+  // styles.css times it. Without the API, or with reduced motion, it's instant.
+  const withNoteCardTransition = (noteId, direction, update) => {
+    const reduced = document.documentElement.getAttribute('data-reduced-motion') === 'true'
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!noteId || !document.startViewTransition || reduced) {
+      update();
+      return;
+    }
+    const root = document.documentElement;
+    root.setAttribute('data-card-transition', direction);
+    flushSync(() => setCardNoteId(noteId));
+    const transition = document.startViewTransition(() => flushSync(update));
+    transition.finished.finally(() => {
+      root.removeAttribute('data-card-transition');
+      setCardNoteId(null);
+    });
+  };
+
+  const openNoteFromMenu = (noteId, index = null) => {
+    withNoteCardTransition(noteId, 'open', () => {
+      setActiveNoteId(noteId);
+      if (index != null) setMenuSelectedIndex(index);
+      setView('editor');
+    });
+  };
+
   const themeOptions = customTheme
     ? [...BUILTIN_THEME_OPTIONS, { id: 'custom', label: customTheme.name || 'Custom' }]
     : BUILTIN_THEME_OPTIONS;
@@ -445,7 +498,11 @@ export default function App() {
   };
 
   const closeSettings = () => {
-    setView(previousView || 'editor');
+    const nextView = previousView || 'editor';
+    // Back in the menu, the key that closed settings (Enter on Back, Esc) must not
+    // also act there — e.g. a repeat of that Enter opening the first note.
+    if (nextView === 'menu') lastMenuOpenTime.current = Date.now();
+    setView(nextView);
   };
 
   const applyCustomThemeVars = (vars) => {
@@ -921,26 +978,30 @@ export default function App() {
 
   useEffect(() => {
     const openMenu = () => {
-      setMenuCmdOpen(false);
-      setMenuSelectedIndex(0);
-      disarmDelete();
-      setFilterOpen(false);
-      setFilterQuery('');
       lastMenuOpenTime.current = Date.now();
-      setNotes((prev) => {
-        // A blank note is dropped on the way out. Written scratch notes stay in
-        // this session's list (they're gone after quitting).
-        const active = prev.find((note) => note.id === activeNoteId);
-        if (!active || !isBlankNote(active)) {
-          return prev;
-        }
+      // Leaving a note, the editor shrinks back into its row (a blank note has no
+      // row: it's dropped, so the editor just fades).
+      withNoteCardTransition(view === 'editor' ? activeNoteId : null, 'close', () => {
+        setMenuCmdOpen(false);
+        setMenuSelectedIndex(0);
+        disarmDelete();
+        setFilterOpen(false);
+        setFilterQuery('');
+        setNotes((prev) => {
+          // A blank note is dropped on the way out. Written scratch notes stay in
+          // this session's list (they're gone after quitting).
+          const active = prev.find((note) => note.id === activeNoteId);
+          if (!active || !isBlankNote(active)) {
+            return prev;
+          }
 
-        const nextNotes = prev.filter((note) => note.id !== activeNoteId);
-        const nextActive = nextNotes[0]?.id || null;
-        setActiveNoteId(nextActive);
-        return nextNotes;
+          const nextNotes = prev.filter((note) => note.id !== activeNoteId);
+          const nextActive = nextNotes[0]?.id || null;
+          setActiveNoteId(nextActive);
+          return nextNotes;
+        });
+        setView('menu');
       });
-      setView('menu');
     };
     const openRename = () => {
       const current = notes.find((note) => note.id === activeNoteId);
@@ -1061,7 +1122,7 @@ export default function App() {
         openSettings(view);
       }
 
-      if (view === 'settings' && event.key === 'Escape') {
+      if (view === 'settings' && event.key === 'Escape' && !event.repeat) {
         event.preventDefault();
         closeSettings();
       }
@@ -1080,6 +1141,10 @@ export default function App() {
 
       // Cooldown to prevent accidental double-triggers when switching views
       if (Date.now() - lastMenuOpenTime.current < 400) return;
+      // A held key repeats: moving through the list may, acting (open, delete,
+      // new, settings, back) happens once per press.
+      const navigationKey = ['ArrowDown', 'ArrowUp', 'j', 'k'].includes(event.key);
+      if (event.repeat && !navigationKey) return;
 
       // While the filter input is focused, typed letters (j/k/d/n/s) must go
       // into it instead of firing menu shortcuts.
@@ -1118,10 +1183,7 @@ export default function App() {
       if (event.key === 'Enter') {
         event.preventDefault();
         const selectedNote = filteredMenuNotes[menuSelectedIndex];
-        if (selectedNote) {
-          setActiveNoteId(selectedNote.id);
-          setView('editor');
-        }
+        if (selectedNote) openNoteFromMenu(selectedNote.id);
         return;
       }
 
@@ -1138,9 +1200,7 @@ export default function App() {
           disarmDelete();
           return;
         }
-        if (activeNote) {
-          setView('editor');
-        }
+        if (activeNote) openNoteFromMenu(activeNote.id);
         return;
       }
 
@@ -1198,18 +1258,6 @@ export default function App() {
     const selected = menuListRef.current?.querySelector(`[data-note-index="${menuSelectedIndex}"]`);
     selected?.scrollIntoView({ block: 'nearest' });
   }, [menuSelectedIndex, view, filteredMenuNotes]);
-
-  // The menu's row entrance, once per visit. A layout effect, so the rows have
-  // their class before the menu is first painted (no flash of settled rows).
-  useLayoutEffect(() => {
-    if (view !== 'menu') return undefined;
-    setMenuEntering(true);
-    const timer = setTimeout(() => setMenuEntering(false), MENU_ENTRANCE_MS);
-    return () => {
-      clearTimeout(timer);
-      setMenuEntering(false);
-    };
-  }, [view]);
 
   useEffect(() => {
     if (renameOpen) {
@@ -1435,7 +1483,6 @@ export default function App() {
             )}
             {filteredMenuNotes.map((note, index) => {
               const isArmed = armedDeleteId === note.id;
-              const isEntering = menuEntering && index < MENU_ENTRANCE_ROWS;
               const { hasContent, preview } = menuRowText(note);
               return (
                 <div
@@ -1443,25 +1490,21 @@ export default function App() {
                   role="button"
                   tabIndex={0}
                   data-note-index={index}
-                  onClick={() => {
-                    setActiveNoteId(note.id);
-                    setMenuSelectedIndex(index);
-                    setView('editor');
-                  }}
+                  onClick={() => openNoteFromMenu(note.id, index)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      setActiveNoteId(note.id);
-                      setMenuSelectedIndex(index);
-                      setView('editor');
+                      // The menu's own Enter (window) would start the transition twice.
+                      event.stopPropagation();
+                      if (!event.repeat) openNoteFromMenu(note.id, index);
                     }
                   }}
                   onFocus={() => {
                     disarmDelete();
                     setMenuSelectedIndex(index);
                   }}
-                  style={isEntering ? { '--qn-stagger': index } : undefined}
-                  className={`qn-note-row ${isEntering ? 'qn-menu-enter' : ''} ${
+                  style={cardNoteId === note.id ? { viewTransitionName: 'qn-note-card' } : undefined}
+                  className={`qn-note-row ${
                     index === menuSelectedIndex ? 'is-selected' : ''
                   } ${isArmed ? 'is-armed' : ''}`}
                 >
@@ -1513,6 +1556,7 @@ export default function App() {
 
             if (id === 'deleteall') {
               setMenuCmdOpen(false);
+              setDeleteAllCount(notes.length);
               setDeleteAllOpen(true);
               return;
             }
@@ -1539,11 +1583,15 @@ export default function App() {
             }
           }}
         />
-        {deleteAllOpen && (
-          <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        {deleteAllPresence.mounted && (
+          <div
+            className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+            data-closing={deleteAllPresence.closing ? '' : undefined}
+            inert={deleteAllPresence.closing ? '' : undefined}
+          >
             <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleDeleteAllKeyDown}>
               <div className="text-sm text-zinc-200 mb-3">
-                Delete all {notes.length} notes? This removes their files from the vault.
+                Delete all {deleteAllCount} notes? This removes their files from the vault.
               </div>
               <div className="mt-3 flex items-center justify-end gap-2">
                 <button
@@ -1572,13 +1620,23 @@ export default function App() {
   }
 
   return (
-    <div style={{ cursor: isHidden ? 'none' : 'auto' }} className="qn-editor-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-0">
+    <div
+      style={{
+        cursor: isHidden ? 'none' : 'auto',
+        viewTransitionName: cardNoteId && cardNoteId === activeNote?.id ? 'qn-note-card' : undefined
+      }}
+      className="qn-editor-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-0"
+    >
       <div className="h-full">
         <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} autoConvert={autoConvert} />
       </div>
 
-      {renameOpen && (
-        <div className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+      {renamePresence.mounted && (
+        <div
+          className="qn-anim-overlay fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          data-closing={renamePresence.closing ? '' : undefined}
+          inert={renamePresence.closing ? '' : undefined}
+        >
           <div className="qn-dialog qn-anim-panel w-full max-w-md border border-zinc-700 bg-zinc-900 p-4" onKeyDown={handleRenameKeyDown}>
             <div className="text-sm text-zinc-200 mb-3">Rename note</div>
             <input

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 const MAX_TOASTS = 3;
-const EXIT_MS = 140; // matches the .qn-toast exit transition
+const EXIT_MS = 200; // matches the .qn-toast exit transition
 
 // App renders a <Toaster /> inside each view, so the visible stack lives at
 // module scope and survives a view switch (unmount + remount).

@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export const COMMANDS = [
   { id: 'exit', label: 'exit', hint: 'Go to notes menu' },
@@ -25,6 +25,12 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
   const [query, setQuery] = useState('');
   const [activeValue, setActiveValue] = useState("")
 
+  // A fresh query each time it opens — cleared before the first paint, and not
+  // on close, so the list doesn't jump while the palette fades out.
+  useLayoutEffect(() => {
+    if (open) setQuery('');
+  }, [open]);
+
   // Autofocus input when command palette opens
   useEffect(() => {
     if (open && inputRef.current) {
@@ -36,7 +42,6 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
         window.dispatchEvent(new CustomEvent('quicknote:hide-cursor'));
       }, 10);
     } else if (!open) {
-      setQuery('');
       window.dispatchEvent(new CustomEvent('quicknote:show-cursor'));
     }
   }, [open]);
@@ -111,9 +116,9 @@ export default function CommandPalette({ open, setOpen, onCommand, commands = CO
       onOpenChange={setOpen}
       className="bg-black/0"
     >
-      {/* Opened from the keyboard all the time, so the panel is there at once;
-          only the dim behind it fades in (static blur, see .qn-anim-backdrop). */}
-      <div className='qn-anim-backdrop fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]' />
+      {/* The dim and the panel fade / scale in and out ([cmdk-dialog][data-state]
+          in styles.css; the dialog stays mounted until the exit has played). */}
+      <div className='fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]' />
       <div className="fixed inset-0 flex items-center justify-center p-4 z-50 overflow-hidden">
       <Command value={activeValue} onValueChange={setActiveValue} className="qn-command !rounded-[32px] bg-zinc-900 border border-zinc-800 text-white p-4 w-full max-w-sm shadow-lg overflow-hidden">
         <Command.Input
