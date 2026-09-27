@@ -5,7 +5,8 @@ import 'katex/dist/katex.min.css';
 import { highlight, isHighlighterReady } from '../lib/shiki';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { renderSafeMarkdown } from '../lib/safeMarkdown';
-import { copyAssetToNoteFolder } from '../lib/storage';
+import { copyAssetToNoteFolder, getVaultNotesDir } from '../lib/storage';
+import { isFramableUrl, isVaultFile, resolveMediaSrc } from '../lib/assetPaths';
 import { toast } from '../lib/toast';
 import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
 import {
@@ -132,11 +133,20 @@ function asHref(value) {
   return `https://${value}`;
 }
 
+// What an image / video / file / doc chip loads, or '' (the chip shows its
+// fallback). A local file only when it is inside the vault's notes folder:
+// handing the asset protocol a UNC path (\\host\share\…) would already make
+// Windows contact that host (lib/assetPaths.js).
 function asAssetSrc(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  if (/^(https?|asset|file|data|blob):/i.test(raw)) return raw;
-  return convertFileSrc(raw);
+  const media = resolveMediaSrc(value, getVaultNotesDir());
+  if (!media) return '';
+  return media.url ?? convertFileSrc(media.path);
+}
+
+// A local target the open / reveal commands may be asked about: inside the
+// notes folder by name. They check again themselves before touching anything.
+function assertVaultFile(target) {
+  if (!isVaultFile(target.value, getVaultNotesDir())) throw new Error('Not a file in the vault');
 }
 
 // Open a chip's target outside the webview (target="_blank" does nothing in
@@ -150,8 +160,11 @@ async function openBlockTarget(target) {
   try {
     if (target.kind === 'url') {
       await invoke('plugin:opener|open_url', { url: target.value });
-    } else if (await invoke('open_asset', { path: target.value }) === 'revealed') {
-      toast("Shown in folder — this file type isn't opened directly");
+    } else {
+      assertVaultFile(target);
+      if (await invoke('open_asset', { path: target.value }) === 'revealed') {
+        toast("Shown in folder — this file type isn't opened directly");
+      }
     }
   } catch (error) {
     console.error('Failed to open block target:', error);
@@ -159,11 +172,15 @@ async function openBlockTarget(target) {
   }
 }
 
-// Show an asset file selected in the system file manager.
+// Show an attachment selected in the system file manager, through the
+// `reveal_asset` command, which refuses what `open_asset` refuses. The webview
+// has no `opener:allow-reveal-item-in-dir`: the plugin's own command would look
+// up any path it's given, a UNC one included.
 async function revealBlockTarget(target) {
   try {
     if (target?.kind !== 'path') throw new Error('Not a local file');
-    await invoke('plugin:opener|reveal_item_in_dir', { paths: [target.value] });
+    assertVaultFile(target);
+    await invoke('reveal_asset', { path: target.value });
   } catch (error) {
     console.error('Failed to show block file in folder:', error);
     toast('Could not open that item', { tone: 'error' });
@@ -427,8 +444,8 @@ function renderMarkdownWithHighlighting(markdownText) {
 }
 
 // "open" / "show in folder" links for file and doc chips. The editor's delegated
-// click handler runs them (data-chip-action) through the opener plugin;
-// "show in folder" only exists for local files.
+// click handler runs them (data-chip-action) through openBlockTarget /
+// revealBlockTarget; "show in folder" only exists for local files.
 function createChipFileActions(type, value, href) {
   const makeAction = (action, label) => {
     const anchor = document.createElement('a');
@@ -542,13 +559,19 @@ function createBlockChip(type, value) {
     const data = parseBlockData(value, 'image');
     const src = data.src || value;
     chip.className = 'inline-flex items-center align-middle max-w-full mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-100 text-xs overflow-hidden';
-    const img = document.createElement('img');
-    img.src = asAssetSrc(src);
-    img.alt = data.title || preview || 'image';
-    img.className = 'max-w-[420px] max-h-[260px] object-contain';
-    img.onerror = () => {
+    const showMissing = () => {
       chip.textContent = `image: ${data.title || preview || 'missing source'}`;
     };
+    const imageSrc = asAssetSrc(src);
+    if (!imageSrc) {
+      showMissing();
+      return chip;
+    }
+    const img = document.createElement('img');
+    img.src = imageSrc;
+    img.alt = data.title || preview || 'image';
+    img.className = 'max-w-[420px] max-h-[260px] object-contain';
+    img.onerror = showMissing;
     chip.appendChild(img);
     return chip;
   }
@@ -576,17 +599,23 @@ function createBlockChip(type, value) {
       return chip;
     }
 
+    const showUnavailable = () => {
+      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
+      chip.textContent = `video: ${data.title || preview || 'unavailable'}`;
+    };
+    const videoSrc = asAssetSrc(src);
+    if (!videoSrc) {
+      showUnavailable();
+      return chip;
+    }
     const video = document.createElement('video');
     video.className = 'qn-video-player';
-    video.src = asAssetSrc(src);
+    video.src = videoSrc;
     video.controls = true;
     video.preload = 'metadata';
     video.playsInline = true;
     video.setAttribute('playsinline', 'true');
-    video.onerror = () => {
-      chip.className = 'inline-flex items-center align-middle max-w-full px-2 py-1 mx-0.5 rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 text-xs';
-      chip.textContent = `video: ${data.title || preview || 'unavailable'}`;
-    };
+    video.onerror = showUnavailable;
     chip.appendChild(video);
     return chip;
   }
@@ -683,10 +712,13 @@ function createBlockChip(type, value) {
     bar.appendChild(link);
     chip.appendChild(bar);
 
-    if (url) {
+    // A web page only: framing an asset URL would hand the path it names (UNC
+    // or not) to the asset protocol. Anything else shows just the bar.
+    const frameSrc = asHref(url);
+    if (url && isFramableUrl(frameSrc)) {
       const frame = document.createElement('iframe');
       frame.className = 'qn-embed-frame';
-      frame.src = asHref(url);
+      frame.src = frameSrc;
       frame.setAttribute('loading', 'lazy');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-forms');
@@ -746,7 +778,8 @@ function createBlockChip(type, value) {
 
     const previewBox = document.createElement('span');
     previewBox.className = `qn-file-embed-preview qn-file-kind-${kind}`;
-    if (kind === 'image') {
+    // No loadable source (see asAssetSrc): just the kind's glyph.
+    if (kind === 'image' && href) {
       const image = document.createElement('img');
       image.src = href;
       image.alt = data.title || 'image file';
@@ -756,7 +789,7 @@ function createBlockChip(type, value) {
         previewBox.appendChild(createFileGlyph(kind));
       };
       previewBox.appendChild(image);
-    } else if (kind === 'video') {
+    } else if (kind === 'video' && href) {
       const video = document.createElement('video');
       video.src = href;
       video.muted = true;

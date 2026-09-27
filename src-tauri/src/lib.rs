@@ -1,5 +1,5 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, LogicalSize, Manager, Size, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
@@ -98,13 +98,11 @@ fn starts_with_ignoring_case(path: &Path, dir: &Path) -> bool {
     })
 }
 
-// Open a note's attachment (a file inside a `<title>.assets` folder of the
-// vault) with its default app when its type is on OPENABLE_EXTENSIONS, else
-// show it in its folder. Returns "opened" or "revealed". The webview has no
-// `opener:allow-open-path` permission, so this command is the only way it can
-// open a file: a script that got into the page can't launch what it wrote.
-#[tauri::command]
-async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str, String> {
+// A note's attachment: a file inside a `<title>.assets` folder of the vault.
+// Returns its canonical path and the same file under the notes folder as the
+// app names it (on Windows the canonical form is a `\\?\` path, which the
+// shell doesn't always accept), or NOT_AN_ATTACHMENT.
+fn vault_attachment(app: &tauri::AppHandle, path: &str) -> Result<(PathBuf, PathBuf), String> {
     let notes_dir = app
         .path()
         .app_data_dir()
@@ -113,13 +111,13 @@ async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str,
         .join("notes");
     // By name first, so a path somewhere else (a network share, say) is never
     // even touched; the canonical check below is the one that decides.
-    if !starts_with_ignoring_case(Path::new(&path), &notes_dir) {
+    if !starts_with_ignoring_case(Path::new(path), &notes_dir) {
         return Err(NOT_AN_ATTACHMENT.to_string());
     }
     // Both canonical: `..`, symlinks, letter case and (on Windows) short names
     // and trailing dots are resolved before comparing.
     let canonical_notes = std::fs::canonicalize(&notes_dir).map_err(|error| error.to_string())?;
-    let canonical_file = std::fs::canonicalize(&path).map_err(|error| error.to_string())?;
+    let canonical_file = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
     let relative = canonical_file
         .strip_prefix(&canonical_notes)
         .map_err(|_| NOT_AN_ATTACHMENT.to_string())?;
@@ -131,6 +129,18 @@ async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str,
     if !in_assets_folder {
         return Err(NOT_AN_ATTACHMENT.to_string());
     }
+    let target = notes_dir.join(relative);
+    Ok((canonical_file, target))
+}
+
+// Open a note's attachment (see vault_attachment) with its default app when
+// its type is on OPENABLE_EXTENSIONS, else show it in its folder. Returns
+// "opened" or "revealed". The webview has no `opener:allow-open-path`
+// permission, so this command is the only way it can open a file: a script
+// that got into the page can't launch what it wrote.
+#[tauri::command]
+async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str, String> {
+    let (canonical_file, target) = vault_attachment(&app, &path)?;
 
     // Judged by the file as it is on disk (the canonical name).
     let openable = canonical_file.is_file()
@@ -140,9 +150,6 @@ async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str,
             .map_or(false, |extension| {
                 OPENABLE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
             });
-    // The same file under the notes folder as the app names it: on Windows the
-    // canonical form is a `\\?\` path, which the shell doesn't always accept.
-    let target = notes_dir.join(relative);
 
     if openable {
         let target = target
@@ -159,6 +166,18 @@ async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str,
             .map_err(|error| error.to_string())?;
         Ok("revealed")
     }
+}
+
+// Show a note's attachment selected in its folder (the editor's "show in
+// folder" / Ctrl+Shift+O), for exactly what `open_asset` accepts. The webview
+// has no `opener:allow-reveal-item-in-dir`: that command canonicalizes any
+// path it's given, and for a UNC path Windows then contacts the host.
+#[tauri::command]
+async fn reveal_asset(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let (_, target) = vault_attachment(&app, &path)?;
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|error| error.to_string())
 }
 
 const BASELINE_MONITOR_WIDTH: f64 = 1920.0;
@@ -246,7 +265,8 @@ pub fn run() {
             launch_options,
             quit_app,
             open_notes_folder,
-            open_asset
+            open_asset,
+            reveal_asset
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

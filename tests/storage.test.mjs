@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { isVaultFile, resolveMediaSrc } from '../src/lib/assetPaths.js';
 import { formatBlockToken } from '../src/lib/blockTokens.js';
 import { encodeNoteFile } from '../src/lib/vaultFormat.js';
 import { createScratchNote, keepScratchNote, splitNotesForSave } from '../src/lib/scratchNotes.js';
@@ -473,4 +474,19 @@ test('a notes folder that cannot be listed at load is never written to or cleane
   assert.deepEqual(fake.calls, []);
   assert.deepEqual(listFake(), ['vault/notes/Alpha.md']);
   assert.deepEqual(fallbackNotes().map((item) => item.content), ['edited', 'new']);
+});
+
+// ---- the folder the editor loads local files from ------------------------------
+
+test('the notes folder is known once notes load, and a copied asset is inside it', async () => {
+  const storage = await freshStorage();
+  assert.equal(storage.getVaultNotesDir(), null);
+  await storage.loadNotesFromDisk();
+  assert.equal(storage.getVaultNotesDir(), 'C:\\QuickNoteTest\\vault\\notes');
+
+  const bytes = new TextEncoder().encode('png');
+  const file = { name: 'cat.png', type: 'image/png', size: bytes.length, arrayBuffer: async () => bytes.buffer };
+  const asset = await storage.copyAssetToNoteFolder(note('note-a', 'Alpha', ''), file);
+  assert.equal(isVaultFile(asset.src, storage.getVaultNotesDir()), true, asset.src);
+  assert.deepEqual(resolveMediaSrc(asset.src, storage.getVaultNotesDir()), { path: asset.src });
 });

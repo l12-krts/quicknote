@@ -1,5 +1,6 @@
 // Pure editor helpers: `:command` triggers, block-textarea auto-pairing and
 // what a chip opens. No DOM or Tauri imports, so Node can test them.
+import { assetProtocolPath } from './assetPaths.js';
 
 // ---- :command triggers ----------------------------------------------------
 
@@ -96,21 +97,20 @@ export function isExecutablePath(path) {
 
 const EXTERNAL_URL = /^(?:https?:\/\/|mailto:|tel:)/i;
 const LOCAL_URL = /^(?:asset|file|data|blob):/i;
-// convertFileSrc() output: http://asset.localhost/<path> (Windows) or asset://localhost/<path>.
-const ASSET_PROTOCOL_URL = /^(?:asset:\/\/localhost|https?:\/\/asset\.localhost)\/(.+)$/i;
 const ASSET_BLOCK_TYPES = new Set(['image', 'video', 'file', 'doc']);
 
-// An href the system browser / mail app should open (never the app's own asset URLs).
+// An href the system browser / mail app should open (never the app's own asset
+// URLs, see assetProtocolPath).
 export function isExternalUrl(href) {
   const value = String(href ?? '').trim();
-  return EXTERNAL_URL.test(value) && !ASSET_PROTOCOL_URL.test(value);
+  return EXTERNAL_URL.test(value) && assetProtocolPath(value) === null;
 }
 
 // A link/embed block value as an openable URL (same rules as the chip's href:
 // bare hosts get https://), or null.
 export function toExternalUrl(value) {
   const raw = String(value ?? '').trim();
-  if (!raw || LOCAL_URL.test(raw) || ASSET_PROTOCOL_URL.test(raw)) return null;
+  if (!raw || LOCAL_URL.test(raw) || assetProtocolPath(raw) !== null) return null;
   return EXTERNAL_URL.test(raw) ? raw : `https://${raw}`;
 }
 
@@ -156,14 +156,8 @@ export function getBlockOpenTarget(type, content) {
 
   const src = assetSource(content);
   if (!src) return null;
-  const assetUrl = src.match(ASSET_PROTOCOL_URL);
-  if (assetUrl) {
-    try {
-      return { kind: 'path', value: decodeURIComponent(assetUrl[1]) };
-    } catch {
-      return null;
-    }
-  }
+  const assetPath = assetProtocolPath(src);
+  if (assetPath !== null) return assetPath ? { kind: 'path', value: assetPath } : null;
   if (EXTERNAL_URL.test(src)) return { kind: 'url', value: src };
   if (LOCAL_URL.test(src)) return null;
   return { kind: 'path', value: src };

@@ -252,6 +252,16 @@ export function areVaultWritesDisabled() {
   return vaultWritesDisabled;
 }
 
+// The notes folder as a native absolute path (as joinAppDataPath spells it):
+// the folder a local asset `src` must be inside for the editor to load it
+// (isVaultFile, lib/assetPaths.js). Set when the notes load; null before that
+// or if the app data folder can't be resolved, and then no local file loads.
+let vaultNotesDir = null;
+
+export function getVaultNotesDir() {
+  return vaultNotesDir;
+}
+
 // What a save derives from each note, cached per note object: notes are
 // replaced on every edit, never mutated, so object identity is a valid key and
 // a pass re-derives only the notes that changed.
@@ -640,6 +650,12 @@ function mergeFallbackNotes(notes) {
 }
 
 export async function loadNotesFromDisk() {
+  try {
+    vaultNotesDir = joinAppDataPath(await appDataDir(), NOTES_DIR);
+  } catch (error) {
+    console.error('[Storage] Could not resolve the app data folder:', error);
+  }
+
   try {
     await ensureDir(NOTES_DIR);
   } catch (error) {
