@@ -21,6 +21,9 @@ function sliceChars(text, maxLength) {
 
 function stripEmphasis(text) {
   return text
+    // [[note link]] → its title, [[note link|shown text]] → the shown text.
+    .replace(/\[\[[^[\]|\n]+\|([^[\]\n]+)\]\]/g, '$1')
+    .replace(/\[\[([^[\]|\n]+)\]\]/g, '$1')
     .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, '$1')
     .replace(/(^|[^\p{L}\p{N}_])__(\S(?:.*?\S)?)__(?![\p{L}\p{N}_])/gu, '$1$2')
     .replace(/\*(\S(?:.*?\S)?)\*/g, '$1')

@@ -1,10 +1,12 @@
 {
   "name": "quicknote",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-shiki-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-shiki-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",

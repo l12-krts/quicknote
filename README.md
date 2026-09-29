@@ -9,9 +9,11 @@ QuickNote is a minimal Tauri desktop notes app tailored for programmers with an 
 - Block types: `code`, `math` (`latex`), `graph`, `pie`, `table` (with formulas), `checklist`, `spoiler`, `link`, `image`, `video`, `file`, `doc`, `embed`, `separator`, `md`
 - Command palette with autocomplete (`Ctrl + Space`), plus an inline `:` block autocomplete
 - Multi-note menu with a `/` filter
+- `[[Note links]]` between notes, with suggestions as you type `[[` (see Note Links below)
 - Markdown import/export
 - Paste and drag-and-drop: a link or file turns into the matching block automatically (toggle in Settings)
 - `--scratchpad`: a temporary note that's never saved to the vault unless you `keep` it
+- Fluid, Apple-style motion: springs, surfaces that sharpen out of a blur, notes that grow out of what opened them (all of it off with the reduced-motion setting)
 - Five built-in themes plus custom themes loaded from a JSON/Markdown file (Settings → Theme → "Load custom", see [docs/custom-themes.md](docs/custom-themes.md)), adjustable UI/notes fonts, and a reduced-motion setting
 
 ## Keyboard Shortcuts
@@ -33,7 +35,7 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 - `d` or `Delete` (press twice) — Delete the selected note: the first press arms it, the second confirms
 - `n` — New note
 - `s` — Open settings
-- `Esc` — Close the filter, then disarm a pending delete, then return to the open note
+- `Esc` — Close the filter, then disarm a pending delete, then close the app (saves are flushed first)
 
 **Editor**
 
@@ -42,7 +44,11 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 - `:` — Open the block autocomplete (see Block Commands below): arrows / `Ctrl+J` / `Ctrl+K` move the selection, `Tab` inserts the highlighted suggestion, `Enter` inserts only once you've picked one or typed an exact name, `Esc` closes it
 - `Space` or `Enter` right after a complete `:keyword` — Open that block's editor directly
 - `Tab` — Insert/commit the open block; `Esc` cancels it
-- `Ctrl + Enter` — Edit the block chip next to the caret, or open a `[[note link]]`
+- `←` / `→` — Step over one block at a time, like a character (`Shift` extends the selection block by block)
+- `Backspace` / `Delete` next to a block — Select it first; press again to delete it (`Ctrl + Z` brings it back). Clicking a block selects it too
+- On a selected block: `Enter` edits it, `←` / `→` step off it, `Esc` lets go, and typing goes after it instead of replacing it
+- `[[` — Note suggestions: arrows / `Ctrl+J` / `Ctrl+K` move, `Tab` or `Enter` inserts the link, `Esc` closes them. Typing inside an existing link suggests notes too
+- `Ctrl + Enter` — Edit the block chip next to the caret, or open the `[[note link]]` the caret is in
 - `Ctrl + O` — Open a chip's link in the browser, or its attached file with its default app — only for document and media types; any other file is shown in its folder instead (see "Opening attachments" below)
 - `Ctrl + Shift + O` — Always show the chip's file in its folder
 - `Ctrl + Shift + V` — Paste as plain text, skipping link/file auto-conversion
@@ -58,11 +64,11 @@ Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app
 
 Type `:` to open the block autocomplete, or type a full keyword and press `Enter` or `Space`:
 
-- `:code` — Code block
+- `:code` — Code block, syntax-highlighted in any of 130+ languages (colors follow the theme). The language is detected from the code and shown bottom right in the code editor; click it or press `Ctrl+L` for a menu of every language — type to filter, `↑`/`↓` or `Ctrl+J`/`Ctrl+K` to move, `Enter`/`Tab` to pick ("Auto-detect" goes back to detecting), `Esc` to close
 - `:math` (`:latex`) — LaTeX math
 - `:graph` — Plot y=f(x)
-- `:pie` — Pie chart
-- `:table` — Table with formulas (see below)
+- `:pie` — Pie chart (see below)
+- `:table` — Spreadsheet with Excel-style formulas (see below)
 - `:checklist` — Checklist
 - `:spoiler` (`:spoler`) — Collapsible section (its body is Markdown; raw HTML is shown as text)
 - `:link` — Link
@@ -80,7 +86,26 @@ Once the block editor opens, enter content and press `Tab` to insert it (`Esc` c
 
 A chip's "open" action (or `Ctrl + O`) opens an attached file with its default app only for these types: `pdf`, images (`png jpg jpeg gif webp svg bmp avif ico`), audio (`mp3 wav flac ogg m4a aac`), video (`mp4 webm mov m4v ogv mkv avi`), text (`txt md csv json log`) and office documents (`docx xlsx pptx odt ods odp odf`). Any other file — programs, scripts, shortcuts, older Office formats like `doc` or `rtf`, unknown types — is shown selected in its folder instead, so nothing in a note can ever run a program. Only files inside the vault's `.assets` folders can be opened this way; "show in folder" (`Ctrl + Shift + O`) works for any attachment.
 
-Table cells starting with `=` are formulas: cell refs (`A1`), ranges (`A1:B3`), `+ - * / % ^`, comparisons, `&& || !`, and `SUM AVG/AVERAGE MIN MAX COUNT PRODUCT MEDIAN MOD ABS ROUND FLOOR CEIL INT SQRT POW IF AND OR NOT`. Insert a reference into a formula by typing it (`A2`) or clicking a cell while editing the formula.
+### Tables
+
+`:table` opens a spreadsheet: a grid with column letters and row numbers, and a formula bar above it that edits the cell you're in (its name on the left). Cells show what they come to; the one you're in shows what you wrote.
+
+- **Moving:** arrows (`←`/`→` at the edge of a cell's text), `Enter` / `Shift+Enter` down / up (`Enter` on the last row adds one), `Ctrl+J` / `Ctrl+K`, and `j` / `k` from an empty cell.
+- **Rows and columns:** `Alt+↑` / `Alt+↓` insert a row above / below, `Alt+←` / `Alt+→` a column left / right, `Alt+Delete` deletes the row (`Alt+Shift+Delete` the column), and `Backspace` in an empty row removes it. Right-click a cell, or press `Ctrl+.` / `Shift+F10`, for the same plus sorting by that column and the header row switch. References in formulas move with inserted and deleted rows and columns, as in Excel.
+- **Pasting** cells copied from Excel, Google Sheets or another table fills the grid from the cell you're in, growing it as needed.
+- `Tab` inserts the table, `Esc` cancels (in the formula bar, `Esc` goes back to the cell).
+
+Cells starting with `=` are formulas, written like Excel's:
+
+- references `A1`, `$A$1` and ranges `A1:B3`; numbers, `"text"`, `TRUE` / `FALSE`
+- `+ - * / ^`, `50%`, `&` to join text, comparisons `= <> < > <= >=`
+- functions: `SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK COUNTIF SUMIF AVERAGEIF PRODUCT MEDIAN ROUND ROUNDUP ROUNDDOWN INT TRUNC FLOOR CEILING ABS SIGN MOD POWER SQRT EXP LN LOG LOG10 PI IF IFERROR AND OR NOT CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM VALUE` (older names like `AVG`, `POW`, `CEIL` still work)
+
+While you write a formula it's colored — functions, text, numbers, and each reference in its own color, with the cells it refers to outlined in that color. Typing a function name lists the functions that match (`↑`/`↓` to choose, `Tab` or `Enter` to insert), and the status line shows the arguments of the function you're in, the current one highlighted. Click a cell to put its reference in, `Shift+click` another to make it a range. Errors show as `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#CIRC!` (a formula that refers back to itself) or `#ERR!` (a formula that can't be read).
+
+### Pie charts
+
+`:pie` shows the chart as it will look next to its slices: a name and an amount each (any numbers; the shares are worked out and shown). `Enter` goes from a name to its amount to the next slice (adding one at the end), `↑`/`↓` move between slices, and `Backspace` on an empty slice or `Alt+Backspace` removes one. Chart colors come from the theme.
 
 ## Command Palette Commands
 
@@ -101,6 +126,12 @@ Notes menu (`Ctrl + Space`):
 - `settings` — Open settings
 - `quit` — Close QuickNote
 - `deleteall` — Delete all notes (asks for confirmation; `h`/`l`/arrows/`Tab` move between Cancel and Delete, `Enter` confirms, `Esc` cancels)
+
+## Note Links
+
+Write `[[Note title]]` to link to another note, or `[[Note title|other text]]` to show other text; use `[[folder/Note title]]` when two notes share a title. Typing `[[` lists your notes (most recent first) and narrows them as you type.
+
+A link shows in a faded accent color with its brackets hidden; put the caret in it and the brackets show again (gray) so you can edit it, like `**bold**`. Click a link — or press `Ctrl + Enter` with the caret in it — to open its note; once you are editing a link a click places the caret instead, and `Ctrl + click` always opens. A link to a note that doesn't exist yet is fainter and dotted: following it creates that note.
 
 ## Paste & Drag-and-Drop
 
@@ -167,6 +198,8 @@ Build production frontend:
 ```bash
 npm run build
 ```
+
+Syntax highlighting loads its grammars from `public/shiki/`, copied from the installed `shiki` package by `scripts/copy-shiki-assets.mjs` — it runs by itself before `npm run dev` and `npm run build`.
 
 Run the unit tests (pure modules only, no Tauri/DOM):
 

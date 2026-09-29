@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockTokenRegex, formatBlockToken } from '../src/lib/blockTokens.js';
-import { headingPrefix, inlineSegments, lineSegments, segmentSignature, segmentSource } from '../src/lib/livePreview.js';
+import { headingPrefix, inlineSegments, lineSegments, linkTargetIn, segmentSignature, segmentSource } from '../src/lib/livePreview.js';
 
 const BLOCKS = blockTokenRegex('code|math|image|link');
 const joined = (segments) => segments.map(segmentSource).join('');
@@ -45,11 +45,28 @@ test('underscores inside words stay plain (snake_case)', () => {
   assert.equal(inlineSegments('call _this_ now')[1].kind, 'em');
 });
 
-test('note links are segments of their own', () => {
+test('note links keep their brackets as markers, like bold', () => {
   assert.deepEqual(inlineSegments('see [[Plans]]'), [
     { kind: 'text', text: 'see ' },
-    { kind: 'link', target: 'Plans', text: '[[Plans]]' }
+    { kind: 'link', open: '[[', content: 'Plans', close: ']]', target: 'Plans' }
   ]);
+  // Shown text after a `|`: the target is part of the opening marker.
+  assert.deepEqual(inlineSegments('[[work/Plans|the plan]]'), [
+    { kind: 'link', open: '[[work/Plans|', content: 'the plan', close: ']]', target: 'work/Plans' }
+  ]);
+});
+
+test('blank or broken note links stay plain text', () => {
+  for (const text of ['[[]]', '[[ ]]', '[[ |x]]', '[[a|]]', '[[a]', '[[a\n]]', '[[a[b]]']) {
+    assert.ok(inlineSegments(text).every((segment) => segment.kind === 'text'), text);
+  }
+  assert.equal(joined(lineSegments('x [[a|]] y [[ok]]', BLOCKS)), 'x [[a|]] y [[ok]]');
+});
+
+test('linkTargetIn reads the first link of some text', () => {
+  assert.equal(linkTargetIn('[[Plans]]'), 'Plans');
+  assert.equal(linkTargetIn('[[a/b|shown]] and [[c]]'), 'a/b');
+  assert.equal(linkTargetIn('no link'), '');
 });
 
 test('block tokens become chip segments and their content is not parsed', () => {

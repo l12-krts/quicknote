@@ -9,6 +9,7 @@ import Toaster from './components/Toaster';
 import { initHighlighter } from './lib/shiki';
 import { deriveNoteTitle, notePreviewText } from './lib/noteText';
 import { filterNotes } from './lib/noteFilter';
+import { findLinkedNote, noteFromLinkTarget } from './lib/noteLinks';
 import {
   createScratchNote,
   createScratchRequests,
@@ -102,6 +103,74 @@ function focusEditor() {
 
 // Matches the dialogs' exit animation (.qn-anim-overlay[data-closing], styles.css).
 const DIALOG_EXIT_MS = 140;
+
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'; // --qn-ease-out
+
+// Whether motion is off: the app's own switch or the system setting.
+function motionReduced() {
+  return document.documentElement.getAttribute('data-reduced-motion') === 'true'
+    || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+// element.animate() on the app's spring (--qn-spring / --qn-spring-duration in
+// styles.css) unless `options` says otherwise; on the ease-out curve where a
+// linear() easing isn't understood.
+function animateWithSpring(element, keyframes, options = {}) {
+  const root = getComputedStyle(document.documentElement);
+  const timing = {
+    duration: parseFloat(root.getPropertyValue('--qn-spring-duration')) || 440,
+    easing: root.getPropertyValue('--qn-spring').trim() || EASE_OUT,
+    ...options
+  };
+  try {
+    return element.animate(keyframes, timing);
+  } catch {
+    return element.animate(keyframes, { ...timing, easing: EASE_OUT });
+  }
+}
+
+// FLIP: `update` (applied at once) moves elements in the layout; each one that
+// was there before then glides from where it was on screen to its new place.
+// Measured on screen, so a glide interrupted by the next change carries on from
+// wherever it had got to instead of jumping.
+function glideLayoutChange(getElements, keyOf, update) {
+  const before = new Map();
+  Array.from(getElements()).forEach((el) => before.set(keyOf(el), el.getBoundingClientRect().top));
+  flushSync(update);
+  Array.from(getElements()).forEach((el) => {
+    const top = before.get(keyOf(el));
+    if (top == null) return;
+    el.getAnimations().forEach((animation) => {
+      if (animation.id === 'qn-glide') animation.cancel();
+    });
+    const offset = top - el.getBoundingClientRect().top;
+    if (Math.abs(offset) < 0.5) return;
+    const glide = animateWithSpring(el, [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }]);
+    glide.id = 'qn-glide';
+  });
+}
+
+// A copy of a menu row laid exactly over it inside `list` (position: relative),
+// to animate away once the row itself is gone. Inert, and never a keyboard stop.
+function ghostOf(row, list) {
+  const rowRect = row.getBoundingClientRect();
+  const listRect = list.getBoundingClientRect();
+  const ghost = row.cloneNode(true);
+  ['data-note-id', 'data-note-index', 'tabindex', 'role'].forEach((name) => ghost.removeAttribute(name));
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  Object.assign(ghost.style, {
+    position: 'absolute',
+    top: `${rowRect.top - listRect.top + list.scrollTop}px`,
+    left: `${rowRect.left - listRect.left + list.scrollLeft}px`,
+    width: `${rowRect.width}px`,
+    height: `${rowRect.height}px`,
+    margin: '0',
+    pointerEvents: 'none',
+    viewTransitionName: 'none'
+  });
+  return ghost;
+}
 
 // Keeps a dialog mounted while its exit animation plays after `open` turns false.
 // `closing` is derived during render, so the dialog is never unmounted in between.
@@ -456,45 +525,117 @@ export default function App() {
   }, []);
   
   const lastMenuOpenTime = useRef(0);
+  const newNoteButtonRef = useRef(null);
+  // Counts view transitions: only the newest one cleans up the shared state
+  // (a new one takes over from one still running).
+  const viewTransitionCountRef = useRef(0);
 
-  // Opening a note from the menu, its row grows into the editor until it covers
-  // the screen; going back, the editor shrinks into its row. A shared-element
-  // view transition: the row and the editor carry the same view-transition-name
-  // (cardNoteId) across the switch, and ::view-transition-*(qn-note-card) in
-  // styles.css times it. Without the API, or with reduced motion, it's instant.
-  const withNoteCardTransition = (noteId, direction, update) => {
-    const reduced = document.documentElement.getAttribute('data-reduced-motion') === 'true'
-      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!noteId || !document.startViewTransition || reduced) {
+  // Screen changes play as view transitions: `update` (state changes, applied at
+  // once with flushSync) runs between a picture of the old screen and the new
+  // one, and :root[data-view-transition=<kind>] picks the animation in
+  // styles.css. `prepare` marks the old screen (names shared elements) just
+  // before; `finish` runs once it's over. Without the API, or with reduced
+  // motion, `update` just runs.
+  const runViewTransition = (kind, update, { prepare, finish } = {}) => {
+    if (!kind || !document.startViewTransition || motionReduced()) {
       update();
       return;
     }
     const root = document.documentElement;
-    root.setAttribute('data-card-transition', direction);
-    flushSync(() => setCardNoteId(noteId));
+    const count = ++viewTransitionCountRef.current;
+    root.setAttribute('data-view-transition', kind);
+    prepare?.(count);
     const transition = document.startViewTransition(() => flushSync(update));
     transition.finished.finally(() => {
-      root.removeAttribute('data-card-transition');
+      finish?.();
+      if (viewTransitionCountRef.current !== count) return;
+      root.removeAttribute('data-view-transition');
       setCardNoteId(null);
     });
   };
 
+  // A note grows out of its card into the editor ('card-open'), or shrinks back
+  // into its menu row ('card-close'). A shared element: the card — the note's
+  // menu row (cardNoteId), or `source`: the + button, a [[link]] ('card-link') —
+  // and the editor carry the same view-transition-name, qn-note-card, across the
+  // switch; ::view-transition-*(qn-note-card) in styles.css times it.
+  const withNoteCardTransition = (noteId, kind, update, source = null) => {
+    if (!noteId) {
+      update();
+      return;
+    }
+    // A link wrapped over two lines is two boxes: it can't be the card.
+    const card = source?.isConnected && source.getClientRects().length === 1 ? source : null;
+    runViewTransition(kind, () => {
+      if (card) card.style.viewTransitionName = '';
+      update();
+    }, {
+      prepare: () => {
+        if (card) card.style.viewTransitionName = 'qn-note-card';
+        flushSync(() => setCardNoteId(noteId));
+      },
+      finish: () => {
+        if (card?.style.viewTransitionName === 'qn-note-card') card.style.viewTransitionName = '';
+      }
+    });
+  };
+
   const openNoteFromMenu = (noteId, index = null) => {
-    withNoteCardTransition(noteId, 'open', () => {
+    withNoteCardTransition(noteId, 'card-open', () => {
       setActiveNoteId(noteId);
       if (index != null) setMenuSelectedIndex(index);
       setView('editor');
     });
   };
 
+  // Deleting from the menu: the row falls away — a copy of it fades, shrinks and
+  // blurs where it was — and the rows below glide up into its place.
+  const withMenuRowsGlide = (removedId, update) => {
+    const list = menuListRef.current;
+    if (view !== 'menu' || !list || motionReduced()) {
+      update();
+      return;
+    }
+    const removedRow = Array.from(list.querySelectorAll('[data-note-id]'))
+      .find((row) => row.getAttribute('data-note-id') === removedId);
+    const ghost = removedRow ? ghostOf(removedRow, list) : null;
+    glideLayoutChange(() => list.querySelectorAll('[data-note-id]'), (row) => row.getAttribute('data-note-id'), update);
+    if (ghost) {
+      list.appendChild(ghost);
+      animateWithSpring(ghost, [
+        { opacity: 1, transform: 'scale(1)', filter: 'blur(0px)' },
+        { opacity: 0, transform: 'scale(0.94)', filter: 'blur(4px)' }
+      ], { duration: 220, easing: EASE_OUT }).finished.catch(() => {}).finally(() => ghost.remove());
+    }
+  };
+
+  // The `/` filter opening or closing: the list glides down to make room for the
+  // field (which fades in, styles.css) or back up.
+  const setFilterOpenGliding = (open) => {
+    const list = menuListRef.current;
+    const update = () => {
+      setFilterOpen(open);
+      setFilterQuery('');
+    };
+    if (view !== 'menu' || !list || motionReduced()) {
+      update();
+      return;
+    }
+    glideLayoutChange(() => [list], () => 'list', update);
+  };
+
   const themeOptions = customTheme
     ? [...BUILTIN_THEME_OPTIONS, { id: 'custom', label: customTheme.name || 'Custom' }]
     : BUILTIN_THEME_OPTIONS;
 
+  // Settings slide in over the screen they were opened from (a push), and back
+  // out the way they came (a pop) — see :root[data-view-transition='push' | 'pop'].
   const openSettings = (fromView = view) => {
-    setMenuCmdOpen(false);
-    setPreviousView(fromView === 'settings' ? 'editor' : fromView);
-    setView('settings');
+    runViewTransition(view === 'settings' ? null : 'push', () => {
+      setMenuCmdOpen(false);
+      setPreviousView(fromView === 'settings' ? 'editor' : fromView);
+      setView('settings');
+    });
   };
 
   const closeSettings = () => {
@@ -502,7 +643,12 @@ export default function App() {
     // Back in the menu, the key that closed settings (Enter on Back, Esc) must not
     // also act there — e.g. a repeat of that Enter opening the first note.
     if (nextView === 'menu') lastMenuOpenTime.current = Date.now();
-    setView(nextView);
+    runViewTransition('pop', () => setView(nextView));
+  };
+
+  // A theme change crossfades instead of flashing from one palette to the next.
+  const changeTheme = (nextTheme) => {
+    runViewTransition(nextTheme === theme ? null : 'theme', () => setTheme(nextTheme));
   };
 
   const applyCustomThemeVars = (vars) => {
@@ -649,13 +795,16 @@ export default function App() {
     );
   };
 
+  // From the menu, the new note grows out of the + button.
   const createNote = () => {
     const id = `note-${Date.now()}`;
     const now = new Date().toISOString();
     const newNote = { id, title: 'Untitled Note', folder: '', content: '', manuallyRenamed: false, createdAt: now, updatedAt: now };
-    setNotes((prev) => [newNote, ...prev]);
-    setActiveNoteId(id);
-    setView('editor');
+    withNoteCardTransition(id, 'card-open', () => {
+      setNotes((prev) => [newNote, ...prev]);
+      setActiveNoteId(id);
+      setView('editor');
+    }, view === 'menu' ? newNoteButtonRef.current : null);
   };
 
   // A new scratch note, active in the editor, from any view. The note being
@@ -691,7 +840,7 @@ export default function App() {
 
   const deleteNote = (noteId) => {
     if (armedDeleteId === noteId) disarmDelete();
-    setNotes((prev) => {
+    withMenuRowsGlide(noteId, () => setNotes((prev) => {
       const nextNotes = prev.filter((note) => note.id !== noteId);
       if (nextNotes.length === 0) {
         const freshId = `note-${Date.now()}`;
@@ -706,7 +855,7 @@ export default function App() {
       }
 
       return nextNotes;
-    });
+    }));
   };
 
   useEffect(() => {
@@ -980,8 +1129,11 @@ export default function App() {
     const openMenu = () => {
       lastMenuOpenTime.current = Date.now();
       // Leaving a note, the editor shrinks back into its row (a blank note has no
-      // row: it's dropped, so the editor just fades).
-      withNoteCardTransition(view === 'editor' ? activeNoteId : null, 'close', () => {
+      // row: it's dropped, so the editor just fades). From settings, they slide away.
+      const leave = view === 'editor'
+        ? (update) => withNoteCardTransition(activeNoteId, 'card-close', update)
+        : (update) => runViewTransition(view === 'settings' ? 'pop' : null, update);
+      leave(() => {
         setMenuCmdOpen(false);
         setMenuSelectedIndex(0);
         disarmDelete();
@@ -1011,21 +1163,27 @@ export default function App() {
     const handleOpenSettings = () => {
       openSettings(view);
     };
+    // A [[link]] followed in the editor (detail: { target, source } — the link
+    // element — or just the target): its note opens, grown out of the link. A
+    // link to a note that doesn't exist yet creates it, titled after the link.
     const openNoteLink = (event) => {
-      const rawTarget = String(event.detail || '').trim().toLowerCase();
-      if (!rawTarget) return;
+      const detail = event.detail;
+      const target = typeof detail === 'string' ? detail : detail?.target;
+      const source = typeof detail === 'object' ? detail?.source : null;
+      if (!String(target || '').trim()) return;
 
-      const target = rawTarget.replace(/\\/g, '/');
-      const linkedNote = notes.find((note) => {
-        const title = String(note.title || '').toLowerCase();
-        const path = note.folder ? `${note.folder}/${note.title}`.toLowerCase() : title;
-        return title === target || path === target || String(note.path || '').replace(/\.md$/i, '').toLowerCase() === target;
-      });
+      const linkedNote = findLinkedNote(notes, target);
+      if (linkedNote?.id === activeNoteId) return;
+      const created = linkedNote ? null : noteFromLinkTarget(target, { id: `note-${Date.now()}` });
+      const noteId = linkedNote?.id || created?.id;
+      if (!noteId) return;
 
-      if (linkedNote) {
-        setActiveNoteId(linkedNote.id);
+      withNoteCardTransition(noteId, 'card-link', () => {
+        if (created) setNotes((prev) => [created, ...prev]);
+        setActiveNoteId(noteId);
         setView('editor');
-      }
+      }, source);
+      if (created) toast(`Created "${created.folder ? `${created.folder}/` : ''}${created.title}"`);
     };
 
     const renameNote = () => {
@@ -1158,8 +1316,12 @@ export default function App() {
 
       if (!filterFocused && event.key === '/') {
         event.preventDefault();
-        setFilterOpen(true);
-        setFilterQuery('');
+        if (filterOpen) {
+          setFilterQuery('');
+          filterInputRef.current?.focus();
+        } else {
+          setFilterOpenGliding(true);
+        }
         return;
       }
 
@@ -1189,18 +1351,21 @@ export default function App() {
 
       if (event.key === 'Escape') {
         event.preventDefault();
-        // Priority: close the filter, then disarm a pending delete, then
-        // (item 4) return to the editor on the current note (no-op if none).
+        // Priority: close the filter, then disarm a pending delete, then close
+        // the app — like Ctrl+W: the close-requested handler flushes saves first.
+        // (The cooldown above and the repeat guard keep the Esc that opened the
+        // menu from also closing it.)
         if (filterOpen) {
-          setFilterOpen(false);
-          setFilterQuery('');
+          setFilterOpenGliding(false);
           return;
         }
         if (armedDeleteId) {
           disarmDelete();
           return;
         }
-        if (activeNote) openNoteFromMenu(activeNote.id);
+        getCurrentWindow().close().catch((error) => {
+          console.error('Failed to close window:', error);
+        });
         return;
       }
 
@@ -1405,7 +1570,7 @@ export default function App() {
         <SettingsPage
           theme={theme}
           themeOptions={themeOptions}
-          setTheme={setTheme}
+          setTheme={changeTheme}
           onBack={closeSettings}
           onLoadCustomTheme={() => themeInputRef.current?.click()}
           onOpenNotesFolder={openNotesFolder}
@@ -1458,6 +1623,7 @@ export default function App() {
           <div className="flex items-center justify-between">
             <h2 className="text-sm text-zinc-300">All Notes</h2>
             <button
+              ref={newNoteButtonRef}
               type="button"
               onClick={createNote}
               className="qn-icon-button"
@@ -1473,11 +1639,11 @@ export default function App() {
               value={filterQuery}
               onChange={(event) => setFilterQuery(event.target.value)}
               placeholder="Filter notes…"
-              className="qn-input"
+              className="qn-input qn-filter-input"
               aria-label="Filter notes"
             />
           )}
-          <div ref={menuListRef} className="flex-1 overflow-y-auto subtle-scrollbar space-y-2">
+          <div ref={menuListRef} className="relative flex-1 overflow-y-auto subtle-scrollbar space-y-2">
             {filteredMenuNotes.length === 0 && filterQuery.trim() && (
               <div className="text-xs text-zinc-500 px-1 py-2">No notes match</div>
             )}
@@ -1490,6 +1656,7 @@ export default function App() {
                   role="button"
                   tabIndex={0}
                   data-note-index={index}
+                  data-note-id={note.id}
                   onClick={() => openNoteFromMenu(note.id, index)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -1628,7 +1795,7 @@ export default function App() {
       className="qn-editor-shell w-screen h-screen bg-zinc-950 text-zinc-100 p-0"
     >
       <div className="h-full">
-        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} autoConvert={autoConvert} />
+        <Editor content={activeNote?.content || ''} setContent={setActiveContent} currentNote={activeNote} autoConvert={autoConvert} notes={menuNotes} />
       </div>
 
       {renamePresence.mounted && (

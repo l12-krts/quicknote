@@ -2,13 +2,18 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import CommandPalette, { COMMANDS, KEEP_COMMAND } from './CommandPalette';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-import { highlight, isHighlighterReady } from '../lib/shiki';
+import { LANGUAGE_MENU, codeLanguageOf, highlight, knownLanguage } from '../lib/shiki';
+import { filterLanguages, formatCodeBlock, languageDisplayName, parseCodeBlock } from '../lib/codeLanguage';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { renderSafeMarkdown } from '../lib/safeMarkdown';
 import { copyAssetToNoteFolder, getVaultNotesDir } from '../lib/storage';
 import { isFramableUrl, isVaultFile, resolveMediaSrc } from '../lib/assetPaths';
 import { toast } from '../lib/toast';
-import { createTableEvaluator, columnLabel } from '../lib/tableFormula';
+import { createTableEvaluator } from '../lib/tableFormula';
+import { parseTableData, rectangularRows } from '../lib/tableData';
+import { createGraphSvg, createPieSvg } from '../lib/charts';
+import TableEditor from './TableEditor';
+import PieEditor from './PieEditor';
 import {
   assetPayload,
   autoPairEdit,
@@ -43,13 +48,15 @@ import {
   formatBlockToken,
   keepBlockTokensOnOneLine
 } from '../lib/blockTokens';
-import { headingPrefix, lineSegments, segmentSignature } from '../lib/livePreview';
-
-import { IoTrash } from 'react-icons/io5';
+import { headingPrefix, lineSegments, linkTargetIn, segmentSignature } from '../lib/livePreview';
+import { createLinkResolver, noteLinkSuggestions } from '../lib/noteLinks';
 
 // Saved tokens of the block types the editor renders (old aliases included).
 // The token grammar itself (escaping, content pattern) is lib/blockTokens.js.
 const BLOCK_REGEX = blockTokenRegex('code|math|latex|graph|pie|link|video|image|img|file|doc|document|table|spoiler|embed|checklist|separator|md|markdown');
+
+// The default `notes` prop: one array, so the link resolver isn't rebuilt each render.
+const NO_NOTES = [];
 
 // The `:keyword` names that open the modal editor (BLOCK_COMMAND_PATTERN) and
 // that insert a separator directly (SEPARATOR_COMMAND_PATTERN, `:sep` and
@@ -77,7 +84,7 @@ const CREDIT_COMMANDS = [
 
 const KEYBINDING_COMMANDS = [
   { id: 'noop-ctrl-space', label: 'ctrl+space command palette' },
-  { id: 'noop-escape', label: 'esc back or cancel' },
+  { id: 'noop-escape', label: 'esc back or cancel · in the notes menu: close the app' },
   { id: 'noop-j', label: 'j / arrowdown next item' },
   { id: 'noop-k', label: 'k / arrowup previous item' },
   { id: 'noop-filter', label: '/ filter notes' },
@@ -91,9 +98,19 @@ const KEYBINDING_COMMANDS = [
   { id: 'noop-autocomplete', label: ': block suggestions (at a word start)' },
   { id: 'noop-autocomplete-move', label: 'arrowdown / arrowup or ctrl+j / ctrl+k next / previous suggestion' },
   { id: 'noop-autocomplete-insert', label: 'tab insert suggestion (enter once picked with arrows) · esc close suggestions' },
+  { id: 'noop-link-autocomplete', label: '[[ note suggestions · tab or enter insert the link' },
+  { id: 'noop-link-open', label: 'click a [[note link]] or ctrl+enter in it: open the note (a missing one is created)' },
+  { id: 'noop-block-caret', label: '← / → step over one block at a time (shift selects)' },
+  { id: 'noop-block-select', label: 'backspace / delete next to a block select it · press again to delete (ctrl+z undoes)' },
+  { id: 'noop-block-selected', label: 'selected block: enter edit · ← / → step off · esc let go · typing goes after it' },
   { id: 'noop-edit-block', label: 'ctrl+enter edit block / open link at caret' },
   { id: 'noop-open-block', label: 'ctrl+o open block target' },
   { id: 'noop-reveal-block', label: 'ctrl+shift+o show block file in folder' },
+  { id: 'noop-code-lang', label: 'code editor: ctrl+l (or click the language, bottom right) language menu · type to filter · enter / tab pick · esc close' },
+  { id: 'noop-table-move', label: 'table: arrows / enter move between cells · = starts a formula · tab or enter pick a suggested function' },
+  { id: 'noop-table-edit', label: 'table: alt+arrows insert a row / column · alt+del delete the row (alt+shift+del the column) · ctrl+. or right-click the cell menu' },
+  { id: 'noop-table-refs', label: 'table: while writing a formula, click a cell for its reference · shift+click for a range' },
+  { id: 'noop-pie', label: 'pie: enter name → amount → next slice · backspace on an empty slice or alt+backspace removes it' },
   { id: 'noop-pick-asset', label: 'ctrl+o pick a file (image/file/video/doc editor)' },
   { id: 'noop-clear-asset', label: 'backspace / delete clear the picked file (image/file/video/doc editor)' },
   { id: 'noop-paste-plain', label: 'ctrl+shift+v paste as plain text' }
@@ -106,17 +123,18 @@ const CHEAT_COMMANDS = [
   { id: 'cheat-italic', label: '_italic_', insert: '_italic_' },
   { id: 'cheat-list', label: '- list item', insert: '- ' },
   { id: 'cheat-ordered', label: '1. ordered item', insert: '1. ' },
-  { id: 'cheat-wikilink', label: '[[note title]] note link', insert: '[[note title]]' },
-  { id: 'cheat-code', label: ':code code block', insert: ':code' },
+  { id: 'cheat-wikilink', label: '[[note title]] note link (type [[ for suggestions)', insert: '[[note title]]' },
+  { id: 'cheat-wikilink-alias', label: '[[note title|shown text]] note link with other text', insert: '[[note title|shown text]]' },
+  { id: 'cheat-code', label: ':code code block (any language, detected or picked)', insert: ':code' },
   { id: 'cheat-math', label: ':math / :latex math block', insert: ':math' },
   { id: 'cheat-graph', label: ':graph y=f(x) graph', insert: ':graph' },
-  { id: 'cheat-pie', label: ':pie pie chart (e.g. Work:40, Life:35, Sleep:25)', insert: ':pie' },
+  { id: 'cheat-pie', label: ':pie pie chart (slices with any amounts)', insert: ':pie' },
   { id: 'cheat-link', label: ':link link block', insert: ':link' },
   { id: 'cheat-image', label: ':image / :img image block', insert: ':image' },
   { id: 'cheat-video', label: ':video video (file/YouTube/URL)', insert: ':video' },
   { id: 'cheat-file', label: ':file file embed', insert: ':file' },
   { id: 'cheat-doc', label: ':doc / :document attach (pdf/doc/odt)', insert: ':doc' },
-  { id: 'cheat-table', label: ':table interactive table', insert: ':table' },
+  { id: 'cheat-table', label: ':table spreadsheet with Excel-style formulas', insert: ':table' },
   { id: 'cheat-spoiler', label: ':spoiler collapsible block', insert: ':spoiler' },
   { id: 'cheat-embed', label: ':embed embed a webpage', insert: ':embed' },
   { id: 'cheat-checklist', label: ':checklist checklist block', insert: ':checklist' },
@@ -238,46 +256,6 @@ function formatBytes(size) {
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// ---- Table helpers -------------------------------------------------------
-// Stored as JSON: { header: bool, rows: string[][] }
-function parseTableData(value) {
-  const raw = String(value || '').trim();
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed?.rows) && parsed.rows.length) {
-        return {
-          header: parsed.header !== false,
-          rows: parsed.rows.map((row) => (Array.isArray(row) ? row.map((cell) => String(cell ?? '')) : ['']))
-        };
-      }
-    } catch {
-      // Fall back to a markdown-pipe table if it isn't JSON.
-      const lines = raw.split('\n').map((line) => line.trim()).filter(Boolean);
-      const rows = lines
-        .filter((line) => !/^\|?\s*:?-{2,}/.test(line)) // drop separator row
-        .map((line) => line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
-      if (rows.length) return { header: true, rows };
-    }
-  }
-  return { header: true, rows: [['Column 1', 'Column 2'], ['', '']] };
-}
-
-function serializeTableData(data) {
-  const rows = (data?.rows || []).map((row) => row.map((cell) => String(cell ?? '')));
-  return JSON.stringify({ header: data?.header !== false, rows });
-}
-
-// Pad every row to the same width so the grid is never ragged.
-function rectangularRows(rows) {
-  const width = rows.reduce((max, row) => Math.max(max, row.length), 1);
-  return rows.map((row) => {
-    const next = row.map((cell) => String(cell ?? ''));
-    while (next.length < width) next.push('');
-    return next;
-  });
-}
-
 // ---- Spoiler helpers -----------------------------------------------------
 // Stored as JSON: { title: string, body: string }
 function parseSpoilerData(value) {
@@ -304,118 +282,6 @@ function serializeSpoilerData(data) {
 function getFileExtension(value) {
   const name = String(value || '').split(/[?#]/)[0];
   return name.includes('.') ? name.split('.').pop().toLowerCase() : '';
-}
-
-function escapeSvgText(value) {
-  return String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function normalizeMathExpression(value) {
-  return String(value || '')
-    .replace(/^y\s*=\s*/i, '')
-    .replace(/\^/g, '**')
-    .replace(/\b(sin|cos|tan|sqrt|abs|log|exp|pow|min|max|floor|ceil|round|PI|E)\b/g, 'Math.$1');
-}
-
-function evaluateGraphExpression(expression, x) {
-  const normalized = normalizeMathExpression(expression);
-  if (!/^[\d\s+\-*/().,xMathPIEabscdefgilmnopqrstuw]+$/.test(normalized)) return null;
-  try {
-    const result = Function('x', `"use strict"; return (${normalized});`)(x);
-    return Number.isFinite(result) ? result : null;
-  } catch {
-    return null;
-  }
-}
-
-function createGraphSvg(value) {
-  const width = 320;
-  const height = 150;
-  const padding = 10;
-  const points = [];
-
-  for (let i = 0; i <= 80; i += 1) {
-    const x = -10 + (20 * i) / 80;
-    const y = evaluateGraphExpression(value, x);
-    if (y == null) continue;
-    points.push({ x, y });
-  }
-
-  const valid = points.filter((point) => Math.abs(point.y) < 1000);
-  const yValues = valid.map((point) => point.y);
-  const minY = Math.min(-1, ...yValues);
-  const maxY = Math.max(1, ...yValues);
-  const spanY = maxY - minY || 1;
-  const mapX = (x) => padding + ((x + 10) / 20) * (width - padding * 2);
-  const mapY = (y) => height - padding - ((y - minY) / spanY) * (height - padding * 2);
-  const polyline = valid.map((point) => `${mapX(point.x).toFixed(1)},${mapY(point.y).toFixed(1)}`).join(' ');
-  const zeroY = mapY(0);
-  const zeroX = mapX(0);
-
-  return `
-    <svg class="qn-chart-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="graph">
-      <rect width="${width}" height="${height}" rx="8" fill="#18181b"/>
-      <line x1="${padding}" y1="${zeroY}" x2="${width - padding}" y2="${zeroY}" stroke="#3f3f46" stroke-width="1"/>
-      <line x1="${zeroX}" y1="${padding}" x2="${zeroX}" y2="${height - padding}" stroke="#3f3f46" stroke-width="1"/>
-      <polyline fill="none" stroke="#60a5fa" stroke-width="2" points="${polyline}"/>
-      <text x="12" y="18" fill="#a1a1aa" font-size="11">y=${escapeSvgText(String(value || '').replace(/^y\s*=\s*/i, ''))}</text>
-    </svg>
-  `;
-}
-
-function createPieSvg(value) {
-  const items = String(value || '')
-    .split(/[,;\n]/)
-    .map((item, index) => {
-      const [label, rawAmount] = item.includes(':') ? item.split(':') : [`Slice ${index + 1}`, item];
-      return { label: label.trim(), amount: Number(rawAmount) };
-    })
-    .filter((item) => item.label && Number.isFinite(item.amount) && item.amount > 0);
-  const slices = items.length ? items : [{ label: 'A', amount: 50 }, { label: 'B', amount: 50 }];
-  const total = slices.reduce((sum, item) => sum + item.amount, 0);
-  const colors = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa'];
-  const centerX = 54;
-  const centerY = 54;
-  const radius = 48;
-  let currentAngle = -90;
-  const pointOnCircle = (angle) => {
-    const radians = (Math.PI / 180) * angle;
-    return {
-      x: centerX + radius * Math.cos(radians),
-      y: centerY + radius * Math.sin(radians)
-    };
-  };
-  const paths = slices.map((item, index) => {
-    const sweep = (item.amount / total) * 360;
-    const start = pointOnCircle(currentAngle);
-    const end = pointOnCircle(currentAngle + sweep);
-    const largeArc = sweep > 180 ? 1 : 0;
-    const path = sweep >= 359.99
-      ? `<circle cx="${centerX}" cy="${centerY}" r="${radius}" fill="${colors[index % colors.length]}"/>`
-      : `<path d="M ${centerX} ${centerY} L ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)} Z" fill="${colors[index % colors.length]}"/>`;
-    currentAngle += sweep;
-    return path;
-  }).join('');
-  const labels = slices.slice(0, 5).map((item, index) => {
-    const percent = Math.round((item.amount / total) * 100);
-    return `
-      <rect x="120" y="${17 + index * 17}" width="8" height="8" rx="2" fill="${colors[index % colors.length]}"/>
-      <text x="134" y="${26 + index * 17}" fill="#d4d4d8" font-size="11">${escapeSvgText(item.label)}: ${percent}%</text>
-    `;
-  }).join('');
-
-  return `
-    <svg class="qn-chart-svg" viewBox="0 0 280 108" width="320" height="124" role="img" aria-label="pie chart">
-      <rect width="280" height="108" rx="8" fill="#18181b"/>
-      ${paths}
-      <circle cx="${centerX}" cy="${centerY}" r="16" fill="#18181b"/>
-      ${labels}
-    </svg>
-  `;
 }
 
 function parseChecklistLine(line) {
@@ -636,13 +502,14 @@ function createBlockChip(type, value) {
       row.forEach((cell, colIndex) => {
         const cellEl = document.createElement(isHeader ? 'th' : 'td');
         const raw = String(cell ?? '');
-        const display = evaluator.displayAt(rowIndex, colIndex);
-        cellEl.textContent = display;
+        cellEl.textContent = evaluator.displayAt(rowIndex, colIndex);
+        // Numbers line up on the right, TRUE / FALSE in the middle, as in a spreadsheet.
+        const kind = evaluator.kindAt(rowIndex, colIndex);
+        if (kind === 'number') cellEl.classList.add('qn-table-num');
+        else if (kind === 'boolean') cellEl.classList.add('qn-table-bool');
         if (raw.trim().startsWith('=')) {
           cellEl.classList.add('qn-table-formula');
-          if (typeof display === 'string' && display.startsWith('#')) {
-            cellEl.classList.add('qn-table-error');
-          }
+          if (kind === 'error') cellEl.classList.add('qn-table-error');
         }
         tr.appendChild(cellEl);
       });
@@ -926,8 +793,9 @@ function createBlockChip(type, value) {
 
 // ---- Live preview (Obsidian-style; the segments come from lib/livePreview.js) --
 // Markdown markers stay in the text as `.qn-md-mark` spans, hidden until the caret
-// is in their bold / italic span or heading line (updateLivePreview); so a line's
-// text is always exactly its source, and editing a marker re-renders the line.
+// is in their bold / italic / [[link]] span or heading line (updateLivePreview);
+// so a line's text is always exactly its source, and editing a marker re-renders
+// the line.
 
 function createMarkNode(text, headingMark = false) {
   const mark = document.createElement('span');
@@ -946,17 +814,10 @@ function createFormattedNode(segment) {
   return span;
 }
 
-function createNoteLinkNode(target) {
-  const noteLink = document.createElement('button');
-  noteLink.type = 'button';
-  noteLink.setAttribute('data-note-link', target);
-  noteLink.setAttribute('contenteditable', 'false');
-  noteLink.className = 'text-blue-400 underline hover:text-blue-300';
-  noteLink.textContent = `[[${target}]]`;
-  noteLink.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: target }));
-  });
-  return noteLink;
+// The note a [[link]] span points to, read from its text (which may have been
+// edited since it was rendered), or ''.
+function noteLinkTarget(link) {
+  return linkTargetIn(link?.textContent || '');
 }
 
 // A line re-rendered from its text keeps its chips (no re-render of an embed,
@@ -974,7 +835,6 @@ function takeChip(pool, segment) {
 function parseInlineNodes(text, chipPool = null) {
   return lineSegments(text, BLOCK_REGEX).map((segment) => {
     if (segment.kind === 'text') return document.createTextNode(segment.text);
-    if (segment.kind === 'link') return createNoteLinkNode(segment.target);
     if (segment.kind === 'chip') return takeChip(chipPool, segment) || createBlockChip(segment.type, segment.content);
     return createFormattedNode(segment);
   });
@@ -1280,8 +1140,6 @@ function domLineSignature(el) {
       if (index !== last) parts.push('br');
     } else if (node.hasAttribute('data-block-type')) {
       parts.push('c');
-    } else if (node.hasAttribute('data-note-link')) {
-      parts.push(`l:${node.getAttribute('data-note-link')}`);
     } else if (node.classList.contains('qn-md-hmark')) {
       parts.push(`m:${node.textContent}`);
     } else if (node.hasAttribute('data-md')) {
@@ -1351,7 +1209,7 @@ function caretOffsetIn(el) {
   return probe.toString().length;
 }
 
-// A collapsed range `offset` characters into `nodes`. Chips and note links count
+// A collapsed range `offset` characters into `nodes`. A chip counts
 // as one block (the caret never goes inside them). Where two text nodes meet,
 // the one that isn't a marker wins, so typing lands in the text, not in `**`.
 function rangeAtTextOffset(nodes, offset) {
@@ -1482,10 +1340,10 @@ function removeMarkerKeepingCaret(marker) {
 
 function isChipNode(node) {
   return node?.nodeType === Node.ELEMENT_NODE
-    && (node.hasAttribute('data-block-type') || node.hasAttribute('data-note-link'));
+    && node.hasAttribute('data-block-type');
 }
 
-// The block chip or [[note link]] right before the collapsed caret, else right
+// The block chip right before the collapsed caret, else right
 // after it. Same candidates as the Backspace/Delete handling: text-node offsets
 // 0 / end, or the children around an element-container offset.
 function getChipNearCaret(editor) {
@@ -1498,7 +1356,7 @@ function getChipNearCaret(editor) {
 
   // A selection that ended up inside a chip belongs to that chip.
   const host = (container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement)
-    ?.closest('[data-block-type], [data-note-link]');
+    ?.closest('[data-block-type]');
   if (host && host !== editor && editor.contains(host)) return host;
 
   let before = null;
@@ -1516,6 +1374,61 @@ function getChipNearCaret(editor) {
   return null;
 }
 
+// ---- Moving around blocks ----------------------------------------------------
+// A block counts as one character for the caret: ← / → step
+// over exactly one, Backspace / Delete first select it, Enter on a selected one
+// edits it.
+
+// The chip right before (direction -1) or after (+1) the point (container,
+// offset), or null when a character or the edge of the line comes first. Steps
+// out through the edge of a bold span / marker, never past the line itself.
+function chipBeside(container, offset, direction) {
+  const step = (node) => (direction < 0 ? node.previousSibling : node.nextSibling);
+  const isWrapper = (el) => el?.tagName === 'SPAN' && !isChipNode(el);
+  const outOf = (node) => {
+    let current = node;
+    while (!step(current) && isWrapper(current.parentElement)) current = current.parentElement;
+    return step(current);
+  };
+
+  let next = null;
+  if (container?.nodeType === Node.TEXT_NODE) {
+    const length = (container.textContent || '').length;
+    if (direction < 0 ? offset > 0 : offset < length) return null;
+    next = outOf(container);
+  } else if (container?.nodeType === Node.ELEMENT_NODE) {
+    next = direction < 0 ? container.childNodes[offset - 1] : container.childNodes[offset];
+    if (!next && isWrapper(container)) next = outOf(container);
+  }
+  // Empty text nodes the browser leaves between elements don't count.
+  while (next?.nodeType === Node.TEXT_NODE && !next.textContent) next = step(next);
+  return isChipNode(next) ? next : null;
+}
+
+// The chip a selection is exactly (one chip selected as a whole), else null.
+function selectedChipOf(selection) {
+  if (!selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (range.startContainer !== range.endContainer || range.endOffset !== range.startOffset + 1) return null;
+  const node = range.startContainer.childNodes?.[range.startOffset];
+  return isChipNode(node) ? node : null;
+}
+
+function selectChip(chip) {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNode(chip);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+// The caret spot just before (direction -1) or after (+1) a chip.
+function pointBeside(chip, direction) {
+  const index = Array.prototype.indexOf.call(chip.parentNode.childNodes, chip);
+  return { node: chip.parentNode, offset: direction < 0 ? index : index + 1 };
+}
+
 // The `:query` the collapsed caret sits right after (see matchCommandQuery), in
 // text typed into the note rather than inside a chip:
 // { textNode, start, offset, query } with `start` the index of the ':', or null.
@@ -1525,19 +1438,45 @@ function getCommandQueryAtCaret(editor) {
   const range = selection.getRangeAt(0);
   const textNode = range.startContainer;
   if (textNode.nodeType !== Node.TEXT_NODE || !editor.contains(textNode)) return null;
-  if (textNode.parentElement?.closest('[data-block-type], [data-note-link]')) return null;
+  if (textNode.parentElement?.closest('[data-block-type]')) return null;
   const match = matchCommandQuery((textNode.textContent || '').slice(0, range.startOffset));
   if (!match) return null;
   return { textNode, start: match.start, offset: range.startOffset, query: match.query };
 }
 
-// Where a `:query` token is on screen. Measured over its characters (the ':' is
-// always there) because a collapsed caret range can report an all-zero rect;
+// The note link the collapsed caret is typing, in the same shape as
+// getCommandQueryAtCaret: a `[[query` not yet closed (`start`: the index of the
+// first '['), or the target of an existing [[link]] the caret is editing
+// (`link`: its span; the query is its text up to the caret — a link that shows
+// other text, `[[target|text]]`, is left alone). Null anywhere else.
+function getLinkQueryAtCaret(editor) {
+  const selection = window.getSelection();
+  if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const textNode = range.startContainer;
+  if (textNode.nodeType !== Node.TEXT_NODE || !editor.contains(textNode)) return null;
+  if (textNode.parentElement?.closest('[data-block-type]')) return null;
+  const link = textNode.parentElement?.closest('.qn-md-link');
+  if (link) {
+    if (textNode.parentNode !== link || link.firstChild?.textContent !== '[[') return null;
+    return { link, textNode, start: 0, offset: range.startOffset, query: (textNode.textContent || '').slice(0, range.startOffset) };
+  }
+  const match = (textNode.textContent || '').slice(0, range.startOffset).match(/\[\[([^[\]|\n]*)$/);
+  if (!match) return null;
+  return { textNode, start: match.index, offset: range.startOffset, query: match[1] };
+}
+
+// Where a `:query` / `[[query` token is on screen. Measured over its characters
+// (the ':' / '[[' is always there) because a collapsed caret range can report an all-zero rect;
 // the last line box is the one the caret is on.
 function getCommandQueryRect(token) {
   const range = document.createRange();
-  range.setStart(token.textNode, token.start);
-  range.setEnd(token.textNode, token.offset);
+  if (token.link) {
+    range.selectNode(token.link);
+  } else {
+    range.setStart(token.textNode, token.start);
+    range.setEnd(token.textNode, token.offset);
+  }
   const rects = range.getClientRects();
   const rect = rects[rects.length - 1];
   if (!rect || (!rect.width && !rect.height)) return null;
@@ -1564,13 +1503,12 @@ function readDataTransfer(dataTransfer) {
   };
 }
 
-// Where pasted / dropped content goes: `range`, moved after a chip or [[note
-// link]] it points into (their insides are not editable), or null when it is
-// not in the editor.
+// Where pasted / dropped content goes: `range`, moved after a chip it points
+// into (its inside is not editable), or null when it is not in the editor.
 function insertionRange(editor, range) {
   if (!editor || !range || !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
   const chipAround = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)
-    ?.closest('[data-block-type], [data-note-link]');
+    ?.closest('[data-block-type]');
   const chip = chipAround(range.startContainer) || chipAround(range.endContainer);
   return chip && editor.contains(chip) ? collapsedRangeAfter(chip) : range;
 }
@@ -1594,6 +1532,53 @@ function rangeFromPoint(x, y) {
   return fallback;
 }
 
+// A collapsed caret at the start of the first line showing in the note — where
+// the caret goes when the spot it should go back to is gone — or null.
+function caretRangeInView(editor) {
+  const bounds = editor.getBoundingClientRect();
+  const style = getComputedStyle(editor);
+  const range = rangeFromPoint(bounds.left + parseFloat(style.paddingLeft) + 1, bounds.top + parseFloat(style.paddingTop) + 4);
+  if (!range || !editor.contains(range.startContainer)) return null;
+  range.collapse(true);
+  return insertionRange(editor, range);
+}
+
+// Scroll the note just enough to show the caret at `range`: not at all while
+// it's in view. A caret between elements (right after a block) has no box
+// of its own, so the side of the element next to it stands in for it.
+function revealCaret(editor, range) {
+  const rects = range.getClientRects();
+  let rect = rects[rects.length - 1];
+  let top = rect?.top;
+  let bottom = rect?.bottom;
+  if (!rect || (!rect.width && !rect.height)) {
+    const { startContainer: container, startOffset: offset } = range;
+    if (container.nodeType !== Node.ELEMENT_NODE) return;
+    const before = container.childNodes[offset - 1];
+    const after = container.childNodes[offset];
+    const box = (node) => {
+      if (node?.nodeType === Node.ELEMENT_NODE) return node.getBoundingClientRect();
+      if (node?.nodeType !== Node.TEXT_NODE) return null;
+      const around = document.createRange();
+      around.selectNodeContents(node);
+      return around.getBoundingClientRect();
+    };
+    const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 20;
+    if ((rect = box(before))) {
+      bottom = rect.bottom;
+      top = bottom - lineHeight;
+    } else if ((rect = box(after))) {
+      top = rect.top;
+      bottom = top + lineHeight;
+    } else {
+      return;
+    }
+  }
+  const view = editor.getBoundingClientRect();
+  if (bottom > view.bottom) editor.scrollTop += bottom - view.bottom;
+  else if (top < view.top) editor.scrollTop -= view.top - top;
+}
+
 // Where the selection starts, to tell later whether it has moved.
 function selectionPosition() {
   const selection = window.getSelection();
@@ -1605,6 +1590,49 @@ function selectionPosition() {
 function samePosition(a, b) {
   if (!a || !b) return a === b;
   return a.node === b.node && a.offset === b.offset && a.collapsed === b.collapsed;
+}
+
+// A block that was just added — from its editor, `:sep`, a paste, a drop or an
+// attached file — blurs, fades and scales into place (.qn-chip-enter with its
+// @starting-style in styles.css); one rendered with the note just appears. The
+// class never reaches the note: the serializer reads only the data-block-*
+// attributes. Returns the chip.
+function animateChipIn(chip) {
+  chip.classList.add('qn-chip-enter');
+  let timer = null;
+  const finish = (event) => {
+    // Transitions inside the chip (its buttons) bubble up here too.
+    if (event && (event.target !== chip || event.propertyName !== 'transform')) return;
+    clearTimeout(timer);
+    chip.removeEventListener('transitionend', finish);
+    chip.classList.remove('qn-chip-enter');
+  };
+  chip.addEventListener('transitionend', finish);
+  // Reduced motion only fades (no transform to end), and a chip taken out
+  // mid-way never ends at all.
+  timer = setTimeout(finish, 800);
+  return chip;
+}
+
+// Code shows plain until the highlighter — and the language it's in — has
+// loaded (lib/shiki.js). Then the blocks that show code are drawn again where
+// they are: their insides swapped for fresh ones (a spoiler stays open if it
+// was). No other block is touched — no embed or video reloads — and the caret
+// and scroll stay put.
+function redrawHighlightedChips(editor) {
+  editor?.querySelectorAll('[data-block-type="code"], [data-block-type="md"], [data-block-type="spoiler"]').forEach((chip) => {
+    if (chip.parentElement?.closest('[data-block-type]')) return;
+    const type = chip.getAttribute('data-block-type');
+    const content = chip.getAttribute('data-block-content') || '';
+    if (type !== 'code' && !content.includes('```')) return;
+    const wasOpen = Boolean(chip.querySelector('details')?.open);
+    const entering = chip.classList.contains('qn-chip-enter');
+    const fresh = createBlockChip(type, content);
+    chip.className = fresh.className;
+    if (entering) chip.classList.add('qn-chip-enter');
+    chip.replaceChildren(...fresh.childNodes);
+    if (wasOpen) chip.querySelector('details')?.setAttribute('open', '');
+  });
 }
 
 // Chips the browser copied rather than createBlockChip built — moved by
@@ -1729,489 +1757,7 @@ function getTextBeforeCaretInBlock(selection, blockEl) {
   return probe.toString();
 }
 
-function PieEditor({ value, onChange, onCommit, onCancel }) {
-  const [items, setItems] = useState(() => {
-    const raw = String(value || '');
-    if (!raw) return [{ label: '', amount: '' }];
-    return raw.split(/[,;\n]/).map((item) => {
-      const [label, amount] = item.includes(':') ? item.split(':') : ['', item];
-      return { label: label.trim(), amount: amount.trim() };
-    });
-  });
 
-  const containerRef = useRef(null);
-  const normalizeAmount = (amount) => {
-    const parsed = Number(String(amount ?? '').replace(',', '.'));
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  };
-
-  const serializeItems = (nextItems) =>
-    nextItems
-      .map((i) => `${String(i.label || 'Slice').trim()}:${String(i.amount || 0).trim() || 0}`)
-      .join(', ');
-
-  const serializeAmount = (amount) => {
-    const rounded = Math.round(Number(amount || 0) * 100) / 100;
-    return Number.isInteger(rounded) ? String(rounded) : String(rounded);
-  };
-
-  const balanceItems = (nextItems, changedIndex = null) => {
-    const cleanItems = nextItems.map((item) => ({
-      label: item.label,
-      amount: String(item.amount ?? '').trim()
-    }));
-
-    if (changedIndex != null) {
-      const othersTotal = cleanItems.reduce((sum, item, index) => {
-        if (index === changedIndex) return sum;
-        return sum + normalizeAmount(item.amount);
-      }, 0);
-      const maxForChanged = Math.max(0, 100 - othersTotal);
-      const requested = normalizeAmount(cleanItems[changedIndex]?.amount);
-      if (requested > maxForChanged) {
-        cleanItems[changedIndex] = {
-          ...cleanItems[changedIndex],
-          amount: serializeAmount(maxForChanged)
-        };
-      }
-      return cleanItems;
-    }
-
-    const total = cleanItems.reduce((sum, item) => sum + normalizeAmount(item.amount), 0);
-    if (total <= 100) return cleanItems;
-
-    const equal = serializeAmount(100 / cleanItems.length);
-    return cleanItems.map((item) => ({ ...item, amount: equal }));
-  };
-
-  const focusInput = (rowIndex, field = 'label') => {
-    const inputIndex = rowIndex * 2 + (field === 'label' ? 0 : 1);
-    requestAnimationFrame(() => {
-      containerRef.current?.querySelectorAll('input')[inputIndex]?.focus();
-    });
-  };
-
-  useEffect(() => {
-    focusInput(0, 'label');
-  }, []);
-
-  const updateItem = (index, field, val) => {
-    let next = [...items];
-    next[index] = { ...next[index], [field]: val };
-    if (field === 'amount') {
-      next = balanceItems(next, index);
-    }
-    setItems(next);
-    onChange(serializeItems(next));
-  };
-
-  const addItem = (focus = true) => {
-    const total = items.reduce((sum, item) => sum + normalizeAmount(item.amount), 0);
-    let next = [...items, { label: '', amount: total < 100 ? serializeAmount(100 - total) : '' }];
-    if (total >= 100) {
-      const equal = serializeAmount(100 / next.length);
-      next = next.map((item) => ({ ...item, amount: equal }));
-    } else {
-      next = balanceItems(next);
-    }
-    setItems(next);
-    onChange(serializeItems(next));
-    if (focus) focusInput(next.length - 1, 'label');
-  };
-
-  const removeItem = (index) => {
-    if (items.length <= 1) {
-      setItems([{ label: '', amount: '' }]);
-      onChange('');
-      return;
-    }
-    const next = items.filter((_, i) => i !== index);
-    setItems(next);
-    onChange(serializeItems(next));
-    focusInput(Math.max(0, index - 1), 'label');
-  };
-
-  const handleKeyDown = (e, index, field) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      onCommit();
-      return;
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onCancel?.();
-      return;
-    }
-
-    const isEmptyVimNav = (e.key === 'j' || e.key === 'k') && !e.ctrlKey && !e.metaKey && !e.altKey && !String(e.currentTarget.value || '').trim();
-
-    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'j') || (isEmptyVimNav && e.key === 'j')) {
-      e.preventDefault();
-      const nextIndex = index + 1;
-      if (nextIndex < items.length) {
-        focusInput(nextIndex, field);
-      } else {
-        addItem(true);
-      }
-      return;
-    }
-
-    if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'k') || (isEmptyVimNav && e.key === 'k')) {
-      e.preventDefault();
-      if (index > 0) {
-        focusInput(index - 1, field);
-      }
-      return;
-    }
-
-    if (e.key === 'ArrowRight' && field === 'label') {
-      const input = e.target;
-      if (input.selectionStart === input.value.length) {
-        e.preventDefault();
-        focusInput(index, 'amount');
-      }
-    }
-
-    if (e.key === 'ArrowLeft' && field === 'amount') {
-      const input = e.target;
-      if (input.selectionStart === 0) {
-        e.preventDefault();
-        focusInput(index, 'label');
-      }
-    }
-
-    if (e.key === 'ArrowRight' && field === 'amount') {
-      const input = e.target;
-      if (input.selectionStart === input.value.length) {
-        e.preventDefault();
-        containerRef.current?.querySelectorAll('button[data-pie-delete]')[index]?.focus();
-      }
-    }
-
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (index === items.length - 1) {
-        addItem(true);
-      } else {
-        focusInput(index + 1, field);
-      }
-    }
-  };
-
-  return (
-    <div ref={containerRef} className="flex flex-col gap-2 overflow-y-auto subtle-scrollbar max-h-[60vh] pr-2">
-      {items.map((item, index) => (
-        <div key={index} className="qn-pie-row">
-          <input
-            className="qn-input qn-input-small qn-pie-label"
-            placeholder={`Slice ${index + 1}`}
-            value={item.label}
-            onKeyDown={(e) => handleKeyDown(e, index, 'label')}
-            onChange={(e) => updateItem(index, 'label', e.target.value)}
-          />
-          <input
-            className="qn-input qn-input-small qn-pie-value"
-            placeholder="%"
-            type="text"
-            inputMode="decimal"
-            value={item.amount}
-            onKeyDown={(e) => handleKeyDown(e, index, 'amount')}
-            onChange={(e) => updateItem(index, 'amount', e.target.value)}
-          />
-          <button
-            type="button"
-            data-pie-delete
-            aria-label={`Delete ${item.label || `slice ${index + 1}`}`}
-            className="qn-icon-button qn-icon-button-small qn-pie-delete text-zinc-500 hover:text-red-400 border-none bg-transparent hover:bg-zinc-800"
-            onClick={() => removeItem(index)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                removeItem(index);
-                return;
-              }
-              if (event.key === 'ArrowLeft' || event.key === 'h') {
-                event.preventDefault();
-                focusInput(index, 'amount');
-                return;
-              }
-              if (event.key === 'ArrowDown' || event.key === 'j') {
-                event.preventDefault();
-                focusInput(Math.min(items.length - 1, index + 1), 'label');
-              }
-              if (event.key === 'ArrowUp' || event.key === 'k') {
-                event.preventDefault();
-                focusInput(Math.max(0, index - 1), 'label');
-              }
-            }}
-          >
-            <IoTrash size={14} />
-          </button>
-        </div>
-      ))}
-      <div className="flex justify-between items-center mt-2 px-1">
-        <button
-          type="button"
-          className="text-[11px] text-zinc-500 hover:text-zinc-300 transition-colors"
-          onClick={() => addItem(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowUp' || event.key === 'k') {
-              event.preventDefault();
-              focusInput(items.length - 1, 'label');
-            }
-            if (event.key === 'Tab') {
-              event.preventDefault();
-              onCommit();
-            }
-          }}
-        >
-          + Add item (or press Enter)
-        </button>
-        <span className="text-[10px] text-zinc-600">Arrows/Ctrl+JK to navigate · Tab to insert</span>
-      </div>
-    </div>
-  );
-}
-
-function TableEditor({ value, onChange, onCommit, onCancel }) {
-  const [table, setTable] = useState(() => {
-    const parsed = parseTableData(value);
-    return { ...parsed, rows: rectangularRows(parsed.rows) };
-  });
-  const containerRef = useRef(null);
-  // Coordinate of the cell currently holding a formula being edited. While set,
-  // mousedown on another cell inserts that cell's reference instead of focusing it.
-  const formulaCellRef = useRef(null);
-
-  const push = (next) => {
-    const normalized = { ...next, rows: rectangularRows(next.rows) };
-    setTable(normalized);
-    onChange(serializeTableData(normalized));
-  };
-
-  const cellInput = (rowIndex, colIndex) =>
-    containerRef.current?.querySelector(`input[data-row="${rowIndex}"][data-col="${colIndex}"]`);
-
-  const focusCell = (rowIndex, colIndex) => {
-    requestAnimationFrame(() => {
-      const input = cellInput(rowIndex, colIndex);
-      input?.focus();
-      input?.setSelectionRange(input.value.length, input.value.length);
-    });
-  };
-
-  const focusDelete = (rowIndex) => {
-    requestAnimationFrame(() => {
-      containerRef.current?.querySelector(`button[data-row-delete="${rowIndex}"]`)?.focus();
-    });
-  };
-
-  useEffect(() => {
-    focusCell(0, 0);
-  }, []);
-
-  const colCount = table.rows.reduce((max, row) => Math.max(max, row.length), 1);
-
-  const updateCell = (rowIndex, colIndex, text) => {
-    const rows = table.rows.map((row, r) => {
-      if (r !== rowIndex) return row;
-      const nextRow = [...row];
-      while (nextRow.length <= colIndex) nextRow.push('');
-      nextRow[colIndex] = text;
-      return nextRow;
-    });
-    push({ ...table, rows });
-  };
-
-  const trackFormulaCell = (rowIndex, colIndex, text) => {
-    formulaCellRef.current = String(text || '').trim().startsWith('=') ? { r: rowIndex, c: colIndex } : null;
-  };
-
-  const insertReference = (rowIndex, colIndex) => {
-    const target = formulaCellRef.current;
-    if (!target) return;
-    const input = cellInput(target.r, target.c);
-    const ref = `${columnLabel(colIndex)}${rowIndex + 1}`;
-    const current = String(table.rows[target.r]?.[target.c] ?? '');
-    const start = input?.selectionStart ?? current.length;
-    const end = input?.selectionEnd ?? start;
-    const nextValue = current.slice(0, start) + ref + current.slice(end);
-    updateCell(target.r, target.c, nextValue);
-    requestAnimationFrame(() => {
-      const refocus = cellInput(target.r, target.c);
-      refocus?.focus();
-      const caret = start + ref.length;
-      refocus?.setSelectionRange(caret, caret);
-    });
-  };
-
-  const addRow = (focus = true) => {
-    const rows = [...table.rows, Array.from({ length: colCount }, () => '')];
-    push({ ...table, rows });
-    if (focus) focusCell(rows.length - 1, 0);
-  };
-
-  const addColumn = () => {
-    const rows = table.rows.map((row) => [...row, '']);
-    push({ ...table, rows });
-    focusCell(0, colCount);
-  };
-
-  const removeRow = (rowIndex) => {
-    if (table.rows.length <= 1) return;
-    const rows = table.rows.filter((_, r) => r !== rowIndex);
-    push({ ...table, rows });
-    focusCell(Math.max(0, rowIndex - 1), 0);
-  };
-
-  const removeColumn = (colIndex) => {
-    if (colCount <= 1) return;
-    const rows = table.rows.map((row) => row.filter((_, c) => c !== colIndex));
-    push({ ...table, rows });
-    focusCell(0, Math.max(0, colIndex - 1));
-  };
-
-  const toggleHeader = () => push({ ...table, header: !table.header });
-
-  const handleKeyDown = (event, rowIndex, colIndex) => {
-    if (event.key === 'Tab') {
-      event.preventDefault();
-      onCommit();
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onCancel?.();
-      return;
-    }
-
-    const input = event.currentTarget;
-    const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
-    const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
-    // Vim j/k only navigate when the cell is empty (otherwise they're text).
-    const isEmptyVim = (event.key === 'j' || event.key === 'k') && !event.ctrlKey && !event.metaKey && !event.altKey && !input.value.trim();
-
-    if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'j') || (isEmptyVim && event.key === 'j')) {
-      event.preventDefault();
-      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
-      else addRow(true);
-      return;
-    }
-    if (event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'k') || (isEmptyVim && event.key === 'k')) {
-      event.preventDefault();
-      if (rowIndex > 0) focusCell(rowIndex - 1, colIndex);
-      return;
-    }
-    if (event.key === 'ArrowRight' && atEnd) {
-      event.preventDefault();
-      if (colIndex + 1 < colCount) focusCell(rowIndex, colIndex + 1);
-      else focusDelete(rowIndex);
-      return;
-    }
-    if (event.key === 'ArrowLeft' && atStart) {
-      event.preventDefault();
-      if (colIndex > 0) focusCell(rowIndex, colIndex - 1);
-      else if (rowIndex > 0) focusCell(rowIndex - 1, colCount - 1);
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (rowIndex + 1 < table.rows.length) focusCell(rowIndex + 1, colIndex);
-      else addRow(true);
-      return;
-    }
-    if (event.key === 'Backspace' && !input.value && table.rows[rowIndex].every((cell) => !cell)) {
-      event.preventDefault();
-      removeRow(rowIndex);
-    }
-  };
-
-  const columns = Array.from({ length: colCount }, (_, index) => index);
-
-  return (
-    <div ref={containerRef} className="flex flex-col gap-3 overflow-auto subtle-scrollbar max-h-[60vh] pr-1">
-      <div className="qn-table-editor">
-        <div className="qn-table-editor-headrow">
-          <span className="qn-table-corner" />
-          {columns.map((colIndex) => (
-            <span key={colIndex} className="qn-table-colhead">{columnLabel(colIndex)}</span>
-          ))}
-          <span className="qn-table-delspacer" />
-        </div>
-        {table.rows.map((row, rowIndex) => (
-          <div key={rowIndex} className="qn-table-editor-row">
-            <span className="qn-table-rowhead">{rowIndex + 1}</span>
-            {columns.map((colIndex) => (
-              <input
-                key={colIndex}
-                data-row={rowIndex}
-                data-col={colIndex}
-                className={`qn-input qn-input-small qn-table-cell ${table.header && rowIndex === 0 ? 'qn-table-cell-head' : ''}`}
-                placeholder={rowIndex === 0 && table.header ? columnLabel(colIndex) : '—'}
-                value={row[colIndex] ?? ''}
-                onChange={(e) => { trackFormulaCell(rowIndex, colIndex, e.target.value); updateCell(rowIndex, colIndex, e.target.value); }}
-                onFocus={(e) => trackFormulaCell(rowIndex, colIndex, e.target.value)}
-                onMouseDown={(e) => {
-                  const target = formulaCellRef.current;
-                  if (target && !(target.r === rowIndex && target.c === colIndex)) {
-                    e.preventDefault();
-                    insertReference(rowIndex, colIndex);
-                  }
-                }}
-                onKeyDown={(e) => handleKeyDown(e, rowIndex, colIndex)}
-              />
-            ))}
-            <button
-              type="button"
-              data-row-delete={rowIndex}
-              aria-label={`Delete row ${rowIndex + 1}`}
-              className="qn-icon-button qn-icon-button-small qn-pie-delete text-zinc-500 hover:text-red-400 border-none bg-transparent hover:bg-zinc-800"
-              onClick={() => removeRow(rowIndex)}
-              onFocus={() => { formulaCellRef.current = null; }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  removeRow(rowIndex);
-                } else if (event.key === 'Tab') {
-                  event.preventDefault();
-                  onCommit();
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  onCancel?.();
-                } else if (event.key === 'ArrowLeft' || event.key === 'h') {
-                  event.preventDefault();
-                  focusCell(rowIndex, colCount - 1);
-                } else if (event.key === 'ArrowDown' || event.key === 'j') {
-                  event.preventDefault();
-                  if (rowIndex + 1 < table.rows.length) focusDelete(rowIndex + 1);
-                } else if (event.key === 'ArrowUp' || event.key === 'k') {
-                  event.preventDefault();
-                  if (rowIndex > 0) focusDelete(rowIndex - 1);
-                }
-              }}
-            >
-              <IoTrash size={14} />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="qn-button text-xs" onClick={() => addRow(true)}>+ Row</button>
-        <button type="button" className="qn-button text-xs" onClick={addColumn}>+ Column</button>
-        <button type="button" className="qn-button text-xs" onClick={() => removeColumn(colCount - 1)}>− Column</button>
-        <button type="button" className={`qn-button text-xs ${table.header ? 'qn-button-primary' : ''}`} onClick={toggleHeader}>
-          Header row {table.header ? 'on' : 'off'}
-        </button>
-      </div>
-
-      <span className="text-[10px] text-zinc-600">
-        Start a cell with <code>=</code> for formulas (e.g. <code>=SUM(A2:A5)</code>, <code>=A1*B1</code>, <code>=MOD(A1,3)</code>).
-        Type refs like A2 B4 or click a cell while editing a formula to insert it. · Arrows to move (→ at row end selects delete) · Enter new row · Tab to insert · Esc to cancel
-      </span>
-    </div>
-  );
-}
 
 function SpoilerEditor({ value, onChange, onCommit, onCancel }) {
   const initial = parseSpoilerData(value);
@@ -2261,13 +1807,142 @@ function SpoilerEditor({ value, onChange, onCommit, onCancel }) {
   );
 }
 
-export default function Editor({ content, setContent, currentNote, autoConvert = true }) {
+// The code editor's language, bottom right like a text editor's status bar:
+// the one detected from the code (marked "auto"), or the one picked. A click —
+// or Ctrl+L anywhere in the editor — opens the list of languages above it:
+// type to filter, ↑ / ↓ or Ctrl+J / Ctrl+K to move, Enter or Tab to pick, Esc
+// (or a click outside) to close. "Auto-detect" goes back to detecting.
+function CodeLanguagePicker({ value, code, open, onOpen, onClose, onPick }) {
+  const inputRef = useRef(null);
+  const listRef = useRef(null);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+
+  const detected = useMemo(() => codeLanguageOf(code), [code]);
+  const picked = value.trim();
+  // The language picked, as the menu knows it ('' — auto; an unknown name as written).
+  const current = picked ? knownLanguage(picked) || picked : '';
+  const label = picked ? (knownLanguage(picked) ? languageDisplayName(current) : picked) : languageDisplayName(detected);
+
+  const entries = useMemo(() => {
+    const auto = { id: '', name: 'Auto-detect', aliases: ['auto', 'detect'] };
+    return [...filterLanguages([auto], query), ...filterLanguages(LANGUAGE_MENU, query)];
+  }, [query]);
+
+  // Opening: a fresh filter, the current language highlighted and in view.
+  useLayoutEffect(() => {
+    if (!open) return;
+    setQuery('');
+    const all = [{ id: '' }, ...LANGUAGE_MENU];
+    setActive(Math.max(0, all.findIndex((entry) => entry.id === current)));
+    inputRef.current?.focus();
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active, entries]);
+
+  const pick = (entry) => {
+    if (entry) onPick(entry.id);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return;
+    const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    let step = 0;
+    if ((plain && e.key === 'ArrowDown') || (ctrl && e.code === 'KeyJ')) step = 1;
+    else if ((plain && e.key === 'ArrowUp') || (ctrl && e.code === 'KeyK')) step = -1;
+    if (step) {
+      e.preventDefault();
+      if (entries.length) setActive((index) => (index + step + entries.length) % entries.length);
+      return;
+    }
+    if (plain && (e.key === 'Enter' || e.key === 'Tab')) {
+      e.preventDefault();
+      pick(entries[active]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <div className="qn-code-status">
+      {open && (
+        <>
+          {/* A click anywhere else closes the menu. */}
+          <div className="qn-lang-backdrop" onMouseDown={(e) => { e.preventDefault(); onClose(); }} />
+          <div className="qn-lang-menu" role="dialog" aria-label="Language">
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={handleKeyDown}
+              className="qn-lang-filter"
+              placeholder="Filter languages"
+              spellCheck={false}
+              autoComplete="off"
+              aria-activedescendant={entries.length ? `qn-lang-${active}` : undefined}
+            />
+            <div ref={listRef} className="qn-lang-list subtle-scrollbar" role="listbox" aria-label="Languages">
+              {entries.length === 0 && <div className="qn-lang-empty">No language matches</div>}
+              {entries.map((entry, index) => (
+                <div
+                  key={entry.id || 'auto'}
+                  id={`qn-lang-${index}`}
+                  data-index={index}
+                  role="option"
+                  aria-selected={index === active}
+                  data-current={entry.id === current || undefined}
+                  className="qn-lang-item"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    if (e.button === 0) pick(entry);
+                  }}
+                  onMouseMove={() => setActive(index)}
+                >
+                  <span className="qn-lang-name">{entry.name}</span>
+                  {entry.id === '' && <span className="qn-lang-detail">{languageDisplayName(detected)}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      <button
+        type="button"
+        className="qn-lang-label"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (open ? onClose() : onOpen())}
+      >
+        {label}
+        {!picked && <span className="qn-lang-auto">auto</span>}
+      </button>
+    </div>
+  );
+}
+
+// `notes`: every note, most recent first — for the `[[` suggestions and to tell
+// which [[links]] have a note.
+export default function Editor({ content, setContent, currentNote, autoConvert = true, notes = NO_NOTES }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpDetail, setHelpDetail] = useState(null);
   const [editingBlock, setEditingBlock] = useState(null);
   const [editingBlockElement, setEditingBlockElement] = useState(null);
   const [blockContent, setBlockContent] = useState('');
+  // A code block's language while its editor is open ('' — detected from the
+  // code); blockContent holds just the code. Stored as a fence (lib/codeLanguage.js).
+  // `langMenuOpen`: its language menu (CodeLanguagePicker) is open.
+  const [codeLang, setCodeLang] = useState('');
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
   const editorRef = useRef(null);
@@ -2280,7 +1955,6 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   const pickButtonRef = useRef(null);
   const markerRef = useRef(null);
   const initializedRef = useRef(false);
-  const forceNextRenderRef = useRef(false);
   // Where the caret goes back when the palettes / block editor close: saved when
   // one opens, replaced by commitBlock ("after the chip") / cancelBlockEditing
   // ("at the marker"). { range, container } — container is the node the range
@@ -2290,13 +1964,19 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // `quicknote:open-rename`, restored by the `quicknote:focus-editor` it sends
   // when it closes.
   const renameCaretRef = useRef(null);
+  // How far the note was scrolled when the first palette / the block editor
+  // opened, so handing the caret back leaves the note where it was.
+  const savedScrollRef = useRef(null);
   const overlayOpenRef = useRef(false);
   const caretAdjacentRef = useRef(null);
   // Live preview: the spans / headings currently showing their markers.
   const activeLiveRef = useRef(new Set());
-  // The `:` block autocomplete while open: { query, items, selected, navigated,
-  // anchor } — `navigated`: the selection was moved since the query last changed.
-  // Mirrored in a ref for the keydown / selectionchange handlers.
+  // Blocks currently marked as selected (updateSelectedChips).
+  const selectedChipsRef = useRef(new Set());
+  // The `:` block / `[[` note autocomplete while open: { kind: 'block' | 'link',
+  // query, items, selected, navigated, anchor } — `navigated`: the selection was
+  // moved since the query last changed. Mirrored in a ref for the keydown /
+  // selectionchange handlers.
   const [autocomplete, setAutocomplete] = useState(null);
   const autocompleteRef = useRef(null);
   const autocompletePopoverRef = useRef(null);
@@ -2312,26 +1992,44 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // The open note, for file copies that finish after it was switched.
   const currentNoteIdRef = useRef(currentNote?.id);
   currentNoteIdRef.current = currentNote?.id;
+  // The notes a [[link]] can point to, for handlers registered once.
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const resolveLink = useMemo(() => createLinkResolver(notes), [notes]);
+  const resolveLinkRef = useRef(resolveLink);
+  resolveLinkRef.current = resolveLink;
   // Ids a note had before a `quicknote:note-id-changed` (`keep` gives the open
   // scratch note a new id): old id -> new id. Such a change is the same note,
   // not a switch. `shownNoteIdRef`: the id the note-switch effect last saw.
   const noteIdChangesRef = useRef(new Map());
   const shownNoteIdRef = useRef(null);
-  const [highlighterRenderTick, setHighlighterRenderTick] = useState(0);
+  // The note whose text the editor last drew from scratch (the content effect).
+  const renderedNoteIdRef = useRef(null);
 
   const overlayOpen = cmdOpen || helpOpen || Boolean(helpDetail) || Boolean(editingBlock);
 
-  const focusEditorAtEnd = () => {
+  // Put the caret at `range` and the focus back in the note without moving it.
+  // The selection goes in first: focusing a note whose selection is elsewhere (a
+  // palette's or dialog's field) puts the caret at its very top and scrolls
+  // there. The note then stays at `scrollTop` (default: where it is), moved
+  // only as far as it takes to show the caret when `reveal` is set.
+  const placeCaretKeepingScroll = (range, { scrollTop, reveal = false } = {}) => {
     const editor = editorRef.current;
-    if (!editor) return;
-    editor.focus();
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    range.collapse(false);
     const selection = window.getSelection();
-    if (!selection) return;
+    if (!editor || !selection || !range) return;
+    const top = scrollTop ?? editor.scrollTop;
     selection.removeAllRanges();
     selection.addRange(range);
+    if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+    editor.scrollTop = top;
+    if (reveal) revealCaret(editor, range);
+  };
+
+  // Opening a note: the caret at its end, the note shown from where it is (the
+  // top, for a note just rendered).
+  const focusEditorAtEnd = () => {
+    const editor = editorRef.current;
+    if (editor) placeCaretKeepingScroll(endOfEditorRange(editor));
   };
 
   const setPendingCaret = (range) => {
@@ -2356,20 +2054,19 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setPendingCaret(range.cloneRange());
   };
 
+  // Hand back the caret a palette, the block editor or the rename dialog saved,
+  // with the note scrolled where it was when that opened (savedScrollRef) —
+  // nudged only if the caret moved out of view (a tall block inserted). If the
+  // caret's spot is gone, the caret goes to the first line in view instead.
   const restoreEditorSelection = () => {
     const editor = editorRef.current;
     const range = getSavedCaretRange();
+    const scrollTop = savedScrollRef.current ?? editor?.scrollTop;
     savedCaretRef.current = null;
+    savedScrollRef.current = null;
     if (!editor) return;
-    if (!range) {
-      focusEditorAtEnd();
-      return;
-    }
-    editor.focus();
-    const selection = window.getSelection();
-    if (!selection) return;
-    selection.removeAllRanges();
-    selection.addRange(range);
+    editor.scrollTop = scrollTop;
+    placeCaretKeepingScroll(range || caretRangeInView(editor) || endOfEditorRange(editor), { scrollTop, reveal: Boolean(range) });
   };
 
   const setAutocompleteState = (next) => {
@@ -2381,29 +2078,40 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     if (autocompleteRef.current) setAutocompleteState(null);
   };
 
-  // Keep the `:` autocomplete on the `:query` before the caret (typing, Backspace,
-  // arrows, scrolling). `opening`: a ':' was just typed, so it may open. It closes
-  // once the caret leaves the token, whitespace ends it, nothing matches, the
-  // editor loses focus or a palette / block editor opens.
-  const refreshAutocomplete = (opening = false) => {
+  // Keep the autocomplete on the `:query` / `[[query` before the caret (typing,
+  // Backspace, arrows, scrolling). `typed`: the text just typed, if any. The `:`
+  // list opens on a ':' at a word start, the `[[` one on its second '[' — or on
+  // any typing inside an existing [[link]]. It closes once the caret leaves the
+  // query, whitespace ends a `:query`, nothing matches, the editor loses focus
+  // or a palette / block editor opens.
+  const refreshAutocomplete = (typed = null) => {
     const current = autocompleteRef.current;
-    if (!current && !opening) return;
+    if (!current && !typed) return;
     const editor = editorRef.current;
-    const token = editor && !overlayOpenRef.current && document.activeElement === editor
-      ? getCommandQueryAtCaret(editor)
-      : null;
-    const items = token ? matchBlockCommands(token.query) : [];
+    const usable = editor && !overlayOpenRef.current && document.activeElement === editor;
+
+    let kind = 'block';
+    let token = usable ? getCommandQueryAtCaret(editor) : null;
+    if (token && !current && typed !== ':') token = null;
+    let items = token ? matchBlockCommands(token.query) : [];
+    if (!token) {
+      kind = 'link';
+      token = usable ? getLinkQueryAtCaret(editor) : null;
+      if (token && !current && typed !== '[' && !token.link) token = null;
+      items = token ? noteLinkSuggestions(notesRef.current, token.query, { excludeId: currentNoteIdRef.current }) : [];
+    }
     const anchor = items.length ? getCommandQueryRect(token) || current?.anchor : null;
     if (!anchor) {
       closeAutocomplete();
       return;
     }
     // A new query starts again from the first, not yet picked, suggestion.
-    const sameQuery = current?.query === token.query;
+    const sameQuery = current?.kind === kind && current.query === token.query;
     setAutocompleteState({
+      kind,
       query: token.query,
       items,
-      selected: sameQuery ? current.selected : 0,
+      selected: sameQuery ? Math.min(current.selected, items.length - 1) : 0,
       navigated: sameQuery ? current.navigated : false,
       anchor
     });
@@ -2417,6 +2125,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     if (overlayOpen && !wasOpen) {
       closeAutocomplete();
       if (!savedCaretRef.current) saveEditorSelection();
+      if (savedScrollRef.current == null) savedScrollRef.current = editorRef.current?.scrollTop ?? null;
     } else if (!overlayOpen && wasOpen) {
       requestAnimationFrame(() => {
         if (!overlayOpenRef.current) restoreEditorSelection();
@@ -2427,24 +2136,21 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   useEffect(() => {
     // `quicknote:focus-editor` (palette commands, rename dialog). A palette or the
     // block editor that is open, or whose caret is still being handed back, owns
-    // the caret; after the rename dialog the caret goes back where it was;
-    // otherwise focus at the end.
+    // the caret; after the rename dialog the caret and the scroll go back where
+    // they were (the first line in view if its line was rebuilt meanwhile).
     const handleFocusEditor = () => {
       if (overlayOpenRef.current || savedCaretRef.current) return;
       const renameCaret = renameCaretRef.current;
       renameCaretRef.current = null;
       if (document.activeElement === editorRef.current) return;
-      if (renameCaret) {
-        // At the end instead if its line was rebuilt meanwhile.
-        savedCaretRef.current = renameCaret;
-        restoreEditorSelection();
-        return;
-      }
-      focusEditorAtEnd();
+      savedCaretRef.current = renameCaret?.range ? renameCaret : null;
+      savedScrollRef.current = renameCaret?.scrollTop ?? null;
+      restoreEditorSelection();
     };
 
     // The rename dialog is about to take the focus: remember the caret — the
-    // live one, or the one a palette (the `rename` command) saved when it opened.
+    // live one, or the one a palette (the `rename` command) saved when it opened
+    // — and how far the note was scrolled.
     const handleOpenRename = () => {
       const editor = editorRef.current;
       const selection = window.getSelection();
@@ -2452,13 +2158,18 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       const range = live && editor?.contains(live.startContainer) && !overlayOpenRef.current
         ? live.cloneRange()
         : getSavedCaretRange()?.cloneRange();
-      renameCaretRef.current = range ? { range, container: range.startContainer } : null;
+      renameCaretRef.current = {
+        range: range || null,
+        container: range?.startContainer,
+        scrollTop: (overlayOpenRef.current ? savedScrollRef.current : null) ?? editor?.scrollTop ?? null
+      };
     };
 
     // `keep`: the open scratch note continues under a new id.
     const handleNoteIdChanged = (event) => {
       const { from, to } = event.detail || {};
       if (from && to) noteIdChangesRef.current.set(from, to);
+      if (from && renderedNoteIdRef.current === from) renderedNoteIdRef.current = to;
     };
 
     window.addEventListener('quicknote:focus-editor', handleFocusEditor);
@@ -2501,7 +2212,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     };
   }, []);
 
-  // Mark the chip / [[note link]] beside the caret (Ctrl+Enter / Ctrl+O act on it).
+  // Mark the chip beside the caret (Ctrl+Enter / Ctrl+O act on it).
   const updateCaretAdjacentChip = () => {
     const editor = editorRef.current;
     const next = editor && document.activeElement === editor ? getChipNearCaret(editor) : null;
@@ -2544,6 +2255,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   useEffect(() => {
     const handleSelectionChange = () => {
       updateCaretAdjacentChip();
+      updateSelectedChips();
       updateLivePreview();
       refreshAutocomplete();
     };
@@ -2592,7 +2304,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       if (!type) return;
       setEditingBlock(type);
       setEditingBlockElement(element);
-      setBlockContent(element.getAttribute('data-block-content') || '');
+      const content = element.getAttribute('data-block-content') || '';
+      // A code block opens as its language and its code, apart.
+      const code = type === 'code' ? parseCodeBlock(content) : { lang: '', code: content };
+      setCodeLang(code.lang);
+      setBlockContent(code.code);
     };
 
     window.addEventListener('quicknote:edit-block', handleEditBlock);
@@ -2601,23 +2317,67 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     };
   }, []);
 
-  const normalizeCaretAfterBlock = () => {
+  // Blocks inside the selection show as selected (`data-selected`; the browser
+  // can't paint its selection over them). Never saved: the serializer reads only
+  // data-block-type / data-block-content.
+  const updateSelectedChips = () => {
     const editor = editorRef.current;
     const selection = window.getSelection();
-    if (!editor || !selection || selection.rangeCount === 0 || !selection.isCollapsed) return;
-
-    const range = selection.getRangeAt(0);
-    const container = range.startContainer;
-    const offset = range.startOffset;
-
-    if (container.nodeType === Node.ELEMENT_NODE) {
-      const el = container;
-      const nodeAtCaret = el.childNodes[offset] || null;
-      if (nodeAtCaret && nodeAtCaret.nodeType === Node.ELEMENT_NODE && nodeAtCaret.getAttribute('data-block-type')) {
-        setCaretAfterNode(nodeAtCaret);
+    const next = new Set();
+    if (editor && selection?.rangeCount && !selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      if (editor.contains(range.commonAncestorContainer)) {
+        editor.querySelectorAll('[data-block-type]').forEach((chip) => {
+          if (range.intersectsNode(chip) && !chip.parentElement?.closest('[data-block-type]')) next.add(chip);
+        });
       }
     }
+    selectedChipsRef.current.forEach((chip) => {
+      if (!next.has(chip)) chip.removeAttribute('data-selected');
+    });
+    next.forEach((chip) => chip.setAttribute('data-selected', ''));
+    selectedChipsRef.current = next;
   };
+
+  // Ctrl+Enter / Enter on a selected block: edit the block.
+  const activateChip = (chip) => {
+    window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
+  };
+
+  // Follow a [[link]] (a click, Ctrl+Enter): App opens its note — creating it
+  // if there is none — grown out of the link (`source`).
+  const followLink = (link) => {
+    const target = noteLinkTarget(link);
+    if (!target) return;
+    closeAutocomplete();
+    window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: { target, source: link } }));
+  };
+
+  // The [[link]] the caret is in or right against (or the selection overlaps), else null.
+  const linkAtCaret = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection?.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    const line = liveLineOf(range.startContainer, editor)?.el;
+    if (!line) return null;
+    return Array.from(line.querySelectorAll('.qn-md-link')).find((link) => rangeTouches(link, range)) || null;
+  };
+
+  // Links to a note that doesn't exist (yet) look fainter (`data-missing`);
+  // following one creates it. Checked whenever the notes or the note change.
+  const updateLinkStates = () => {
+    const editor = editorRef.current;
+    const resolve = resolveLinkRef.current;
+    if (!editor || !resolve) return;
+    editor.querySelectorAll('.qn-md-link').forEach((link) => {
+      link.toggleAttribute('data-missing', !resolve(noteLinkTarget(link)));
+    });
+  };
+
+  useEffect(() => {
+    updateLinkStates();
+  }, [resolveLink]);
 
   const placeholderVisible = useMemo(() => {
     return !content.trim() && !isFocused && !editingBlock;
@@ -2631,18 +2391,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   const assetCardKind = assetCard && (editingBlock === 'doc' ? 'document' : getFileKind(assetCard));
   const assetCardTitle = assetCard && String(assetCard.title || assetCard.relativePath.split('/').pop() || 'file');
 
+  // The highlighter, or a language, has loaded: code shown plain until now gets
+  // its colors (just those blocks are drawn again).
   useEffect(() => {
-    const onHighlighterReady = () => {
-      forceNextRenderRef.current = true;
-      setHighlighterRenderTick((tick) => tick + 1);
-    };
-
+    const onHighlighterReady = () => redrawHighlightedChips(editorRef.current);
     window.addEventListener('quicknote:highlighter-ready', onHighlighterReady);
-
-    if (isHighlighterReady()) {
-      onHighlighterReady();
-    }
-
     return () => {
       window.removeEventListener('quicknote:highlighter-ready', onHighlighterReady);
     };
@@ -2654,15 +2407,22 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
     // Typing keeps its own line rendered (renderLiveAfterInput), so the whole
     // note is rebuilt only for text that came from outside: another note, an
-    // import, the highlighter becoming ready.
+    // import.
     const current = serializeEditor(editor);
-    if (!forceNextRenderRef.current && initializedRef.current && current === content) return;
+    if (initializedRef.current && current === content) return;
 
     const caretOffset = getCaretCharacterOffset(editor);
+    // The same note drawn again (its text changed from outside) stays scrolled
+    // where it was; another note starts at its top.
+    const sameNote = renderedNoteIdRef.current === currentNote?.id;
+    const scrollTop = editor.scrollTop;
+    renderedNoteIdRef.current = currentNote?.id;
 
     editor.innerHTML = '';
     activeLiveRef.current = new Set();
     parseContentToNodes(content).forEach((node) => editor.appendChild(node));
+    updateLinkStates();
+    if (sameNote) editor.scrollTop = scrollTop;
     if (caretOffset != null) {
       requestAnimationFrame(() => {
         const range = rangeAtTextOffset(Array.from(editor.childNodes), caretOffset);
@@ -2673,9 +2433,8 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       });
     }
 
-    forceNextRenderRef.current = false;
     initializedRef.current = true;
-  }, [content, highlighterRenderTick]);
+  }, [content]);
 
   useEffect(() => {
     // The asset card and the textarea take each other's place (a file is
@@ -2701,6 +2460,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     if (previousId && noteIdChangesRef.current.get(previousId) === currentNote?.id) return undefined;
 
     savedCaretRef.current = null;
+    savedScrollRef.current = null;
     renameCaretRef.current = null;
     closeAutocomplete();
     setCmdOpen(false);
@@ -2711,7 +2471,11 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
-    const frame = requestAnimationFrame(() => focusEditorAtEnd());
+    // Shown from the top, the caret at the end.
+    const frame = requestAnimationFrame(() => {
+      if (editorRef.current) editorRef.current.scrollTop = 0;
+      focusEditorAtEnd();
+    });
     return () => cancelAnimationFrame(frame);
   }, [currentNote?.id]);
 
@@ -2757,7 +2521,10 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       selection.removeAllRanges();
       selection.addRange(caretRange);
     }
-    if (rendered) updateLivePreview({ instant: true });
+    if (rendered) {
+      updateLinkStates();
+      updateLivePreview({ instant: true });
+    }
   };
 
   // Enter in a quote line: the text after the caret leaves the quote for a normal
@@ -2841,9 +2608,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     if (overlayOpenRef.current) {
       setPendingCaret(after);
     } else {
-      editor.focus();
-      selection?.removeAllRanges();
-      selection?.addRange(after);
+      placeCaretKeepingScroll(after, { reveal: true });
     }
     syncContent();
   };
@@ -2912,7 +2677,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   // chip goes in as soon as its copy is done (one space after the previous
   // one), so a long batch never outlives a copied file's cleanup grace period.
   // Nothing blocks meanwhile; the caret follows only if it has not moved since.
-  const attachFiles = async (files, range, { dropped = false } = {}) => {
+  const attachFiles = async (files, range) => {
     const editor = editorRef.current;
     if (!editor) return;
     const nameOf = (file) => file.name || 'file';
@@ -2941,8 +2706,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       try {
         const type = classifyFile(file);
         const copied = await copyAssetToNoteFolder(note, file);
-        chip = createBlockChip(type, JSON.stringify({ ...copied, kind: type }));
-        if (dropped) markDroppedChip(chip);
+        chip = animateChipIn(createBlockChip(type, JSON.stringify({ ...copied, kind: type })));
       } catch (error) {
         console.error('Failed to copy a pasted / dropped file into the note folder:', error);
         toast(`Could not add "${nameOf(file)}" to this note`, { tone: 'error' });
@@ -2976,21 +2740,12 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     }
   };
 
-  // A chip brought in by a mouse drop settles into place (.qn-chip-enter), so
-  // it's clear where it landed. Pasted chips (Ctrl+V) appear at once. The class
-  // never reaches the note: the serializer reads only the data-block-* attributes.
-  const markDroppedChip = (chip) => {
-    chip.classList.add('qn-chip-enter');
-    chip.addEventListener('transitionend', () => chip.classList.remove('qn-chip-enter'), { once: true });
-  };
-
   // What a paste / drop resolved to (resolveTransfer), inserted at `range`.
-  const applyTransfer = (action, files, range, { dropped = false } = {}) => {
+  const applyTransfer = (action, files, range) => {
     if (action?.kind === 'files') {
-      attachFiles(files, range, { dropped });
+      attachFiles(files, range);
     } else if (action?.kind === 'block') {
-      const chip = createBlockChip(action.type, action.content);
-      if (dropped) markDroppedChip(chip);
+      const chip = animateChipIn(createBlockChip(action.type, action.content));
       insertNodesAtRange(range, [chip]);
     } else if (action?.kind === 'text') {
       insertPlainText(action.text, range);
@@ -3069,14 +2824,15 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const action = resolveTransfer({ ...transfer, autoConvert });
     if (!editor || !action) return;
     const range = insertionRange(editor, rangeFromPoint(e.clientX, e.clientY)) || endOfEditorRange(editor);
-    applyTransfer(action, transfer.files, range, { dropped: true });
+    applyTransfer(action, transfer.files, range);
   };
 
   const commitBlock = (nextContent = blockContent) => {
     const editor = editorRef.current;
     if (!editor || !editingBlock) return;
 
-    const chip = createBlockChip(editingBlock, nextContent);
+    const content = editingBlock === 'code' ? formatCodeBlock(codeLang, nextContent) : nextContent;
+    const chip = animateChipIn(createBlockChip(editingBlock, content));
     if (editingBlockElement?.parentNode) {
       editingBlockElement.replaceWith(chip);
     } else if (markerRef.current?.parentNode) {
@@ -3091,6 +2847,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
+    setCodeLang('');
     syncContent();
   };
 
@@ -3107,6 +2864,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setEditingBlock(null);
     setEditingBlockElement(null);
     setBlockContent('');
+    setCodeLang('');
     syncContent();
   };
 
@@ -3146,7 +2904,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       range.setStart(textNode, commandStart);
       range.collapse(true);
 
-      const chip = createBlockChip('separator', '');
+      const chip = animateChipIn(createBlockChip('separator', ''));
       range.insertNode(chip);
       setCaretAfterNode(chip);
       syncContent();
@@ -3181,6 +2939,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     setEditingBlock(normalizeBlockType(type));
     setEditingBlockElement(null);
     setBlockContent('');
+    setCodeLang('');
     syncContent();
   };
 
@@ -3198,6 +2957,32 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     const end = start + command.length;
     setCaretInTextNode(textNode, end);
     openBlockEditorFromCommand(type, textNode, end);
+  };
+
+  // Accept a `[[` suggestion: `[[query` (and a `]]` already after the caret), or
+  // the whole link being edited, becomes `[[link]]` — typed like pasted text;
+  // its line then shows it as a link, the caret after it.
+  const acceptLinkSuggestion = (item) => {
+    const token = getLinkQueryAtCaret(editorRef.current);
+    closeAutocomplete();
+    if (!token || !item?.link) return;
+    const range = document.createRange();
+    if (token.link) {
+      range.selectNode(token.link);
+    } else {
+      const { textNode, start, offset } = token;
+      const closed = (textNode.textContent || '').startsWith(']]', offset);
+      range.setStart(textNode, start);
+      range.setEnd(textNode, offset + (closed ? 2 : 0));
+    }
+    insertPlainText(`[[${item.link}]]`, range);
+  };
+
+  const acceptSuggestion = (suggestions, index) => {
+    const item = suggestions?.items[index];
+    if (!item) return;
+    if (suggestions.kind === 'link') acceptLinkSuggestion(item);
+    else acceptAutocomplete(item.type);
   };
 
   const handleEditorKeyDown = (e) => {
@@ -3231,13 +3016,19 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
       if (plain && e.key === 'Tab') {
         e.preventDefault();
-        acceptAutocomplete(suggestions.items[suggestions.selected].type);
+        acceptSuggestion(suggestions, suggestions.selected);
         return;
       }
 
       // Enter accepts only a picked suggestion or an exact `:name`: text such as
       // `Liste :` or `:p` must still get its new line (below) — see enterAcceptType.
+      // A `[[` is never ordinary text, so there Enter takes the highlighted note.
       if (plain && e.key === 'Enter') {
+        if (suggestions.kind === 'link') {
+          e.preventDefault();
+          acceptSuggestion(suggestions, suggestions.selected);
+          return;
+        }
         const type = enterAcceptType(suggestions);
         if (type) {
           e.preventDefault();
@@ -3273,33 +3064,84 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       return;
     }
 
-    // Esc with nothing open goes back to the notes menu ("esc back"). An
-    // in-editor popover that closes on Esc must handle it (and return) above here.
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    // A block selected on its own (clicked, or picked by Backspace / Delete).
+    const selectedChip = editor && editor.contains(selection?.anchorNode) ? selectedChipOf(selection) : null;
+
+    // Esc with nothing open goes back to the notes menu ("esc back") — or, with a
+    // block selected, just lets go of it. An in-editor popover that closes on Esc
+    // must handle it (and return) above here.
     if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
       if (!cmdOpen && !helpOpen && !helpDetail && !editingBlock) {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
+        if (selectedChip) {
+          const point = pointBeside(selectedChip, 1);
+          selection.collapse(point.node, point.offset);
+        } else {
+          window.dispatchEvent(new CustomEvent('quicknote:go-menu'));
+        }
       }
       return;
     }
 
-    const editor = editorRef.current;
-    const selection = window.getSelection();
     if (!editor || !selection || selection.rangeCount === 0) return;
 
     const isShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const plainOrShift = !e.ctrlKey && !e.metaKey && !e.altKey;
 
-    // Ctrl+Enter: edit the block chip beside the caret, or follow its [[note link]].
-    // Without a chip it falls through to the normal Enter handling.
+    // ← / → step over one block at a time, like a character — never past a run
+    // of them (Shift extends the selection the same way). On a selected block they
+    // step off it to that side.
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && plainOrShift && !e.nativeEvent.isComposing) {
+      const direction = e.key === 'ArrowLeft' ? -1 : 1;
+      if (selectedChip && !e.shiftKey) {
+        e.preventDefault();
+        const point = pointBeside(selectedChip, direction);
+        selection.collapse(point.node, point.offset);
+        return;
+      }
+      if (e.shiftKey || selection.isCollapsed) {
+        const chip = chipBeside(selection.focusNode, selection.focusOffset, direction);
+        if (chip) {
+          e.preventDefault();
+          const point = pointBeside(chip, direction);
+          if (e.shiftKey) selection.extend(point.node, point.offset);
+          else selection.collapse(point.node, point.offset);
+          return;
+        }
+      }
+    }
+
+    // A selected block: Enter edits it; typing goes after
+    // it rather than replacing it; Backspace / Delete delete it (the browser's own
+    // deletion, so Ctrl+Z brings it back).
+    if (selectedChip && !e.nativeEvent.isComposing) {
+      if (e.key === 'Enter' && !e.altKey) {
+        e.preventDefault();
+        activateChip(selectedChip);
+        return;
+      }
+      if (plainOrShift && e.key.length === 1) {
+        const point = pointBeside(selectedChip, 1);
+        selection.collapse(point.node, point.offset);
+        // No preventDefault: the character is typed at the new caret.
+      }
+    }
+
+    // Ctrl+Enter: edit the block chip beside the caret, or follow the [[note link]]
+    // the caret is in. Without either it falls through to the normal Enter handling.
     if (isShortcut && e.key === 'Enter') {
-      const chip = getChipNearCaret(editor);
+      const chip = selectedChip || getChipNearCaret(editor);
       if (chip) {
         e.preventDefault();
-        if (chip.hasAttribute('data-note-link')) {
-          window.dispatchEvent(new CustomEvent('quicknote:open-note-link', { detail: chip.getAttribute('data-note-link') }));
-        } else {
-          window.dispatchEvent(new CustomEvent('quicknote:edit-block', { detail: { element: chip } }));
-        }
+        activateChip(chip);
+        return;
+      }
+      const link = linkAtCaret();
+      if (link) {
+        e.preventDefault();
+        followLink(link);
         return;
       }
     }
@@ -3308,7 +3150,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     // its file in the folder. By physical key, so non-Latin layouts work too.
     if (isShortcut && e.code === 'KeyO') {
       e.preventDefault();
-      const chip = getChipNearCaret(editor);
+      const chip = selectedChip || getChipNearCaret(editor);
       const target = chip?.hasAttribute('data-block-type')
         ? getBlockOpenTarget(chip.getAttribute('data-block-type'), chip.getAttribute('data-block-content'))
         : null;
@@ -3472,29 +3314,13 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
       }
     }
 
-    if ((e.key === 'Backspace' || e.key === 'Delete') && range.collapsed) {
-      const container = range.startContainer;
-      const offset = range.startOffset;
-
-      let candidate = null;
-      if (container.nodeType === Node.TEXT_NODE) {
-        const textNode = container;
-        if (e.key === 'Backspace' && offset === 0) {
-          candidate = textNode.previousSibling;
-        }
-        if (e.key === 'Delete' && offset === (textNode.textContent || '').length) {
-          candidate = textNode.nextSibling;
-        }
-      } else if (container.nodeType === Node.ELEMENT_NODE) {
-        const el = container;
-        if (e.key === 'Backspace' && offset > 0) candidate = el.childNodes[offset - 1];
-        if (e.key === 'Delete') candidate = el.childNodes[offset] || null;
-      }
-
-      if (candidate && candidate.nodeType === Node.ELEMENT_NODE && candidate.getAttribute('data-block-type')) {
+    // Backspace / Delete against a block first select it (you see what will go);
+    // the next press deletes the selection the browser's way — undoable.
+    if ((e.key === 'Backspace' || e.key === 'Delete') && range.collapsed && plainOrShift) {
+      const chip = chipBeside(range.startContainer, range.startOffset, e.key === 'Backspace' ? -1 : 1);
+      if (chip) {
         e.preventDefault();
-        candidate.remove();
-        syncContent();
+        selectChip(chip);
       }
     }
   };
@@ -3502,13 +3328,17 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
   const handleEditorInput = (e) => {
     const { inputType, data, isComposing } = e.nativeEvent;
     // Chips moved by dragging inside the note arrive as the browser's copies.
-    if (inputType === 'insertFromDrop') reviveCopiedChips(editorRef.current);
+    // So do chips an undo / redo puts back: give them their listeners again.
+    if (inputType === 'insertFromDrop' || inputType === 'historyUndo' || inputType === 'historyRedo') {
+      reviveCopiedChips(editorRef.current);
+    }
     // Never re-render under an IME composition; compositionend does it after.
     if (!isComposing) renderLiveAfterInput(inputType, data);
     syncContent();
-    // A ':' typed at a word start opens the `:` autocomplete; other input
-    // updates (or closes) an open one. Text a paste / drop inserts never opens it.
-    refreshAutocomplete(!insertingTextRef.current && inputType === 'insertText' && data === ':');
+    // What was typed may open the `:` or `[[` autocomplete (see
+    // refreshAutocomplete); other input updates (or closes) an open one. Text a
+    // paste / drop inserts never opens either.
+    refreshAutocomplete(!insertingTextRef.current && inputType === 'insertText' ? data : null);
   };
 
   const handleBlockKeyDown = (e) => {
@@ -3564,13 +3394,30 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     });
   };
 
-  // Ctrl+O in an asset block editor presses its "Pick …" button, whichever
-  // element inside the modal has focus.
+  // The language menu never outlives its code editor.
+  useEffect(() => {
+    if (editingBlock !== 'code') setLangMenuOpen(false);
+  }, [editingBlock]);
+
+  // The code editor's language menu closed: back to the code, where the caret was.
+  const closeLangMenu = () => {
+    setLangMenuOpen(false);
+    blockInputRef.current?.focus();
+  };
+
+  // Ctrl+O in an asset block editor presses its "Pick …" button, and Ctrl+L in
+  // the code editor opens (or closes) its language menu — whichever element
+  // inside the modal has focus. By physical key, so other layouts work too.
   const handleBlockModalKeyDown = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyO') return;
-    if (!pickButtonRef.current) return;
-    e.preventDefault();
-    pickButtonRef.current.click();
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.code === 'KeyO' && pickButtonRef.current) {
+      e.preventDefault();
+      pickButtonRef.current.click();
+    } else if (e.code === 'KeyL' && editingBlock === 'code') {
+      e.preventDefault();
+      if (langMenuOpen) closeLangMenu();
+      else setLangMenuOpen(true);
+    }
   };
 
   // The asset card: Backspace / Delete clear the picked file (back to the empty
@@ -3590,13 +3437,36 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
     }
   };
 
+  // A click on a [[link]] shown as a link opens its note. Once the caret is in it
+  // (its brackets show), a click places the caret instead, to edit it; Ctrl /
+  // Cmd + click always opens. Decided on mouse down, before the caret moves.
+  const handleEditorMouseDown = (e) => {
+    if (e.button !== 0 || e.shiftKey || e.altKey) return;
+    const link = e.target?.closest?.('.qn-md-link');
+    if (!link || !editorRef.current?.contains(link)) return;
+    if (!(e.ctrlKey || e.metaKey) && link.hasAttribute('data-md-active')) return;
+    e.preventDefault();
+    followLink(link);
+  };
+
   // Anchors inside chips (link, embed bar, file/doc actions, links rendered in
   // md / spoiler bodies) must never navigate the webview: open them outside.
   const handleEditorClick = (e) => {
     if (e.button !== 0 && e.button !== 1) return;
     const anchor = e.target?.closest?.('a[href]');
     const chip = anchor?.closest('[data-block-type]');
-    if (!chip || !editorRef.current?.contains(chip)) return;
+    if (!chip || !editorRef.current?.contains(chip)) {
+      // A click on a block — not on a control inside it (video, checkbox, spoiler
+      // title, embedded page) — selects it: ← / → step off, Enter or a double-click
+      // edits, Backspace deletes.
+      const block = e.target?.closest?.('[data-block-type]');
+      if (e.button === 0 && e.detail === 1 && block && editorRef.current?.contains(block)
+        && !block.parentElement?.closest('[data-block-type]')
+        && !e.target.closest('a, button, input, textarea, select, summary, video, audio, iframe, label')) {
+        selectChip(block);
+      }
+      return;
+    }
     e.preventDefault();
     // The second click of a double-click: the first one already opened it.
     if (e.detail > 1) return;
@@ -3622,10 +3492,9 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
         ref={editorRef}
         contentEditable
         suppressContentEditableWarning
-        aria-activedescendant={autocomplete ? `qn-autocomplete-${autocomplete.items[autocomplete.selected].type}` : undefined}
+        aria-activedescendant={autocomplete ? `qn-autocomplete-${autocomplete.selected}` : undefined}
         onKeyDown={handleEditorKeyDown}
-        onKeyUp={normalizeCaretAfterBlock}
-        onMouseUp={normalizeCaretAfterBlock}
+        onMouseDown={handleEditorMouseDown}
         onClick={handleEditorClick}
         onAuxClick={handleEditorClick}
         onInput={handleEditorInput}
@@ -3667,21 +3536,26 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
 
       {autocomplete && (
         // Mouse down anywhere on it keeps the focus (and caret) in the editor.
-        <div ref={autocompletePopoverRef} className="qn-autocomplete" onMouseDown={(e) => e.preventDefault()}>
-          <div role="listbox" aria-label="Blocks">
+        <div ref={autocompletePopoverRef} className="qn-autocomplete" data-kind={autocomplete.kind} onMouseDown={(e) => e.preventDefault()}>
+          <div role="listbox" aria-label={autocomplete.kind === 'link' ? 'Notes' : 'Blocks'}>
             {autocomplete.items.map((item, index) => (
               <div
-                key={item.type}
-                id={`qn-autocomplete-${item.type}`}
+                key={autocomplete.kind === 'link' ? item.id : item.type}
+                id={`qn-autocomplete-${index}`}
                 role="option"
                 aria-selected={index === autocomplete.selected}
                 className="qn-autocomplete-item"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  if (e.button === 0) acceptAutocomplete(item.type);
+                  if (e.button === 0) acceptSuggestion(autocomplete, index);
                 }}
               >
-                {item.type}
+                {autocomplete.kind === 'link' ? (
+                  <>
+                    <span className="qn-autocomplete-label">{item.title}</span>
+                    {item.folder && <span className="qn-autocomplete-detail">{item.folder}</span>}
+                  </>
+                ) : item.type}
               </div>
             ))}
           </div>
@@ -3694,7 +3568,7 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
           <div className="qn-dialog w-full h-full border border-zinc-800 bg-zinc-900 p-6 flex flex-col">
             <div className="mb-2 flex items-baseline justify-between gap-3">
               <span className="qn-block-modal-title">{blockHint(editingBlock)}</span>
-              <span className="text-xs text-zinc-500 whitespace-nowrap">{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel</span>
+              <span className="text-xs text-zinc-500 whitespace-nowrap">{editingBlock === 'math' || editingBlock === 'graph' ? 'Enter to insert' : 'Tab to insert'} · Esc to cancel{editingBlock === 'code' ? ' · Ctrl+L language' : ''}</span>
             </div>
             {(editingBlock === 'image' || editingBlock === 'file' || editingBlock === 'video' || editingBlock === 'doc') && (
               <div className="flex items-center gap-2 mb-3">
@@ -3761,12 +3635,28 @@ export default function Editor({ content, setContent, currentNote, autoConvert =
                 onKeyDown={handleBlockKeyDown}
                 className={`qn-block-textarea w-full h-full bg-transparent outline-none text-sm resize-none leading-relaxed ${
                   (editingBlock === 'math' || editingBlock === 'graph') ? 'max-h-[32px]' : ''
-                }`}
+                }${editingBlock === 'code' ? ' qn-code-textarea' : ''}`}
+                spellCheck={editingBlock === 'code' ? false : undefined}
                 placeholder={
                   editingBlock === 'embed' ? 'Paste a webpage URL to embed...'
                     : editingBlock === 'video' ? 'Paste a YouTube link or video URL...'
+                    : editingBlock === 'code' ? 'Paste or type code — any language...'
                     : `Enter ${editingBlock} content...`
                 }
+              />
+            )}
+
+            {editingBlock === 'code' && (
+              <CodeLanguagePicker
+                value={codeLang}
+                code={blockContent}
+                open={langMenuOpen}
+                onOpen={() => setLangMenuOpen(true)}
+                onClose={closeLangMenu}
+                onPick={(lang) => {
+                  setCodeLang(lang);
+                  closeLangMenu();
+                }}
               />
             )}
 

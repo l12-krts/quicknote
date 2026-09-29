@@ -45,6 +45,11 @@ test('emphasis markers are stripped but intraword underscores survive', () => {
   assert.equal(deriveNoteTitle('keep snake_case_name as is'), 'keep snake_case_name as is');
 });
 
+test('note links show as their title or their shown text', () => {
+  assert.equal(deriveNoteTitle('See [[Plans]] and [[work/Plans|the plan]]'), 'See Plans and the plan');
+  assert.equal(cleanLine('broken [[a|]] link'), 'broken [[a|]] link');
+});
+
 test('list, quote and checklist markers are stripped', () => {
   assert.equal(cleanLine('- [ ] Buy milk'), 'Buy milk');
   assert.equal(cleanLine('  * [x] Done thing'), 'Done thing');

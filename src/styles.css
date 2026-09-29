@@ -32,8 +32,21 @@
   --qn-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --qn-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --qn-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* iOS-like sheet curve (Ionic) */
+  /* Springs, Apple-style: sampled from a damping ratio and a response time, so
+     motion settles like a physical thing instead of stopping on a curve. The
+     durations are where each one settles. --qn-spring (damping 1, response
+     0.32s) never overshoots: the default for anything that appears or moves.
+     --qn-spring-bouncy (damping 0.72, response 0.38s) overshoots a touch — only
+     for things you flick or let go of (a switch knob, a button springing back).
+     App.jsx reads both for the animations it starts from script. */
+  --qn-spring: linear(0, 0.0202, 0.0703, 0.1379, 0.2144, 0.2936, 0.3717, 0.4461, 0.5154, 0.5786, 0.6355, 0.6863, 0.731, 0.7702, 0.8044, 0.8339, 0.8594, 0.8812, 0.8998, 0.9157, 0.9292, 0.9407, 0.9503, 0.9585, 0.9653, 0.9711, 0.9759, 0.98, 0.9833, 0.9862, 0.9885, 0.9905, 0.9921, 0.9935, 0.9946, 0.9955, 0.9963, 0.997, 0.9975, 0.9979, 1);
+  --qn-spring-duration: 440ms;
+  --qn-spring-bouncy: linear(0, 0.0165, 0.06, 0.1228, 0.1982, 0.2808, 0.3663, 0.4513, 0.5333, 0.6103, 0.6812, 0.7451, 0.8018, 0.8511, 0.8934, 0.9288, 0.9581, 0.9816, 1.0001, 1.0141, 1.0244, 1.0314, 1.0357, 1.0379, 1.0384, 1.0375, 1.0357, 1.0332, 1.0302, 1.027, 1.0237, 1.0205, 1.0173, 1.0144, 1.0118, 1.0093, 1.0072, 1.0054, 1.0038, 1.0025, 1);
+  --qn-spring-bouncy-duration: 460ms;
   --qn-ui-font: "Mulish", "Elms Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --qn-note-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  /* Code (blocks, the code editor) is always monospace, whatever the notes font. */
+  --qn-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   --qn-fast: 110ms;
   --qn-smooth: 170ms;
   --qn-radius-sm: 12px;
@@ -94,17 +107,6 @@
   --qn-danger: #f7768e;
 }
 
-@keyframes scalein {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
 @keyframes fadein {
   from {
     opacity: 0;
@@ -134,41 +136,71 @@
   }
 }
 
-@keyframes scaleout {
+/* A surface materializing, Apple-style: it sharpens out of a blur as it scales
+   up and fades in, instead of only fading. `dematerialize` is its way out. */
+@keyframes materialize {
   from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
     opacity: 0;
     transform: scale(0.96);
-  }
-}
-
-@keyframes popin {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
+    filter: blur(6px);
   }
   to {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0);
   }
 }
 
-/* Popups come in with a quick fade and a scale up from 0.96 (strong ease-out)
-   and leave faster than they came. Kept short: several open from the keyboard
-   all day. List selection inside them never animates. */
+@keyframes dematerialize {
+  from {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+    filter: blur(4px);
+  }
+}
+
+/* The small one, for popovers at the caret. */
+@keyframes materialize-small {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+/* A text field appearing (the menu's `/` filter). */
+@keyframes field-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+    filter: blur(4px);
+  }
+}
+
+/* Popups materialize on the spring (quick to show, gentle to settle) and leave
+   faster than they came, on a plain ease-out. List selection inside them never
+   animates: it moves with the keyboard all day. */
 
 /* Dialogs — block editor, rename, delete-all: scrim and panel as one surface.
    Rename and delete-all also play their exit (App.jsx keeps them mounted with
-   data-closing meanwhile); the block editor closes at once on insert / cancel. */
+   data-closing meanwhile); the block editor closes at once on insert / cancel,
+   and the block it inserted materializes in the note instead (.qn-chip-enter). */
 .qn-anim-overlay {
   animation: fadein 200ms var(--qn-ease-out);
 }
 
 .qn-anim-panel {
-  animation: scalein 200ms var(--qn-ease-out);
+  animation: materialize var(--qn-spring-duration) var(--qn-spring);
 }
 
 .qn-anim-overlay[data-closing] {
@@ -177,19 +209,20 @@
 }
 
 .qn-anim-overlay[data-closing] .qn-anim-panel {
-  animation: scaleout 140ms var(--qn-ease-out) forwards;
+  animation: dematerialize 140ms var(--qn-ease-out) forwards;
 }
 
 /* Command palettes (cmdk's Radix dialog: data-state="open" / "closed"; Radix keeps
-   it mounted until the closing animation ends). A command menu: 150ms in, 100ms
-   out. Only opacity on [cmdk-dialog] itself — a transform there would re-anchor
-   the fixed dim and panel inside it; the panel (.qn-command) does the scaling. */
+   it mounted until the closing animation ends). The dim fades in 150ms while the
+   panel materializes; out in 100ms. Only opacity on [cmdk-dialog] itself — a
+   transform there would re-anchor the fixed dim and panel inside it; the panel
+   (.qn-command) does the scaling. */
 [cmdk-dialog][data-state='open'] {
   animation: fadein 150ms var(--qn-ease-out);
 }
 
 [cmdk-dialog][data-state='open'] .qn-command {
-  animation: scalein 150ms var(--qn-ease-out);
+  animation: materialize 360ms var(--qn-spring);
 }
 
 [cmdk-dialog][data-state='closed'] {
@@ -198,22 +231,36 @@
 }
 
 [cmdk-dialog][data-state='closed'] .qn-command {
-  animation: scaleout 100ms var(--qn-ease-out) forwards;
+  animation: dematerialize 100ms var(--qn-ease-out) forwards;
 }
 
-/* Opening a note from the menu (App.jsx withNoteCardTransition): its row grows
-   into the editor until it covers the window; going back, the editor shrinks
-   into its row. The card clips what it shows while it changes size, and the
-   row's and editor's pictures crossfade inside it; the rest of the screen
-   crossfades underneath. Closing is quicker than opening. */
+/* Screen changes are view transitions (App.jsx runViewTransition), and
+   :root[data-view-transition] says which one is playing:
+
+   card-open / card-close — a note's card (its menu row, or the + button for a
+   new note) grows into the editor on the spring until it covers the window; the
+   menu behind recedes — shrinks a little, blurs and fades — the way the home
+   screen falls back when an app opens. Going back, the editor shrinks into its
+   row and the menu comes forward again. The card clips what it shows while it
+   changes size; the row's and the editor's pictures crossfade inside it.
+
+   card-link — a [[link]] followed in the editor: the linked note zooms out of
+   the link (its picture, clipped to the growing card) while the note you were
+   in recedes behind it.
+
+   push / pop — settings slide in from the right, sharpening as they land, over
+   the screen they were opened from, which drifts left and fades; back, the
+   same path reversed.
+
+   theme — the old palette crossfades into the new one instead of flashing. */
 ::view-transition-group(qn-note-card) {
-  animation-duration: 320ms;
-  animation-timing-function: var(--qn-ease-drawer);
+  animation-duration: var(--qn-spring-duration);
+  animation-timing-function: var(--qn-spring);
   overflow: clip;
 }
 
-:root[data-card-transition='close']::view-transition-group(qn-note-card) {
-  animation-duration: 240ms;
+:root[data-view-transition='card-close']::view-transition-group(qn-note-card) {
+  animation-duration: 360ms;
 }
 
 ::view-transition-old(root),
@@ -222,18 +269,108 @@
   animation-timing-function: var(--qn-ease-out);
 }
 
-/* `:` suggestions: a small popover, 125ms, growing out of the `:` it belongs to
-   (Editor.jsx sets its transform-origin where it places it). It closes at once:
-   it goes away as the block editor opens or you keep typing. */
-.qn-autocomplete {
-  animation: popin 125ms var(--qn-ease-out);
+@keyframes recede {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(6px);
+  }
 }
 
-/* Live preview (Obsidian-style, Editor.jsx): Markdown markers — `**`, `_`, `## ` —
-   stay in the text as .qn-md-mark, folded away until the caret is in their span
-   or heading line ([data-md-active]); then they open out in the muted color and
-   the text slides over to make room. Width animates to `auto` through
-   interpolate-size (Chromium); where that's missing they simply appear. */
+@keyframes come-forward {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(6px);
+  }
+}
+
+:root[data-view-transition='card-open']::view-transition-old(root),
+:root[data-view-transition='card-link']::view-transition-old(root) {
+  animation: recede 320ms var(--qn-ease-out) both;
+}
+
+:root[data-view-transition='card-close']::view-transition-new(root) {
+  animation: come-forward 360ms var(--qn-spring) both;
+}
+
+/* The link's own picture is only text: it gives way at once to the note. */
+:root[data-view-transition='card-link']::view-transition-old(qn-note-card) {
+  animation: fadeout 120ms var(--qn-ease-out) both;
+}
+
+:root[data-view-transition='card-link']::view-transition-new(qn-note-card) {
+  animation: fadein 200ms var(--qn-ease-out) both;
+}
+
+@keyframes push-in {
+  from {
+    opacity: 0;
+    transform: translateX(48px);
+    filter: blur(4px);
+  }
+}
+
+@keyframes push-out {
+  to {
+    opacity: 0;
+    transform: translateX(-32px) scale(0.98);
+    filter: blur(3px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateX(-32px) scale(0.98);
+    filter: blur(3px);
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateX(48px);
+    filter: blur(4px);
+  }
+}
+
+:root[data-view-transition='push']::view-transition-old(root) {
+  animation: push-out 260ms var(--qn-ease-out) both;
+}
+
+:root[data-view-transition='push']::view-transition-new(root) {
+  animation: push-in var(--qn-spring-duration) var(--qn-spring) both;
+}
+
+:root[data-view-transition='pop']::view-transition-old(root) {
+  animation: pop-out 260ms var(--qn-ease-out) both;
+}
+
+:root[data-view-transition='pop']::view-transition-new(root) {
+  animation: pop-in var(--qn-spring-duration) var(--qn-spring) both;
+}
+
+:root[data-view-transition='theme']::view-transition-old(root),
+:root[data-view-transition='theme']::view-transition-new(root) {
+  animation-duration: 320ms;
+  animation-timing-function: ease;
+}
+
+/* `:` and `[[` suggestions: a small popover materializing out of the `:` / `[[`
+   it belongs to (Editor.jsx sets its transform-origin where it places it). Quick
+   — it opens while you type. It closes at once: it goes away as the block
+   editor opens, a link is inserted or you keep typing. */
+.qn-autocomplete {
+  animation: materialize-small 260ms var(--qn-spring);
+}
+
+/* Live preview (Obsidian-style, Editor.jsx): Markdown markers — `**`, `_`,
+   `[[ ]]`, `## ` — stay in the text as .qn-md-mark, folded away until the caret
+   is in their span or heading line ([data-md-active]); then they open out in
+   the muted color and the text slides over to make room. Width animates to
+   `auto` through interpolate-size (Chromium); where that's missing they simply
+   appear. */
 .qn-editor-surface {
   interpolate-size: allow-keywords;
 }
@@ -244,6 +381,35 @@
 
 .qn-md-em {
   font-style: italic;
+}
+
+/* [[Note links]]: text in a faded accent with a faint underline; their brackets
+   are markers like bold's `**`. Shown as a link, a click opens the note (the
+   pointer says so); with the caret in it, it's text to edit. A link to a note
+   that doesn't exist yet is fainter, dotted — following it creates the note. */
+.qn-md-link {
+  color: color-mix(in srgb, var(--qn-accent) 72%, transparent);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, var(--qn-accent) 28%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color var(--qn-fast) ease, text-decoration-color var(--qn-fast) ease;
+}
+
+.qn-md-link:not([data-md-active]) {
+  cursor: pointer;
+}
+
+.qn-md-link[data-missing] {
+  color: color-mix(in srgb, var(--qn-accent) 48%, transparent);
+  text-decoration-style: dotted;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-md-link:not([data-md-active]):hover {
+    color: color-mix(in srgb, var(--qn-accent) 92%, transparent);
+    text-decoration-color: color-mix(in srgb, var(--qn-accent) 60%, transparent);
+  }
 }
 
 .qn-md-mark {
@@ -270,17 +436,23 @@
   transition: none;
 }
 
-/* A chip dropped in with the mouse settles into place (Editor.jsx
-   markDroppedChip). A transition, not keyframes, so a quick second drop
-   retargets instead of restarting. */
-.qn-chip-enter {
-  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
+/* A block that was just added (Editor.jsx animateChipIn) materializes in place:
+   it sharpens out of a blur while it scales up on the spring and fades in, so
+   it's clear what arrived and where. A transition from @starting-style, not
+   keyframes, so a block added again right away retargets instead of
+   restarting. Two classes deep, ahead of any chip's own transition list. */
+.qn-editor-surface .qn-chip-enter {
+  transition:
+    transform var(--qn-spring-duration) var(--qn-spring),
+    opacity 220ms var(--qn-ease-out),
+    filter 300ms var(--qn-ease-out);
 }
 
 @starting-style {
-  .qn-chip-enter {
+  .qn-editor-surface .qn-chip-enter {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.9);
+    filter: blur(8px);
   }
 }
 
@@ -297,8 +469,9 @@ body {
   font-family: var(--qn-ui-font);
 }
 
+/* The app comes forward out of a blur when it starts. */
 #root {
-  animation: fadeup var(--qn-smooth) var(--qn-ease-out);
+  animation: come-forward var(--qn-spring-duration) var(--qn-spring);
 }
 
 .qn-shell,
@@ -345,7 +518,8 @@ body {
   background: color-mix(in srgb, var(--qn-surface) 88%, var(--qn-bg));
   color: var(--qn-text-soft);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--qn-text) 7%, transparent);
-  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
+  /* Let go, it springs back (a touch of bounce: it was pressed). */
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform var(--qn-spring-bouncy-duration) var(--qn-spring-bouncy);
 }
 
 .qn-icon-button:active,
@@ -364,6 +538,16 @@ body {
 /* A menu row doesn't shrink when it's its delete button that is pressed. */
 .qn-note-row:active:not(:has(button:active)) {
   transform: scale(0.97);
+}
+
+/* The press itself is quick, right on the finger-down: ease-out, no spring. */
+.qn-icon-button:active,
+.qn-button:active,
+.qn-theme-option:active,
+.qn-setting-row:active,
+.qn-note-row:active {
+  transition-duration: var(--qn-fast), var(--qn-fast), var(--qn-fast), 100ms;
+  transition-timing-function: ease, ease, ease, var(--qn-ease-out);
 }
 
 .qn-icon-button {
@@ -427,8 +611,10 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 72%, transparent);
   text-align: left;
-  /* Only the press animates: j/k selection and d-arming change at once. */
-  transition: transform 140ms var(--qn-ease-out);
+  /* Only the press animates (and the glide into a deleted row's place,
+     App.jsx): j/k selection and d-arming change at once. Same four-item list as
+     the buttons, so the press rule above lines up with it. */
+  transition: background-color 0s, color 0s, border-color 0s, transform var(--qn-spring-bouncy-duration) var(--qn-spring-bouncy);
 }
 
 .qn-note-row.is-selected {
@@ -552,6 +738,11 @@ body {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--qn-accent) 20%, transparent);
 }
 
+/* The menu's `/` filter drops in as the list glides down to make room (App.jsx). */
+.qn-filter-input {
+  animation: field-in var(--qn-spring-duration) var(--qn-spring);
+}
+
 .qn-command-input,
 .qn-command-input:focus,
 .qn-command-input:focus-visible,
@@ -566,30 +757,6 @@ body {
   padding: 6px 10px;
   font-size: 0.78rem;
   border-radius: var(--qn-radius-sm);
-}
-
-.qn-pie-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 32px;
-  align-items: center;
-  gap: 8px;
-}
-
-.qn-pie-label {
-  min-width: 0;
-}
-
-.qn-pie-value {
-  width: 72px;
-  min-width: 72px;
-  text-align: right;
-  font-family: var(--qn-note-font);
-}
-
-.qn-pie-delete {
-  width: 32px !important;
-  min-height: 32px !important;
-  height: 32px !important;
 }
 
 .qn-command {
@@ -627,7 +794,37 @@ body {
   border-radius: 8px;
   color: color-mix(in srgb, var(--qn-muted) 80%, transparent);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
+}
+
+/* `[[` suggestions: note titles (a long one is cut short), each note's folder
+   fainter still at the right. */
+.qn-autocomplete[data-kind='link'] {
+  max-width: 300px;
+}
+
+.qn-autocomplete[data-kind='link'] .qn-autocomplete-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.qn-autocomplete-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qn-autocomplete-detail {
+  flex: none;
+  max-width: 45%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.7rem;
+  opacity: 0.55;
 }
 
 .qn-autocomplete-item[aria-selected='true'] {
@@ -645,6 +842,30 @@ body {
 [data-caret-adjacent] {
   outline: 1px solid color-mix(in srgb, var(--qn-accent) 55%, transparent);
   outline-offset: 2px;
+}
+
+/* Blocks get room above and below, so they never touch the lines around them;
+   the big ones (media, tables, pages, charts) a little more. Vertical margins on
+   an inline block do push its line box apart. */
+.qn-editor-surface [data-block-type] {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.qn-editor-surface :is([data-block-type='image'], [data-block-type='video'], [data-block-type='table'],
+  [data-block-type='embed'], [data-block-type='doc'], [data-block-type='file'], [data-block-type='spoiler'],
+  [data-block-type='graph'], [data-block-type='pie'], [data-block-type='md'], [data-block-type='checklist']) {
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+/* A selected block (clicked, picked by Backspace / Delete, or inside a text
+   selection): a firm accent ring and a faint wash — the browser's own
+   selection color doesn't reach inside it. */
+.qn-editor-surface [data-selected] {
+  outline: 2px solid color-mix(in srgb, var(--qn-accent) 75%, transparent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--qn-accent) 14%, transparent);
 }
 
 /* Drop target while external files / links are dragged over the editor.
@@ -695,6 +916,35 @@ body {
   transition-property: opacity;
 }
 
+/* ---- Code highlighting ---------------------------------------------------- */
+/* Shiki (lib/shiki.js) draws code with its css-variables theme; every color is
+   the app theme's: keywords in the accent, strings / functions / constants in
+   hues turned from the accent at its own lightness and strength (so they sit
+   right on every theme's background, light or dark), comments muted. */
+:root {
+  --shiki-color-text: var(--qn-text-soft);
+  --shiki-color-background: transparent;
+  --shiki-token-keyword: var(--qn-accent);
+  --shiki-token-string: oklch(from var(--qn-accent) l c calc(h - 120));
+  --shiki-token-string-expression: var(--shiki-token-string);
+  --shiki-token-function: oklch(from var(--qn-accent) l c calc(h + 70));
+  --shiki-token-constant: oklch(from var(--qn-accent) l c calc(h + 200));
+  --shiki-token-parameter: var(--qn-text);
+  --shiki-token-comment: color-mix(in srgb, var(--qn-muted) 85%, transparent);
+  --shiki-token-punctuation: color-mix(in srgb, var(--qn-muted) 70%, var(--qn-text));
+  --shiki-token-link: var(--qn-accent-soft);
+}
+
+.qn-editor-surface pre.shiki,
+.qn-editor-surface pre.shiki code {
+  font-family: var(--qn-code-font);
+}
+
+/* Fenced code inside :md and spoiler bodies sits on a faint surface of its own. */
+.qn-editor-surface :is([data-block-type='md'], [data-block-type='spoiler']) pre.shiki {
+  background: color-mix(in srgb, var(--qn-surface-2) 60%, transparent);
+}
+
 .qn-chart-chip {
   line-height: 0;
   vertical-align: top;
@@ -703,6 +953,77 @@ body {
 .qn-chart-wrap,
 .qn-chart-svg {
   display: block;
+}
+
+/* Chart colors (pie slices, the graph's line, formula references): the theme's
+   accent, then hues turned from it by the golden angle — each far from the one
+   before — at the accent's lightness, and at least a little color, so they sit
+   right on every theme's background. */
+:root {
+  --qn-chart-0: var(--qn-accent);
+  --qn-chart-1: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 137.5));
+  --qn-chart-2: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 275));
+  --qn-chart-3: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 52.5));
+  --qn-chart-4: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 190));
+  --qn-chart-5: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 327.5));
+  --qn-chart-6: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 105));
+  --qn-chart-7: oklch(from var(--qn-accent) l max(c, 0.1) calc(h + 242.5));
+  /* Formula references: the same hues, in order. */
+  --qn-ref-0: var(--qn-chart-0);
+  --qn-ref-1: var(--qn-chart-1);
+  --qn-ref-2: var(--qn-chart-2);
+  --qn-ref-3: var(--qn-chart-3);
+  --qn-ref-4: var(--qn-chart-4);
+  --qn-ref-5: var(--qn-chart-5);
+}
+
+.qn-chart-fill-0, .qn-chart-swatch-0 { fill: var(--qn-chart-0); background: var(--qn-chart-0); }
+.qn-chart-fill-1, .qn-chart-swatch-1 { fill: var(--qn-chart-1); background: var(--qn-chart-1); }
+.qn-chart-fill-2, .qn-chart-swatch-2 { fill: var(--qn-chart-2); background: var(--qn-chart-2); }
+.qn-chart-fill-3, .qn-chart-swatch-3 { fill: var(--qn-chart-3); background: var(--qn-chart-3); }
+.qn-chart-fill-4, .qn-chart-swatch-4 { fill: var(--qn-chart-4); background: var(--qn-chart-4); }
+.qn-chart-fill-5, .qn-chart-swatch-5 { fill: var(--qn-chart-5); background: var(--qn-chart-5); }
+.qn-chart-fill-6, .qn-chart-swatch-6 { fill: var(--qn-chart-6); background: var(--qn-chart-6); }
+.qn-chart-fill-7, .qn-chart-swatch-7 { fill: var(--qn-chart-7); background: var(--qn-chart-7); }
+
+.qn-chart-bg,
+.qn-chart-hole {
+  fill: var(--qn-surface);
+}
+
+.qn-chart-empty {
+  fill: var(--qn-surface-2);
+}
+
+.qn-chart-svg text {
+  font-family: var(--qn-ui-font);
+  font-size: 11px;
+}
+
+.qn-chart-label {
+  fill: var(--qn-text-soft);
+}
+
+.qn-chart-muted {
+  fill: var(--qn-muted);
+}
+
+.qn-chart-big {
+  fill: var(--qn-text);
+  font-size: 22px !important;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-chart-axis {
+  stroke: var(--qn-border);
+  stroke-width: 1;
+}
+
+.qn-chart-line {
+  fill: none;
+  stroke: var(--qn-accent);
+  stroke-width: 2;
 }
 
 .qn-file-embed {
@@ -830,6 +1151,141 @@ body {
   white-space: nowrap;
 }
 
+/* The code editor: monospace code that leaves room below for the language. */
+.qn-dialog .qn-block-textarea.qn-code-textarea {
+  min-height: 0;
+  font-family: var(--qn-code-font);
+  tab-size: 2;
+}
+
+/* Its language, bottom right like a text editor's status bar: a small muted
+   label ("auto" beside it while detected) that opens the language menu. */
+.qn-code-status {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  padding-top: 6px;
+}
+
+.qn-lang-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--qn-muted);
+  font-family: var(--qn-ui-font);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.qn-lang-auto {
+  color: color-mix(in srgb, var(--qn-muted) 55%, transparent);
+  font-size: 0.66rem;
+}
+
+.qn-lang-label[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--qn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--qn-accent-soft) 85%, var(--qn-text));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-lang-label:hover {
+    color: var(--qn-text-soft);
+  }
+}
+
+/* The language menu: the `:` suggestions' look — a soft surface, faded names,
+   the highlighted one in a faded wash of the accent, the current one in the
+   accent — opening upward out of the label, a filter on top. */
+.qn-lang-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.qn-lang-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 2px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  max-height: min(360px, 60vh);
+  padding: 4px;
+  border-radius: var(--qn-radius-sm);
+  background: var(--qn-surface);
+  box-shadow: var(--qn-shadow);
+  transform-origin: bottom right;
+  animation: materialize-small 260ms var(--qn-spring);
+}
+
+.qn-lang-filter {
+  flex: none;
+  margin: 2px 2px 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--qn-surface-2);
+  color: var(--qn-text);
+  font-family: var(--qn-ui-font);
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.qn-lang-filter::placeholder {
+  color: color-mix(in srgb, var(--qn-muted) 70%, transparent);
+}
+
+.qn-lang-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.qn-lang-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--qn-muted) 80%, transparent);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.qn-lang-item[aria-selected='true'] {
+  background: color-mix(in srgb, var(--qn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--qn-accent-soft) 85%, var(--qn-text));
+}
+
+.qn-lang-item[data-current] {
+  color: var(--qn-accent);
+}
+
+.qn-lang-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qn-lang-detail {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+
+.qn-lang-empty {
+  padding: 6px 10px;
+  color: var(--qn-muted);
+  font-size: 0.75rem;
+}
+
 /* A picked file (image / video / file / doc) in place of its JSON: the file
    chip's glyph, title and size, plus the keys that act on it. */
 .qn-asset-card {
@@ -922,53 +1378,530 @@ body {
   color: var(--qn-danger);
 }
 
-.qn-table-editor {
+/* Numbers line up on the right, TRUE / FALSE in the middle, as in a spreadsheet. */
+.qn-table .qn-table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-table .qn-table-bool {
+  text-align: center;
+}
+
+/* ---- Formula fields (TableEditor.jsx FormulaField) ------------------------ */
+/* A field whose formula is colored: the colors are a copy of its text laid
+   under it (.qn-fx-mirror), the field's own text transparent over it. Both
+   share padding, font and line height so they line up exactly. The token
+   colors are the code highlighter's; each reference takes its --qn-ref color,
+   the same as its cells' outline in the grid. */
+.qn-fx-field {
+  position: relative;
+  display: block;
+  min-width: 0;
+  --fx-pad-y: 5px;
+  --fx-pad-x: 8px;
+}
+
+.qn-fx-field input,
+.qn-fx-mirror {
+  box-sizing: border-box;
+  padding: var(--fx-pad-y) var(--fx-pad-x);
+  font: inherit;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
+.qn-fx-field input {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  outline: none;
+}
+
+.qn-fx-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+  color: var(--qn-text);
+}
+
+.qn-fx-mirror > span {
+  display: inline-block;
+}
+
+.qn-fx-field.is-colored input {
+  color: transparent;
+  caret-color: var(--qn-text);
+}
+
+.qn-fx-field.is-colored input::selection {
+  background: color-mix(in srgb, var(--qn-accent) 30%, transparent);
+  color: transparent;
+}
+
+.qn-fx-function { color: var(--shiki-token-function); }
+.qn-fx-number,
+.qn-fx-bool { color: var(--shiki-token-constant); }
+.qn-fx-string { color: var(--shiki-token-string); }
+.qn-fx-op,
+.qn-fx-lp,
+.qn-fx-rp,
+.qn-fx-comma,
+.qn-fx-colon { color: var(--shiki-token-punctuation); }
+.qn-fx-error { color: var(--qn-danger); }
+.qn-fx-unknown { color: var(--qn-text); }
+.qn-fx-ref { font-weight: 600; }
+.qn-fx-ref[data-color='0'] { color: var(--qn-ref-0); }
+.qn-fx-ref[data-color='1'] { color: var(--qn-ref-1); }
+.qn-fx-ref[data-color='2'] { color: var(--qn-ref-2); }
+.qn-fx-ref[data-color='3'] { color: var(--qn-ref-3); }
+.qn-fx-ref[data-color='4'] { color: var(--qn-ref-4); }
+.qn-fx-ref[data-color='5'] { color: var(--qn-ref-5); }
+
+/* The function list under a formula field, like the `:` suggestions: names
+   with their arguments faded, the highlighted one in a wash of the accent, what
+   it does underneath. Fixed, so the grid's scrolling never clips it. */
+.qn-fx-menu {
+  position: fixed;
+  z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  min-width: 220px;
+  max-width: 380px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--qn-radius-sm);
+  background: var(--qn-surface);
+  box-shadow: var(--qn-shadow);
+  font-family: var(--qn-note-font);
+  font-size: 0.78rem;
+  animation: materialize-small 260ms var(--qn-spring);
 }
 
-.qn-table-editor-headrow,
-.qn-table-editor-row {
+.qn-fx-item {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--qn-muted) 80%, transparent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.qn-fx-item[aria-selected='true'] {
+  background: color-mix(in srgb, var(--qn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--qn-accent-soft) 85%, var(--qn-text));
+}
+
+.qn-fx-item-name {
+  font-weight: 600;
+}
+
+.qn-fx-item-args {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.6;
+}
+
+.qn-fx-item-desc {
+  margin-top: 4px;
+  padding: 6px 8px 3px;
+  border-top: 1px solid color-mix(in srgb, var(--qn-border) 60%, transparent);
+  color: var(--qn-muted);
+  font-family: var(--qn-ui-font);
+  font-size: 0.7rem;
+}
+
+/* ---- Table editor (TableEditor.jsx) ----------------------------------------- */
+/* A formula bar over a spreadsheet grid and a status line under it. Grid lines
+   are hairlines; the column letters and row numbers stay in view while the grid
+   scrolls, lit up for the cell you're in; that cell has the accent outline. */
+.qn-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  font-family: var(--qn-note-font);
+  font-size: 0.8rem;
+  --qn-grid-line: color-mix(in srgb, var(--qn-border) 55%, transparent);
+}
+
+.qn-sheet-bar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  border: 1px solid var(--qn-grid-line);
+  border-radius: var(--qn-radius-sm);
+  background: color-mix(in srgb, var(--qn-surface-2) 40%, transparent);
+  transition: border-color var(--qn-fast) ease;
+}
+
+.qn-sheet-bar:focus-within {
+  border-color: color-mix(in srgb, var(--qn-accent) 55%, var(--qn-border));
+}
+
+.qn-sheet-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 54px;
+  padding: 0 10px;
+  border-right: 1px solid var(--qn-grid-line);
+  color: var(--qn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-sheet-formula {
+  flex: 1;
+  --fx-pad-y: 7px;
+  --fx-pad-x: 10px;
+}
+
+.qn-sheet-formula input::placeholder {
+  color: color-mix(in srgb, var(--qn-muted) 70%, transparent);
+}
+
+.qn-sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--qn-grid-line);
+  border-radius: var(--qn-radius-sm);
+}
+
+.qn-sheet-grid {
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.qn-sheet-gutter-col {
+  width: 40px;
+}
+
+.qn-sheet-grid th,
+.qn-sheet-grid td {
+  padding: 0;
+  border-right: 1px solid var(--qn-grid-line);
+  border-bottom: 1px solid var(--qn-grid-line);
+}
+
+.qn-sheet-grid th {
+  position: sticky;
+  z-index: 1;
+  background: var(--qn-surface);
+  color: color-mix(in srgb, var(--qn-muted) 85%, transparent);
+  font-family: var(--qn-ui-font);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-align: center;
+  user-select: none;
+}
+
+.qn-sheet-grid thead th {
+  top: 0;
+  padding: 3px 0;
+}
+
+.qn-sheet-rowhead {
+  left: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-sheet-grid .qn-sheet-corner {
+  left: 0;
+  z-index: 2;
+}
+
+.qn-sheet-grid th.is-active {
+  background: color-mix(in srgb, var(--qn-accent) 12%, var(--qn-surface));
+  color: var(--qn-accent);
+}
+
+.qn-sheet-cell {
+  position: relative;
+  color: var(--qn-text);
+}
+
+.qn-sheet-cell.is-active {
+  outline: 2px solid var(--qn-accent);
+  outline-offset: -2px;
+}
+
+.qn-sheet-grid tr.is-header td {
+  background: color-mix(in srgb, var(--qn-surface-2) 50%, transparent);
+  font-weight: 700;
+}
+
+.qn-sheet-cell.is-number input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-sheet-cell.is-boolean input {
+  text-align: center;
+}
+
+.qn-sheet-cell.is-result input {
+  color: var(--qn-accent-soft);
+}
+
+.qn-sheet-cell.is-error input {
+  color: var(--qn-danger);
+}
+
+.qn-sheet-status {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 1.4em;
+  color: var(--qn-muted);
+  font-family: var(--qn-ui-font);
+  font-size: 0.72rem;
+}
+
+.qn-sheet-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qn-sheet-signature {
+  font-family: var(--qn-note-font);
+}
+
+.qn-sheet-signature .is-current {
+  color: var(--qn-accent);
+  font-weight: 700;
+}
+
+.qn-sheet-signature-desc {
+  margin-left: 12px;
+  font-family: var(--qn-ui-font);
+  opacity: 0.75;
+}
+
+.qn-sheet-size {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The cell menu: the same surface as the other menus, the keys for each item
+   faded on the right. */
+.qn-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.qn-sheet-menu {
+  position: fixed;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  min-width: 230px;
+  padding: 4px;
+  border-radius: var(--qn-radius-sm);
+  background: var(--qn-surface);
+  box-shadow: var(--qn-shadow);
+  font-family: var(--qn-ui-font);
+  font-size: 0.78rem;
+  outline: none;
+  transform-origin: top left;
+  animation: materialize-small 260ms var(--qn-spring);
+}
+
+.qn-sheet-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--qn-text-soft);
+  cursor: pointer;
+}
+
+.qn-sheet-menu-item[data-active] {
+  background: color-mix(in srgb, var(--qn-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--qn-accent-soft) 85%, var(--qn-text));
+}
+
+.qn-sheet-menu-hint {
+  color: var(--qn-muted);
+  font-size: 0.7rem;
+}
+
+.qn-sheet-menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: color-mix(in srgb, var(--qn-border) 60%, transparent);
+}
+
+/* ---- Pie editor (PieEditor.jsx) --------------------------------------------- */
+/* The chart as it will look beside the list of slices: a color dot, a name, an
+   amount, its share. Fields show as fields only when you're in them; the × to
+   remove a slice shows on the row you point at or are in. */
+/* In a narrow window the list goes under the chart. */
+.qn-pie-editor {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 28px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.qn-pie-preview {
+  flex: none;
+  padding-top: 4px;
+}
+
+.qn-pie-side {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(100%, 320px);
+}
+
+.qn-pie-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qn-pie-slice {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 96px 52px 22px;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
+}
+
+.qn-pie-slice.is-current {
+  background: color-mix(in srgb, var(--qn-surface-2) 50%, transparent);
+}
+
+.qn-pie-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.qn-pie-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--qn-text);
+  font-family: var(--qn-note-font);
+  font-size: 0.8rem;
+  outline: none;
+}
+
+.qn-pie-input::placeholder {
+  color: color-mix(in srgb, var(--qn-muted) 65%, transparent);
+}
+
+.qn-pie-input:focus {
+  background: color-mix(in srgb, var(--qn-surface-2) 85%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qn-accent) 50%, transparent);
+}
+
+.qn-pie-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.qn-pie-share {
+  color: var(--qn-muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.qn-pie-remove {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--qn-muted);
+  font-size: 0.9rem;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.qn-pie-slice:focus-within .qn-pie-remove {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qn-pie-slice:hover .qn-pie-remove {
+    opacity: 1;
+  }
+
+  .qn-pie-remove:hover {
+    color: var(--qn-danger);
+  }
+
+  .qn-pie-add:hover {
+    color: var(--qn-text-soft);
+  }
+}
+
+.qn-pie-footer {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 6px;
 }
 
-.qn-table-corner,
-.qn-table-rowhead {
-  flex: 0 0 26px;
-  width: 26px;
-  text-align: center;
+.qn-pie-add {
+  flex: none;
+  padding: 4px 0;
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
   color: var(--qn-muted);
-  font-family: var(--qn-note-font);
-  font-size: 11px;
+  font-family: var(--qn-ui-font);
+  font-size: 0.75rem;
+  cursor: pointer;
 }
 
-.qn-table-colhead {
-  flex: 1 1 0;
-  min-width: 0;
-  text-align: center;
+.qn-pie-total {
   color: var(--qn-muted);
-  font-family: var(--qn-note-font);
-  font-size: 11px;
-  font-weight: 760;
+  font-family: var(--qn-ui-font);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.qn-table-delspacer {
-  flex: 0 0 34px;
-  width: 34px;
-}
-
-.qn-table-cell {
-  flex: 1 1 0;
-  min-width: 0;
-  font-family: var(--qn-note-font);
-}
-
-.qn-table-cell-head {
-  font-weight: 760;
-  border-color: color-mix(in srgb, var(--qn-accent) 40%, var(--qn-border));
+.qn-pie-hint {
+  padding: 0 6px;
+  color: color-mix(in srgb, var(--qn-muted) 70%, transparent);
+  font-family: var(--qn-ui-font);
+  font-size: 0.68rem;
 }
 
 /* ---- Spoiler block ------------------------------------------------------ */
@@ -1145,10 +2078,13 @@ body {
   font-family: var(--qn-ui-font);
   font-size: 0.78rem;
   line-height: 1.35;
-  /* Rises from the bottom edge by its own height. `ease` over 400ms: a status
-     message can be a little unhurried. Transitions (not keyframes), so a burst
-     of toasts retargets smoothly. */
-  transition: opacity 400ms ease, transform 400ms ease;
+  /* Rises from the bottom edge by its own height on the spring, sharpening out
+     of a blur as it comes. Transitions (not keyframes), so a burst of toasts
+     retargets smoothly. */
+  transition:
+    opacity 300ms var(--qn-ease-out),
+    transform var(--qn-spring-duration) var(--qn-spring),
+    filter 360ms var(--qn-ease-out);
 }
 
 .qn-toast-error {
@@ -1158,14 +2094,16 @@ body {
 /* It leaves the way it came (down), and faster. Toaster.jsx EXIT_MS matches. */
 .qn-toast[data-leaving='true'] {
   opacity: 0;
-  transform: translateY(100%);
-  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out);
+  transform: translateY(100%) scale(0.96);
+  filter: blur(4px);
+  transition: opacity 200ms var(--qn-ease-out), transform 200ms var(--qn-ease-out), filter 200ms var(--qn-ease-out);
 }
 
 @starting-style {
   .qn-toast {
     opacity: 0;
-    transform: translateY(100%);
+    transform: translateY(100%) scale(0.96);
+    filter: blur(6px);
   }
 }
 
@@ -1174,12 +2112,14 @@ body {
   .qn-toast,
   .qn-toast[data-leaving='true'] {
     transform: none;
+    filter: none;
     transition-property: opacity;
   }
 }
 
 :root[data-reduced-motion='true'] .qn-toast {
   transform: none;
+  filter: none;
   transition-property: opacity;
   transition-duration: 200ms !important;
 }
@@ -1241,7 +2181,7 @@ body {
   border-radius: var(--qn-radius-md);
   background: color-mix(in srgb, var(--qn-surface) 74%, var(--qn-bg));
   color: var(--qn-text-soft);
-  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform 140ms var(--qn-ease-out);
+  transition: background-color var(--qn-fast) ease, color var(--qn-fast) ease, border-color var(--qn-fast) ease, transform var(--qn-spring-bouncy-duration) var(--qn-spring-bouncy);
 }
 
 .qn-theme-option {
@@ -1297,7 +2237,7 @@ body {
   transition: background-color 200ms ease, border-color 200ms ease;
 }
 
-/* The knob travels across the track: on-screen movement, so ease-in-out. */
+/* The knob is flicked across the track: it lands on the bouncy spring. */
 .qn-switch span {
   position: absolute;
   top: 3px;
@@ -1306,7 +2246,7 @@ body {
   height: 16px;
   border-radius: 999px;
   background: var(--qn-muted);
-  transition: transform 200ms var(--qn-ease-in-out), background-color 200ms ease;
+  transition: transform var(--qn-spring-bouncy-duration) var(--qn-spring-bouncy), background-color 200ms ease;
 }
 
 .qn-switch-on {
@@ -1496,10 +2436,11 @@ textarea,
 }
 
 /* Reduced motion (the system setting, or the app's own switch below): nothing
-   moves. Popups and dropped chips only fade (opacity), live-preview markers fade
-   without sliding the text, the switch knob and spoiler caret jump to their new
-   place (colors still fade), presses don't shrink. Toasts and the drop overlay
-   have their own rules next to them. */
+   moves or blurs. Popups and added blocks only fade (opacity), live-preview
+   markers fade without sliding the text, the switch knob and spoiler caret jump
+   to their new place (colors still fade), presses don't shrink, and App.jsx
+   skips its view transitions and glides. Toasts and the drop overlay have their
+   own rules next to them. */
 @media (prefers-reduced-motion: reduce) {
   #root {
     animation: none;
@@ -1515,7 +2456,11 @@ textarea,
   }
 
   [cmdk-dialog][data-state='open'] .qn-command,
-  .qn-autocomplete {
+  .qn-autocomplete,
+  .qn-lang-menu,
+  .qn-fx-menu,
+  .qn-sheet-menu,
+  .qn-filter-input {
     animation-name: fadein;
   }
 
@@ -1530,7 +2475,7 @@ textarea,
     animation: none !important;
   }
 
-  .qn-chip-enter {
+  .qn-editor-surface .qn-chip-enter {
     transition-property: opacity;
   }
 
@@ -1592,7 +2537,7 @@ textarea,
   transition-duration: 160ms !important;
 }
 
-:root[data-reduced-motion='true'] .qn-chip-enter {
+:root[data-reduced-motion='true'] .qn-editor-surface .qn-chip-enter {
   transition-property: opacity;
   transition-duration: 200ms !important;
 }
