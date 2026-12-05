@@ -11,6 +11,10 @@ use vault::{join_relative, unique_path, write_atomic, VaultState};
 // Opens a temporary note that is never written to the vault.
 const SCRATCHPAD_ARG: &str = "--scratchpad";
 
+// How long a close request waits for the page before the window is destroyed
+// regardless (the page normally destroys it well before).
+const CLOSE_GRACE_MS: u64 = 4000;
+
 // Set when a `--scratchpad` relaunch reaches this instance. Its event is lost
 // if the frontend isn't listening yet (still starting up), so `launch_options`
 // reports it too.
@@ -237,6 +241,9 @@ pub fn run() {
                     pending.0.store(true, Ordering::SeqCst);
                 }
                 let _ = app.emit("quicknote://scratchpad", ());
+            } else {
+                // A plain launch wants the whole app (leaves scratchpad mode).
+                let _ = app.emit("quicknote://activate", ());
             }
         }))
         .plugin(
@@ -250,6 +257,19 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Closing: the page saves what's pending and then destroys the window
+        // itself (see App.jsx), which Tauri leaves to it as long as it listens
+        // for close requests. Should the page not get there (busy, crashed),
+        // the window goes anyway after a few seconds: closing always closes.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                let window = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(CLOSE_GRACE_MS));
+                    let _ = window.destroy();
+                });
+            }
+        })
         .manage(PendingScratchpad::default())
         .manage(VaultState::default())
         .setup(|app| {

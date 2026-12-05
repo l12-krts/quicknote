@@ -100,6 +100,12 @@ const tauriBackend = {
   async onScratchpad(callback) {
     if (!eventApi) eventApi = await import('@tauri-apps/api/event');
     return eventApi.listen('quicknote://scratchpad', callback);
+  },
+
+  // A later launch without --scratchpad (the app was brought to the front).
+  async onActivate(callback) {
+    if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+    return eventApi.listen('quicknote://activate', callback);
   }
 };
 

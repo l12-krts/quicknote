@@ -8,7 +8,7 @@ import { BUILTIN_THEMES } from '../lib/themes.js';
 import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
 import { WindowControls } from './TitleBar.jsx';
-import logoUrl from '../assets/logo.png';
+import Logo from './Logo.jsx';
 import { IconCheck, IconDisk, IconFolderOpen, IconLocate, IconMonitor, IconMoon, IconSun } from './icons.js';
 
 function Steps({ count, at }) {
@@ -24,7 +24,7 @@ function Steps({ count, at }) {
 function Welcome({ onNext }) {
   return (
     <div className="onboarding-panel is-centered">
-      <img className="onboarding-logo" src={logoUrl} alt="" width="72" height="72" />
+      <Logo className="onboarding-logo" size={72} />
       <h1 className="onboarding-title">Welcome to QuickNote</h1>
       <p className="onboarding-lead">Fast notes in plain Markdown files, kept in a folder you choose.</p>
       <button type="button" className="button button-primary button-large" onClick={onNext} autoFocus>
@@ -269,7 +269,9 @@ export default function Onboarding({ mode, vaultInfo, settings, update, onFinish
   return (
     <div className="onboarding">
       <div className="onboarding-titlebar" data-tauri-drag-region>
-        <WindowControls />
+        <WindowControls side="left" />
+        <div className="titlebar-spacer" data-tauri-drag-region />
+        <WindowControls side="right" />
       </div>
       <div className="onboarding-body">
         <div className="onboarding-card" key={step}>

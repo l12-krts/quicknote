@@ -14,7 +14,7 @@
   --dv-tabs-and-actions-container-height: var(--titlebar-h);
   --dv-tabs-and-actions-container-background-color: var(--surface);
   --dv-group-view-background-color: var(--bg);
-  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 16%, transparent);
   --dv-drag-over-border-color: var(--accent-line);
   --dv-drag-over-border: 1px solid var(--accent-line);
   --dv-edge-dock-indicator-color: var(--accent);
@@ -70,12 +70,44 @@
 .dockview-theme-qn .dv-tabs-and-actions-container {
   box-shadow: inset 0 -1px 0 var(--line);
 }
+/* Tabs share the strip: each shrinks (its title ellipsized) before the
+   strip overflows into dockview's dropdown, and the empty rest of the bar
+   (which drags the window) gives way first. */
+.dockview-theme-qn .dv-tabs-and-actions-container {
+  min-width: 0;
+}
+.dockview-theme-qn .dv-tabs-and-actions-container .dv-tabs-container {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.dockview-theme-qn .dv-void-container {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.dockview-theme-qn .dv-pre-actions-container,
+.dockview-theme-qn .dv-right-actions-container {
+  flex: none;
+}
 .dockview-theme-qn .dv-tab {
   display: flex;
   align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 44px;
+  overflow: hidden;
   padding: 0;
   border-right: 1px solid var(--line);
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.dockview-theme-qn .dv-tab > * {
+  min-width: 0;
+  width: 100%;
+}
+/* A closing tab's stand-in, shrinking away (Dock.jsx). */
+.dockview-theme-qn .dv-tabs-container .dv-tab.dock-tab-leaving {
+  flex: none;
+  min-width: 0;
+  pointer-events: none;
 }
 .dockview-theme-qn .dv-tab.dv-inactive-tab:hover {
   background: var(--hover);
@@ -99,6 +131,7 @@
   max-width: 220px;
   height: 100%;
   padding: 0 6px 0 10px;
+  overflow: hidden;
 }
 .dock-tab-icon {
   flex: none;
@@ -107,6 +140,8 @@
   opacity: 0.75;
 }
 .dock-tab-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -197,9 +232,31 @@
   cursor: grab;
 }
 
-/* Drop targets: the accent, softly. */
+/* Drop targets: the accent, softly. They snap to where the drop would go
+   (dockview tweens their box for 300ms by default, so they flew across the
+   window from wherever they were last) and fade in when they appear or move
+   to another group. */
+.dockview-theme-qn .dv-drop-target-container {
+  --dv-transition-duration: var(--dur-fast);
+}
 .dockview-theme-qn .dv-drop-target-container .dv-drop-target-anchor {
   border-radius: var(--r-md);
+  transition: opacity var(--dur-fast) var(--ease-out);
+  animation: qn-drop-in var(--dur-fast) var(--ease-out);
+}
+.dockview-theme-qn .dv-drop-target-container .dv-drop-target-anchor.dv-drop-target-anchor-container-changed {
+  opacity: 0;
+  transition: none;
+}
+.dockview-theme-qn .dv-drop-target > .dv-drop-target-dropzone > .dv-drop-target-selection {
+  border-radius: var(--r-md);
+  transition: none;
+  animation: qn-drop-in var(--dur-fast) var(--ease-out);
+}
+@keyframes qn-drop-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* The overflow dropdown and dockview's own menus, in the app's style. */
@@ -215,9 +272,6 @@
 /* Panel content. */
 .dockview-theme-qn .dv-groupview {
   background: var(--bg);
-}
-.dockview-theme-qn .dv-groupview:has(.sidebar) {
-  background: var(--surface);
 }
 
 .dock-empty {
@@ -271,14 +325,64 @@
   gap: var(--sp-1);
   height: 100%;
   padding: 0 var(--sp-2);
-  border-right: 1px solid var(--line);
+}
+/* On macOS the traffic lights lead, the files toggle follows. */
+.window-start .window-controls.is-mac {
+  padding-right: var(--sp-2);
+}
+
+/* Room for those fixed controls at the start of the top-left tab bar: what
+   the files column doesn't cover of them (--start-gap, set as the column
+   slides). The top-left group is the one no earlier visible view precedes
+   at any level of the grid; a maximized group counts too, its hidden
+   siblings don't. */
+.dock-start-inset {
+  flex: none;
+  width: 0;
+  height: 100%;
+}
+.dockview-theme-qn .dv-grid-view .dv-groupview:not(.dv-view.visible ~ .dv-view *):not(.dv-resize-container *) .dock-start-inset,
+.dock-start-inset.is-bare {
+  width: var(--start-gap, 0px);
+}
+
+/* And at the end of the top-right tab bar, room for search and the window
+   controls (.shell-end, fixed at the window's top-right corner). The
+   top-right group is the last visible view of every row it's in and the
+   first of every column. */
+.dock-end-inset {
+  flex: none;
+  width: 0;
+  height: 100%;
+}
+.dockview-theme-qn .dv-grid-view .dv-groupview:not(.dv-horizontal > .dv-view-container > .dv-view:has(~ .dv-view.visible) *):not(.dv-vertical > .dv-view-container > .dv-view.visible ~ .dv-view *):not(.dv-resize-container *) .dock-end-inset,
+.dock-end-inset.is-bare {
+  width: var(--end-w, 0px);
+}
+
+/* Squeezed tab bars (Dock.jsx, useTabFit): titles first. */
+.dockview-theme-qn .is-squeezed .dv-tab {
+  min-width: 36px;
+}
+.is-squeezed .dock-tab {
+  gap: 2px;
+  padding: 0 4px 0 8px;
+}
+.is-squeezed .dock-tab-icon {
+  display: none;
+}
+.is-squeezed .dv-tab:not(:hover):not(.dv-active-tab) .dock-tab-close {
+  display: none;
 }
 .window-end {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   height: 100%;
-  padding-left: var(--sp-1);
+  padding-left: var(--sp-2);
+}
+:root[data-platform="macos"] .window-end {
+  padding-right: var(--sp-2);
 }
 .window-end .search-trigger {
   width: 200px;
@@ -305,9 +409,6 @@
   height: var(--titlebar-h);
   background: var(--surface);
   box-shadow: inset 0 -1px 0 var(--line);
-}
-.dock-bare-bar .window-start {
-  border-right: 0;
 }
 
 /* A note fills its panel, so its status line sits at the bottom. */

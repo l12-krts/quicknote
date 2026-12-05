@@ -1,26 +1,25 @@
-// The dock: every part of the workspace is a panel (notes, files, outline,
-// linked mentions, graph) that can be tabbed, split, dragged to another
-// place, floated over the window and docked again. Built on dockview; the
-// workspace (Workspace.jsx) owns the dock's API and decides what opens
-// where, this file renders the panels, their tabs and the group headers.
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+// The dock: notes, outline, linked mentions and the graph are panels that
+// can be tabbed, split, dragged to another place, floated over the window and
+// docked again (the files column beside it is fixed, see Workspace.jsx).
+// Built on dockview; the workspace owns the dock's API and decides what
+// opens where, this file renders the panels, their tabs and the group
+// headers.
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact } from 'dockview-react';
 import NoteView from './NoteView.jsx';
-import Sidebar from './Sidebar.jsx';
 import GraphView from './GraphView.jsx';
+import { showMenu } from './Menu.jsx';
 import { outlineOf, TOOL_PANELS } from '../lib/layout.js';
 import { plainText } from '../lib/search.js';
 import { extractLinks } from '../lib/wikiLinks.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
-import { WindowEnd, WindowStart } from './TitleBar.jsx';
-import { IconClose, IconDock, IconFloat, IconFolder, IconGraph, IconLink, IconMaximizePanel, IconNewNote, IconNote, IconOutline, IconRestore, IconScratch, IconSearch, IconSplit } from './icons.js';
+import { IconClose, IconDock, IconFloat, IconGraph, IconLink, IconMaximizePanel, IconMore, IconNewNote, IconNote, IconOutline, IconRestore, IconScratch, IconSearch, IconSplit, IconSplitDown } from './icons.js';
 
 // What the panels need from the workspace (see Workspace.jsx).
 export const DockContext = createContext(null);
 const useWorkspace = () => useContext(DockContext);
 
 const TOOL_ICONS = {
-  files: IconFolder,
   outline: IconOutline,
   backlinks: IconLink,
   graph: IconGraph
@@ -59,11 +58,6 @@ function NotePanel({ params, api }) {
       saveState={ws.store.saveState}
     />
   );
-}
-
-function FilesPanel() {
-  const ws = useWorkspace();
-  return <Sidebar ref={ws.sidebarRef} {...ws.sidebarProps} />;
 }
 
 function GraphPanel() {
@@ -152,9 +146,13 @@ function BacklinksPanel() {
   );
 }
 
+// Layouts saved by earlier versions name a files panel; it is taken out
+// right after they load.
+const LegacyPanel = () => null;
+
 const components = {
   note: NotePanel,
-  files: FilesPanel,
+  files: LegacyPanel,
   graph: GraphPanel,
   outline: OutlinePanel,
   backlinks: BacklinksPanel
@@ -170,14 +168,94 @@ function useEvent(subscribe, deps) {
   }, deps);
 }
 
+// ---- Tab motion -------------------------------------------------------------------
+// A tab opening grows in from nothing (its neighbours make room as it does),
+// a tab closing shrinks away: a stand-in takes its place for the moment it
+// takes, so the dock itself closes the panel at once. Tabs that come with a
+// layout (startup, a restored vault) just appear.
+
+const TAB_IN_MS = 180;
+const TAB_OUT_MS = 140;
+const TAB_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+// What a tab needs besides its title: padding, icon, close button, gaps
+// and its border (see .dock-tab in dock.css).
+const TAB_CHROME = 10 + 14 + 6 + 6 + 18 + 6 + 1;
+const TAB_MAX = 220;
+const tabElements = new Map(); // panel id -> its .dv-tab element
+const reducedMotion = () => document.documentElement.dataset.motion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const MotionContext = createContext(() => false);
+
+// Held at nothing for a frame, while the strip settles around the new tab
+// (its title, the squeeze), then grown to the width it gets.
+function growIn(tab) {
+  const settle = () => tab.getAnimations().forEach((animation) => animation.cancel());
+  settle();
+  tab.animate([{ maxWidth: '0px', minWidth: '0px', opacity: 0 }], { duration: 1000, fill: 'forwards' });
+  requestAnimationFrame(() => {
+    settle();
+    if (!tab.isConnected) return;
+    const width = tab.getBoundingClientRect().width;
+    if (!width) return;
+    tab.animate(
+      [
+        { maxWidth: '0px', minWidth: '0px', opacity: 0 },
+        { maxWidth: `${width}px`, minWidth: '0px', opacity: 1 }
+      ],
+      { duration: TAB_IN_MS, easing: TAB_EASE }
+    );
+  });
+}
+
+// Called just before a panel closes.
+export function leaveTab(panel) {
+  const tab = tabElements.get(panel.id);
+  const strip = tab?.parentElement;
+  if (!tab || !strip || !tab.isConnected || reducedMotion()) return;
+  // The last tab of a group goes with its group (or leaves the empty state).
+  if (panel.group?.panels.length <= 1) return;
+  const box = tab.getBoundingClientRect();
+  if (!box.width) return;
+  const ghost = tab.cloneNode(true);
+  ghost.classList.remove('dv-active-tab', 'dv-tab--shifting');
+  ghost.classList.add('dv-inactive-tab', 'dock-tab-leaving');
+  ghost.removeAttribute('draggable');
+  ghost.removeAttribute('tabindex');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.style.width = `${box.width}px`;
+  strip.insertBefore(ghost, tab.nextSibling);
+  const animation = ghost.animate(
+    [
+      { width: `${box.width}px`, minWidth: '0px', opacity: 1 },
+      { width: '0px', minWidth: '0px', opacity: 0 }
+    ],
+    { duration: TAB_OUT_MS, easing: TAB_EASE, fill: 'forwards' }
+  );
+  const remove = () => ghost.remove();
+  animation.onfinish = remove;
+  animation.oncancel = remove;
+  setTimeout(remove, TAB_OUT_MS + 200);
+}
+
 function Tab({ api, params }) {
   const ws = useWorkspace();
+  const animate = useContext(MotionContext);
+  const ref = useRef(null);
   useEvent((bump) => [api.onDidTitleChange(bump)], [api]);
+  useLayoutEffect(() => {
+    const tab = ref.current?.closest('.dv-tab');
+    if (!tab) return undefined;
+    tabElements.set(api.id, tab);
+    if (animate()) growIn(tab);
+    return () => {
+      if (tabElements.get(api.id) === tab) tabElements.delete(api.id);
+    };
+  }, [api]);
   const note = params?.noteId ? ws.store.get(params.noteId) : null;
   const Icon = TOOL_ICONS[api.id] || (note?.scratch ? IconScratch : IconNote);
   const close = () => ws.actions.closePanel(api.id);
   return (
     <div
+      ref={ref}
       className="dock-tab"
       title={api.title}
       onAuxClick={(event) => {
@@ -211,10 +289,11 @@ function Tab({ api, params }) {
 }
 
 // Where a group sits in the window: the top row's tab bars are the window's
-// top bar (their empty space drags the window), the top-left one carries the
-// files toggle and back/forward, the top-right one search and the window
-// controls.
-const NO_EDGES = { top: false, left: false, right: false, width: 0 };
+// top bar (their empty space drags the window); the top-right one carries
+// search and the window controls. `size` sorts the group's width into the
+// bands that decide how much its header shows.
+const sizeOf = (width) => (width < 360 ? 0 : width < 520 ? 1 : width < 680 ? 2 : 3);
+const NO_EDGES = { top: false, left: false, right: false, size: 3 };
 function useGroupEdges(group, containerApi) {
   const [edges, setEdges] = useState(NO_EDGES);
   useEffect(() => {
@@ -223,24 +302,26 @@ function useGroupEdges(group, containerApi) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const root = group.element.closest('.dv-dockview');
-        let next = NO_EDGES;
+        let next;
+        const box = group.element.getBoundingClientRect();
         if (root && group.api.location.type === 'grid') {
-          const box = group.element.getBoundingClientRect();
           const outer = root.getBoundingClientRect();
           const shown = box.width > 1 && box.height > 1;
           next = {
             top: shown && Math.abs(box.top - outer.top) < 2,
             left: shown && Math.abs(box.left - outer.left) < 2,
             right: shown && Math.abs(box.right - outer.right) < 2,
-            width: Math.round(box.width)
+            size: sizeOf(box.width)
           };
+        } else {
+          next = { ...NO_EDGES, size: sizeOf(box.width) };
         }
         const bar = group.element.querySelector('.dv-void-container');
         if (bar) {
           if (next.top) bar.setAttribute('data-tauri-drag-region', '');
           else bar.removeAttribute('data-tauri-drag-region');
         }
-        setEdges((prev) => (prev.top === next.top && prev.left === next.left && prev.right === next.right && prev.width > 420 === next.width > 420 ? prev : next));
+        setEdges((prev) => (prev.top === next.top && prev.left === next.left && prev.right === next.right && prev.size === next.size ? prev : next));
       });
     };
     measure();
@@ -260,53 +341,91 @@ function useGroupEdges(group, containerApi) {
   return edges;
 }
 
-function HeaderStart({ group, containerApi }) {
-  const ws = useWorkspace();
-  const edges = useGroupEdges(group, containerApi);
-  if (!(edges.top && edges.left)) return null;
-  return <WindowStart {...ws.chrome} />;
+// Before the tabs: room for the window's fixed top-left controls, in the
+// top-left group only (dock.css works out which group that is, so it's
+// right in the same frame as any layout change). After them the same for
+// search and the window controls at the top-right.
+function HeaderStart() {
+  return <div className="dock-start-inset" data-tauri-drag-region />;
+}
+
+// When a group's tabs can't all show in full, they drop their icons (and
+// their close buttons until hovered), so the room there is goes to the
+// titles. Worked out from the titles' full widths and the room the bar
+// leaves, neither of which this changes, so it can't flip back and forth.
+function useTabFit(group) {
+  useLayoutEffect(() => {
+    const header = group.element.querySelector('.dv-tabs-and-actions-container');
+    if (!header) return undefined;
+    const fit = () => {
+      let room = header.clientWidth;
+      for (const el of header.querySelectorAll('.dv-pre-actions-container, .dv-right-actions-container, .dv-tabs-overflow-dropdown-root')) room -= el.offsetWidth;
+      let need = 0;
+      for (const title of header.querySelectorAll('.dv-tab:not(.dock-tab-leaving) .dock-tab-title')) need += Math.min(TAB_MAX, title.scrollWidth + TAB_CHROME);
+      header.classList.toggle('is-squeezed', need > room + 0.5);
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(header);
+    const right = header.querySelector('.dv-right-actions-container');
+    if (right) resize.observe(right);
+    const mutations = new MutationObserver(fit);
+    mutations.observe(header, { childList: true, subtree: true, characterData: true });
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  }, [group]);
 }
 
 function HeaderActions({ group, containerApi, activePanel }) {
   const ws = useWorkspace();
   const edges = useGroupEdges(group, containerApi);
+  useTabFit(group);
+  const windowEnd = edges.top && edges.right;
+  useEffect(() => {
+    if (windowEnd) ws.reportEnd?.(edges.size);
+  }, [windowEnd, edges.size]);
   useEvent((bump) => [group.api.onDidLocationChange(bump), group.api.onDidActivePanelChange(bump), containerApi.onDidMaximizedGroupChange?.(bump)], [group, containerApi]);
   const floating = group.api.location.type === 'floating';
   const maximized = group.api.isMaximized();
   const current = group.activePanel || activePanel;
   const note = isNotePanel(current);
+  // Narrow groups fold their buttons into one menu, so the tabs keep the
+  // room; the top-right one (which also carries search and the window
+  // controls) folds sooner.
+  const folded = edges.size <= (windowEnd ? 2 : 0);
+  const items = [
+    // The narrowest top-right bar has no room for search either.
+    windowEnd && edges.size === 0 && { label: 'Search', icon: IconSearch, shortcut: keyLabel(SHORTCUTS.palette), run: () => ws.chrome.onSearch() },
+    note && !floating && { label: 'Split right', icon: IconSplit, run: () => ws.actions.split(current.id, 'right') },
+    folded && note && !floating && { label: 'Split down', icon: IconSplitDown, run: () => ws.actions.split(current.id, 'below') },
+    { label: floating ? 'Dock' : 'Float', icon: floating ? IconDock : IconFloat, run: () => (floating ? ws.actions.dockGroup(group) : ws.actions.floatGroup(group)) },
+    !floating && { label: maximized ? 'Restore' : 'Maximize', icon: maximized ? IconRestore : IconMaximizePanel, run: () => (maximized ? group.api.exitMaximized() : group.api.maximize()) }
+  ].filter(Boolean);
   return (
     <div className="dock-header-end">
       <div className="dock-actions">
-        {note && !floating && (
-          <button type="button" className="icon-button is-small" aria-label="Split right" data-tip="Split right" data-tip-side="bottom" onClick={() => ws.actions.split(current.id, 'right')}>
-            <IconSplit />
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button is-small"
-          aria-label={floating ? 'Dock' : 'Float'}
-          data-tip={floating ? 'Dock' : 'Float'}
-          data-tip-side="bottom"
-          onClick={() => (floating ? ws.actions.dockGroup(group) : ws.actions.floatGroup(group))}
-        >
-          {floating ? <IconDock /> : <IconFloat />}
-        </button>
-        {!floating && (
+        {folded ? (
           <button
             type="button"
             className="icon-button is-small"
-            aria-label={maximized ? 'Restore' : 'Maximize'}
-            data-tip={maximized ? 'Restore' : 'Maximize'}
+            aria-label="Panel actions"
+            data-tip="Panel actions"
             data-tip-side="bottom"
-            onClick={() => (maximized ? group.api.exitMaximized() : group.api.maximize())}
+            onClick={(event) => showMenu(event.currentTarget.getBoundingClientRect(), items, { align: 'end' })}
           >
-            {maximized ? <IconRestore /> : <IconMaximizePanel />}
+            <IconMore />
           </button>
+        ) : (
+          items.map((item) => (
+            <button key={item.label} type="button" className="icon-button is-small" aria-label={item.label} data-tip={item.label} data-tip-side="bottom" onClick={item.run}>
+              <item.icon />
+            </button>
+          ))
         )}
       </div>
-      {edges.top && edges.right && <WindowEnd onSearch={ws.chrome.onSearch} compact={edges.width <= 420} />}
+      <div className="dock-end-inset" data-tauri-drag-region />
     </div>
   );
 }
@@ -320,9 +439,9 @@ function Watermark({ group }) {
     <div className="empty-state is-dock-empty">
       {!group && (
         <div className="dock-bare-bar" data-tauri-drag-region>
-          <WindowStart {...ws.chrome} />
+          <div className="dock-start-inset is-bare" data-tauri-drag-region />
           <div className="titlebar-spacer" data-tauri-drag-region />
-          <WindowEnd onSearch={ws.chrome.onSearch} />
+          <div className="dock-end-inset is-bare" data-tauri-drag-region />
         </div>
       )}
       <div className="empty-state-inner">
@@ -347,35 +466,47 @@ const theme = {
   name: 'quicknote',
   className: 'dockview-theme-qn',
   gap: 0,
-  dndOverlayMounting: 'absolute',
-  dndPanelOverlay: 'group',
+  // Each group draws its own drop overlay over its content: one shared
+  // overlay ('absolute') flew from group to group and, at the dock's edges,
+  // lost its place.
+  dndOverlayMounting: 'relative',
+  dndPanelOverlay: 'content',
   dndTabIndicator: 'line',
   tabAnimation: 'smooth'
 };
 
 export default function Dock({ value, onReady, onDidDrop, onUnhandledDragOver }) {
+  // Tabs animate once the layout that came with the dock has settled.
+  const settledAt = useRef(Infinity);
+  const animateTabs = useCallback(() => performance.now() > settledAt.current && !reducedMotion(), []);
   return (
     <DockContext.Provider value={value}>
-      <DockviewReact
-        className="dock"
-        theme={theme}
-        components={components}
-        defaultTabComponent={Tab}
-        rightHeaderActionsComponent={HeaderActions}
-        prefixHeaderActionsComponent={HeaderStart}
-        watermarkComponent={Watermark}
-        defaultRenderer="always"
-        proportionalLayout={false}
-        closeEmptyGroups={false}
-        floatingGroupBounds="boundedWithinViewport"
-        floatingGroupDragHandle="tabbar"
-        disableTabsOverflowList={false}
-        onReady={(event) => {
-          if (onUnhandledDragOver) event.api.onUnhandledDragOver(onUnhandledDragOver);
-          onReady(event.api);
-        }}
-        onDidDrop={onDidDrop}
-      />
+      <MotionContext.Provider value={animateTabs}>
+        <DockviewReact
+          className="dock"
+          theme={theme}
+          components={components}
+          defaultTabComponent={Tab}
+          rightHeaderActionsComponent={HeaderActions}
+          prefixHeaderActionsComponent={HeaderStart}
+          watermarkComponent={Watermark}
+          defaultRenderer="always"
+          proportionalLayout={false}
+          closeEmptyGroups={false}
+          floatingGroupBounds="boundedWithinViewport"
+          floatingGroupDragHandle="tabbar"
+          disableTabsOverflowList={false}
+          // The workspace lays the dock out itself, in the same frame as the
+          // files column moves (dockview's own observer lags a frame).
+          disableAutoResizing
+          onReady={(event) => {
+            if (onUnhandledDragOver) event.api.onUnhandledDragOver(onUnhandledDragOver);
+            onReady(event.api);
+            settledAt.current = performance.now() + 400;
+          }}
+          onDidDrop={onDidDrop}
+        />
+      </MotionContext.Provider>
     </DockContext.Provider>
   );
 }
