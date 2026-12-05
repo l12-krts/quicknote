@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatBlockToken } from '../src/lib/blockTokens.js';
-import { convertLegacyContent, hasLegacyBlocks, legacyAssetPaths, legacyAssetRelative } from '../src/lib/legacyConvert.js';
+import { convertLegacyContent, dropDerivedTitle, hasLegacyBlocks, legacyAssetPaths, legacyAssetRelative } from '../src/lib/legacyConvert.js';
 
 const token = formatBlockToken;
 
@@ -67,4 +67,22 @@ test('attachments map to their new vault path', () => {
 test('URL media stays a URL', () => {
   assert.equal(convertLegacyContent(token('video', 'https://youtu.be/abc')), '![](https://youtu.be/abc)');
   assert.equal(convertLegacyContent(token('doc', JSON.stringify({ src: 'https://x.org/a.pdf', title: 'a.pdf' }))), '![a.pdf](https://x.org/a.pdf)');
+});
+
+test('a 3.0 title line is dropped once the file name is the title', () => {
+  const meta = { id: 'a', title: 'Plan', folder: 'work' };
+  assert.equal(dropDerivedTitle(meta, 'Plan\n\nBody', 'Plan'), 'Body');
+  assert.equal(dropDerivedTitle(meta, '# Plan\nBody', 'Plan'), 'Body');
+  assert.equal(dropDerivedTitle(meta, '\nplan\nBody', 'Plan'), 'Body');
+  assert.equal(dropDerivedTitle(meta, 'Plan', 'Plan'), '');
+  // sanitized file name: matches the stored title
+  assert.equal(dropDerivedTitle({ title: 'a/b' }, 'a/b\nx', 'a-b'), 'x');
+});
+
+test('the first line is kept when it is not a derived title', () => {
+  assert.equal(dropDerivedTitle({ id: 'a' }, 'Plan\nBody', 'Plan'), 'Plan\nBody'); // 3.1 header
+  assert.equal(dropDerivedTitle({ title: 'Plan', manuallyRenamed: true }, 'Plan\nBody', 'Plan'), 'Plan\nBody');
+  assert.equal(dropDerivedTitle({ title: 'Plan' }, 'Other\nPlan', 'Plan'), 'Other\nPlan');
+  assert.equal(dropDerivedTitle({ title: 'Plan' }, 'Planning\nx', 'Plan'), 'Planning\nx');
+  assert.equal(dropDerivedTitle(null, 'Plan', 'Plan'), 'Plan');
 });
