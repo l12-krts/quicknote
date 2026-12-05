@@ -1,0 +1,351 @@
+// The graph: every note, and a line for each [[link]] between two notes.
+// Drag the background to pan, scroll to zoom, drag a note to move it, click
+// one to open it. Hovering a note lights it and its neighbours. "Current
+// note" shows only what is within two links of the open note.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
+import { IconClose } from './icons.js';
+
+function cssVar(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function buildGraph(store, mode, activeId, showOrphans) {
+  const { outgoing } = store.linkIndex;
+  const notes = store.list.filter((note) => !note.scratch);
+  const edges = [];
+  const seen = new Set();
+  for (const [from, targets] of outgoing) {
+    for (const to of targets) {
+      const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ source: from, target: to });
+    }
+  }
+  const degree = new Map();
+  for (const edge of edges) {
+    degree.set(edge.source, (degree.get(edge.source) || 0) + 1);
+    degree.set(edge.target, (degree.get(edge.target) || 0) + 1);
+  }
+  let keep = null;
+  if (mode === 'local' && activeId) {
+    const adjacent = new Map();
+    for (const edge of edges) {
+      if (!adjacent.has(edge.source)) adjacent.set(edge.source, []);
+      if (!adjacent.has(edge.target)) adjacent.set(edge.target, []);
+      adjacent.get(edge.source).push(edge.target);
+      adjacent.get(edge.target).push(edge.source);
+    }
+    keep = new Set([activeId]);
+    let frontier = [activeId];
+    for (let depth = 0; depth < 2; depth += 1) {
+      const next = [];
+      for (const id of frontier) for (const other of adjacent.get(id) || []) if (!keep.has(other)) { keep.add(other); next.push(other); }
+      frontier = next;
+    }
+  }
+  const nodes = notes
+    .filter((note) => (keep ? keep.has(note.id) : showOrphans || degree.get(note.id) || note.id === activeId))
+    .map((note) => ({ id: note.id, title: note.title, degree: degree.get(note.id) || 0 }));
+  const ids = new Set(nodes.map((node) => node.id));
+  return { nodes, links: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+}
+
+export default function GraphView({ store, activeId, onOpen, onClose }) {
+  const [mode, setMode] = useState('all');
+  const [showOrphans, setShowOrphans] = useState(true);
+  const canvasRef = useRef(null);
+  const wrapRef = useRef(null);
+  const graph = useMemo(() => buildGraph(store, mode, activeId, showOrphans), [store.version, mode, activeId, showOrphans]);
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
+    const ctx = canvas.getContext('2d');
+    const nodes = graph.nodes.map((node) => ({ ...node }));
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const links = graph.links.map((link) => ({ source: byId.get(link.source), target: byId.get(link.target) }));
+    const neighbours = new Map(nodes.map((node) => [node.id, new Set()]));
+    for (const link of links) {
+      neighbours.get(link.source.id).add(link.target.id);
+      neighbours.get(link.target.id).add(link.source.id);
+    }
+    const radius = (node) => 3.5 + Math.sqrt(node.degree) * 1.8;
+
+    const colors = {
+      node: cssVar('--muted', '#8c8c95'),
+      line: cssVar('--border', '#2d2d32'),
+      text: cssVar('--text', '#ececef'),
+      accent: cssVar('--accent', '#7c9cff'),
+      bg: cssVar('--bg', '#151517')
+    };
+    const font = cssVar('--font-ui', 'system-ui');
+    const reduced = document.documentElement.dataset.motion === 'reduced';
+
+    let width = 0;
+    let height = 0;
+    let view = { x: 0, y: 0, k: 1 };
+    let hover = null;
+    let focus = 0; // 0..1, eases toward 1 while hovering
+    let frame = 0;
+    let dragging = null; // { node } or { pan: true }
+    let down = null;
+    let fitted = false;
+
+    const simulation = forceSimulation(nodes)
+      .force('link', forceLink(links).distance(56).strength(0.5))
+      .force('charge', forceManyBody().strength(-140).distanceMax(420))
+      .force('center', forceCenter(0, 0))
+      .force('collide', forceCollide().radius((node) => radius(node) + 6))
+      .force('x', forceX(0).strength(0.05))
+      .force('y', forceY(0).strength(0.05))
+      .stop();
+    simulation.tick(reduced ? 300 : 120);
+
+    const fit = () => {
+      if (!nodes.length || !width) return;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const node of nodes) {
+        minX = Math.min(minX, node.x);
+        minY = Math.min(minY, node.y);
+        maxX = Math.max(maxX, node.x);
+        maxY = Math.max(maxY, node.y);
+      }
+      const k = Math.min(1.6, Math.max(0.25, Math.min((width - 120) / (maxX - minX || 1), (height - 120) / (maxY - minY || 1))));
+      view = { k, x: width / 2 - ((minX + maxX) / 2) * k, y: height / 2 - ((minY + maxY) / 2) * k };
+    };
+
+    const draw = () => {
+      frame = 0;
+      const dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      ctx.translate(view.x, view.y);
+      ctx.scale(view.k, view.k);
+      const lit = hover ? neighbours.get(hover.id) : null;
+      const target = hover ? 1 : 0;
+      focus += (target - focus) * (reduced ? 1 : 0.22);
+      if (Math.abs(target - focus) < 0.01) focus = target;
+      const dim = 1 - focus * 0.8;
+
+      ctx.lineWidth = 1 / view.k;
+      for (const link of links) {
+        const on = hover && (link.source === hover || link.target === hover);
+        ctx.globalAlpha = on ? 1 : hover ? dim * 0.8 : 0.9;
+        ctx.strokeStyle = on ? colors.accent : colors.line;
+        ctx.lineWidth = (on ? 1.5 : 1) / view.k;
+        ctx.beginPath();
+        ctx.moveTo(link.source.x, link.source.y);
+        ctx.lineTo(link.target.x, link.target.y);
+        ctx.stroke();
+      }
+      for (const node of nodes) {
+        const isHover = node === hover;
+        const isLit = isHover || lit?.has(node.id);
+        const isActive = node.id === activeId;
+        ctx.globalAlpha = !hover || isLit ? 1 : dim;
+        ctx.fillStyle = isHover || isActive ? colors.accent : isLit ? colors.text : colors.node;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, radius(node) + (isHover ? 1.5 : 0), 0, Math.PI * 2);
+        ctx.fill();
+        if (isActive) {
+          ctx.strokeStyle = colors.accent;
+          ctx.globalAlpha *= 0.35;
+          ctx.lineWidth = 3 / view.k;
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, radius(node) + 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      // Labels: everything once zoomed in, else only what's lit.
+      const labelAlpha = Math.max(0, Math.min(1, (view.k - 0.75) / 0.5));
+      ctx.font = `500 ${12 / view.k}px ${font}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const node of nodes) {
+        const isLit = node === hover || lit?.has(node.id) || node.id === activeId;
+        let alpha = hover ? (isLit ? 1 : labelAlpha * dim) : Math.max(labelAlpha, node.id === activeId ? 1 : 0);
+        if (alpha <= 0.02) continue;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = node === hover ? colors.text : cssVarSoft;
+        const label = node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title;
+        ctx.fillText(label, node.x, node.y + radius(node) + 4 / view.k);
+      }
+      ctx.restore();
+      if (focus !== target) request();
+    };
+    const cssVarSoft = cssVar('--text-soft', '#c9c9cf');
+    const request = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+
+    simulation.on('tick', request);
+
+    const resize = () => {
+      const rect = wrap.getBoundingClientRect();
+      width = rect.width;
+      height = rect.height;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      if (!fitted) {
+        fit();
+        fitted = true;
+      }
+      request();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(wrap);
+    resize();
+    if (!reduced) simulation.alpha(0.3).restart();
+
+    const toWorld = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (event.clientX - rect.left - view.x) / view.k, y: (event.clientY - rect.top - view.y) / view.k };
+    };
+    const nodeAt = (point) => {
+      let best = null;
+      let bestDistance = Infinity;
+      for (const node of nodes) {
+        const distance = Math.hypot(node.x - point.x, node.y - point.y);
+        if (distance < radius(node) + 6 / view.k && distance < bestDistance) {
+          best = node;
+          bestDistance = distance;
+        }
+      }
+      return best;
+    };
+
+    const onPointerDown = (event) => {
+      if (event.button !== 0) return;
+      canvas.setPointerCapture(event.pointerId);
+      const point = toWorld(event);
+      const node = nodeAt(point);
+      down = { x: event.clientX, y: event.clientY, node, moved: false };
+      if (node) {
+        dragging = { node };
+        node.fx = node.x;
+        node.fy = node.y;
+        if (!reduced) simulation.alphaTarget(0.2).restart();
+      } else {
+        dragging = { pan: true, x: event.clientX - view.x, y: event.clientY - view.y };
+      }
+    };
+    const onPointerMove = (event) => {
+      if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 3) down.moved = true;
+      if (dragging?.node) {
+        const point = toWorld(event);
+        dragging.node.fx = point.x;
+        dragging.node.fy = point.y;
+        if (reduced) {
+          dragging.node.x = point.x;
+          dragging.node.y = point.y;
+        }
+        request();
+        return;
+      }
+      if (dragging?.pan) {
+        view = { ...view, x: event.clientX - dragging.x, y: event.clientY - dragging.y };
+        request();
+        return;
+      }
+      const node = nodeAt(toWorld(event));
+      if (node !== hover) {
+        hover = node;
+        canvas.style.cursor = node ? 'pointer' : 'grab';
+        request();
+      }
+    };
+    const onPointerUp = (event) => {
+      if (dragging?.node) {
+        dragging.node.fx = null;
+        dragging.node.fy = null;
+        simulation.alphaTarget(0);
+      }
+      if (down && !down.moved && down.node) onOpen(down.node.id);
+      dragging = null;
+      down = null;
+      canvas.releasePointerCapture?.(event.pointerId);
+    };
+    const onWheel = (event) => {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = event.clientX - rect.left;
+      const my = event.clientY - rect.top;
+      const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0018));
+      const k = Math.min(4, Math.max(0.15, view.k * factor));
+      view = { k, x: mx - ((mx - view.x) / view.k) * k, y: my - ((my - view.y) / view.k) * k };
+      request();
+    };
+    const onLeave = () => {
+      if (!dragging && hover) {
+        hover = null;
+        request();
+      }
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointerleave', onLeave);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.style.cursor = 'grab';
+
+    return () => {
+      simulation.stop();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointerleave', onLeave);
+      canvas.removeEventListener('wheel', onWheel);
+    };
+  }, [graph]);
+
+  return (
+    <div className="graph-view" role="dialog" aria-label="Graph view">
+      <div className="graph-toolbar">
+        <h2 className="graph-title">Graph</h2>
+        <div className="segmented" role="group" aria-label="Show">
+          <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>All notes</button>
+          <button type="button" aria-pressed={mode === 'local'} disabled={!activeId} onClick={() => setMode('local')}>Current note</button>
+        </div>
+        {mode === 'all' && (
+          <label className="graph-option">
+            <button type="button" role="switch" className="switch" aria-checked={showOrphans} onClick={() => setShowOrphans(!showOrphans)} />
+            Unlinked notes
+          </label>
+        )}
+        <span className="graph-stats">{graph.nodes.length} notes · {graph.links.length} links</span>
+        <button type="button" className="icon-button" aria-label="Close graph" data-tip="Close" data-tip-key="Esc" onClick={onClose}>
+          <IconClose />
+        </button>
+      </div>
+      <div className="graph-canvas" ref={wrapRef}>
+        <canvas ref={canvasRef} />
+        {!graph.nodes.length && <div className="graph-empty">No linked notes yet. Link notes with [[Note name]].</div>}
+      </div>
+    </div>
+  );
+}

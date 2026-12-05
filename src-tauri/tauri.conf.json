@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "quicknote",
-  "version": "0.2.1",
+  "productName": "QuickNote",
+  "version": "3.1.0",
   "identifier": "com.l12.quicknote",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,31 +12,48 @@
   "app": {
     "windows": [
       {
-        "title": "quicknote",
-        "width": 400,
-        "height": 300,
+        "label": "main",
+        "title": "QuickNote",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
+        "center": true,
         "decorations": false,
-        "resizable": false,
-        "dragDropEnabled": false
+        "resizable": true,
+        "shadow": true,
+        "dragDropEnabled": false,
+        "visible": true
       }
     ],
     "security": {
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**"]
+        "scope": []
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "appimage"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
-  }
+    ],
+    "shortDescription": "Notes for programmers",
+    "category": "Productivity",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "mainBinaryName": "quicknote"
 }

@@ -1,92 +1,74 @@
 #!/usr/bin/env bash
+# Installs the QuickNote AppImage for the current user: ~/.local/bin/quicknote
+# plus a desktop entry. Pass a downloaded AppImage, or nothing to fetch the
+# latest release from GitHub.
+#
+#   ./install.sh                                  # latest release
+#   ./install.sh ~/Downloads/QuickNote_*.AppImage # a file you downloaded
 set -euo pipefail
 
-SOURCE_INPUT="${1:-./build/linux/quicknote}"
-SOURCE_PATH="${SOURCE_INPUT#\#file:}"
-ICON_INPUT="${2:-./build/qn.png}"
-ICON_PATH="${ICON_INPUT#\#file:}"
-
-if [[ "$SOURCE_PATH" != /* ]]; then
-  SOURCE_PATH="$PWD/$SOURCE_PATH"
-fi
-
-if [[ "$ICON_PATH" != /* ]]; then
-  ICON_PATH="$PWD/$ICON_PATH"
-fi
-
-if [[ ! -f "$SOURCE_PATH" ]]; then
-  echo "Source file not found: $SOURCE_INPUT"
-  echo "Usage: ./install.sh [./build/linux/quicknote] [./build/qn.png]"
-  exit 1
-fi
-
-if [[ ! -f "$ICON_PATH" ]]; then
-  echo "Icon file not found: $ICON_INPUT"
-  echo "Usage: ./install.sh [./build/linux/quicknote] [./build/qn.png]"
-  exit 1
-fi
+REPO="l12-krts/quicknote"
+SOURCE_PATH="${1:-}"
+ICON_PATH="${2:-$(dirname "$0")/build/qn.png}"
 
 BIN_DIR="$HOME/.local/bin"
 TARGET_BIN="$BIN_DIR/quicknote"
+ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 DESKTOP_DIR="$HOME/.local/share/applications"
 DESKTOP_FILE="$DESKTOP_DIR/quicknote.desktop"
 
-mkdir -p "$BIN_DIR"
-mkdir -p "$DESKTOP_DIR"
+mkdir -p "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
-cp "$SOURCE_PATH" "$TARGET_BIN"
-chmod +x "$TARGET_BIN"
-
-echo "Installed binary: $TARGET_BIN"
-
-ensure_path_line='export PATH="$HOME/.local/bin:$PATH"'
-
-append_if_missing() {
-  local profile_file="$1"
-  if [[ -f "$profile_file" ]]; then
-    if ! grep -Fq 'PATH="$HOME/.local/bin:$PATH"' "$profile_file"; then
-      printf '\n%s\n' "$ensure_path_line" >> "$profile_file"
-      echo "Updated PATH in: $profile_file"
-    fi
-  else
-    printf '%s\n' "$ensure_path_line" > "$profile_file"
-    echo "Created profile and updated PATH: $profile_file"
+if [[ -z "$SOURCE_PATH" ]]; then
+  echo "Looking up the latest QuickNote release..."
+  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+    | grep -o '"browser_download_url": *"[^"]*\.AppImage"' \
+    | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')
+  if [[ -z "$url" ]]; then
+    echo "No AppImage found in the latest release of $REPO." >&2
+    exit 1
   fi
-}
+  SOURCE_PATH="$(mktemp -d)/QuickNote.AppImage"
+  echo "Downloading $url"
+  curl -fL --progress-bar -o "$SOURCE_PATH" "$url"
+fi
 
-append_if_missing "$HOME/.bashrc"
-append_if_missing "$HOME/.zshrc"
+if [[ ! -f "$SOURCE_PATH" ]]; then
+  echo "File not found: $SOURCE_PATH" >&2
+  echo "Usage: ./install.sh [QuickNote.AppImage] [icon.png]" >&2
+  exit 1
+fi
 
-if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-  export PATH="$HOME/.local/bin:$PATH"
+install -m 755 "$SOURCE_PATH" "$TARGET_BIN"
+echo "Installed: $TARGET_BIN"
+
+if [[ -f "$ICON_PATH" ]]; then
+  install -m 644 "$ICON_PATH" "$ICON_DIR/quicknote.png"
+fi
+
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+  for profile in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    if [[ -f "$profile" ]] && ! grep -Fq 'PATH="$HOME/.local/bin:$PATH"' "$profile"; then
+      printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$profile"
+      echo "Added ~/.local/bin to PATH in $profile"
+    fi
+  done
 fi
 
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=QuickNote
-Comment=QuickNote desktop app
-Exec=$TARGET_BIN
-Icon=$ICON_PATH
+Comment=Notes for programmers
+Exec=$TARGET_BIN %U
+Icon=quicknote
 Terminal=false
-Categories=Utility;TextEditor;
+Categories=Utility;TextEditor;Office;
+StartupWMClass=quicknote
 StartupNotify=true
 EOF
-
 echo "Created desktop entry: $DESKTOP_FILE"
 
-if command -v update-desktop-database >/dev/null 2>&1; then
-  update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
-fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
 
-if command -v xdg-desktop-menu >/dev/null 2>&1; then
-  xdg-desktop-menu forceupdate >/dev/null 2>&1 || true
-fi
-
-if command -v gtk-launch >/dev/null 2>&1; then
-  gtk-launch quicknote >/dev/null 2>&1 || nohup "$TARGET_BIN" >/dev/null 2>&1 &
-else
-  nohup "$TARGET_BIN" >/dev/null 2>&1 &
-fi
-
-echo "QuickNote installed and launched."
+echo "Done. Launch QuickNote from your app menu, or run: quicknote"

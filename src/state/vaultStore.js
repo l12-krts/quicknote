@@ -1,0 +1,646 @@
+// One open vault: its notes (all loaded, so search, links and the graph are
+// instant), folders and attachments, and every change to them. Notes are
+// immutable objects: an edit replaces the note, so React can compare by
+// identity. Writes go through one queue (never two at once), a few hundred
+// milliseconds after typing stops; deletes go to the vault's .trash.
+import { backend } from '../lib/backend.js';
+import {
+  ATTACHMENTS_DIR,
+  baseName,
+  encodeNoteFile,
+  isNotePath,
+  joinPath,
+  newNoteId,
+  noteLocation,
+  notePathFor,
+  noteTimestamp,
+  parentPath,
+  parseNoteFile,
+  pathKey,
+  safePathSegment
+} from '../lib/noteFile.js';
+import { convertLegacyContent, hasLegacyBlocks, legacyAssetRelative } from '../lib/legacyConvert.js';
+import { createLinkResolver, linkTextFor } from '../lib/noteLinks.js';
+import { extractLinks, retargetLinks } from '../lib/wikiLinks.js';
+
+const SAVE_DELAY = 450;
+const SAVE_MAX_DELAY = 2000;
+const READ_BATCH = 24;
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+export class VaultStore {
+  constructor(vault) {
+    this.vault = vault;
+    this.root = vault.path;
+    this.notes = new Map(); // id -> note
+    this.folders = new Set(); // folder paths (pathKey'd lookups via folderKeys)
+    this.files = new Set(); // other files: attachments
+    this.listeners = new Set();
+    this.version = 0;
+    this.loaded = false;
+    this.saveState = { pending: 0, error: null, savedAt: null };
+    this.timers = new Map(); // id -> { timer, first }
+    this.dirty = new Set(); // ids with unsaved changes
+    this.written = new Map(); // pathKey -> text on disk (as last read/written)
+    this.queue = Promise.resolve();
+    this.cache = {};
+  }
+
+  // ---- Subscriptions -------------------------------------------------------------
+
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  emit() {
+    this.version += 1;
+    this.cache = {};
+    for (const listener of this.listeners) listener();
+  }
+
+  get list() {
+    if (!this.cache.list) {
+      this.cache.list = [...this.notes.values()].sort((a, b) => noteTimestamp(b) - noteTimestamp(a));
+    }
+    return this.cache.list;
+  }
+
+  get resolver() {
+    if (!this.cache.resolver) this.cache.resolver = createLinkResolver(this.list);
+    return this.cache.resolver;
+  }
+
+  get(id) {
+    return this.notes.get(id) || null;
+  }
+
+  byPath(path) {
+    const key = pathKey(path);
+    return this.list.find((note) => pathKey(note.path) === key) || null;
+  }
+
+  resolve(target) {
+    return this.resolver(target);
+  }
+
+  // Links: { [noteId]: Set of noteIds it links to } and the reverse.
+  get linkIndex() {
+    if (!this.cache.links) {
+      const outgoing = new Map();
+      const incoming = new Map();
+      const unresolved = new Map();
+      for (const note of this.list) {
+        if (note.scratch) continue;
+        const targets = new Set();
+        for (const link of extractLinks(note.content)) {
+          if (!link.target) continue;
+          const found = this.resolver(link.target);
+          if (found && found.id !== note.id) targets.add(found.id);
+          else if (!found) unresolved.set(link.target, (unresolved.get(link.target) || 0) + 1);
+        }
+        outgoing.set(note.id, targets);
+        for (const target of targets) {
+          if (!incoming.has(target)) incoming.set(target, new Set());
+          incoming.get(target).add(note.id);
+        }
+      }
+      this.cache.links = { outgoing, incoming, unresolved };
+    }
+    return this.cache.links;
+  }
+
+  backlinks(id) {
+    return [...(this.linkIndex.incoming.get(id) || [])].map((noteId) => this.get(noteId)).filter(Boolean);
+  }
+
+  // ---- Loading --------------------------------------------------------------------
+
+  async load() {
+    this.root = await backend.rootPath(this.vault.id);
+    const entries = await backend.scan(this.vault.id);
+    const notePaths = [];
+    for (const entry of entries) {
+      if (entry.dir) {
+        if (!entry.path.toLowerCase().endsWith('.assets')) this.folders.add(entry.path);
+      } else if (isNotePath(entry.path) && !parentPath(entry.path).toLowerCase().endsWith('.assets')) {
+        notePaths.push(entry);
+      } else {
+        this.files.add(entry.path);
+      }
+    }
+    const seen = new Set();
+    for (let i = 0; i < notePaths.length; i += READ_BATCH) {
+      const batch = notePaths.slice(i, i + READ_BATCH);
+      const texts = await Promise.all(batch.map((entry) => backend.readText(this.vault.id, entry.path).catch((error) => {
+        console.error(`[Vault] Could not read '${entry.path}':`, error);
+        return null;
+      })));
+      batch.forEach((entry, index) => {
+        if (texts[index] == null) return;
+        const note = this.noteFromFile(entry.path, texts[index], entry.mtime, seen);
+        this.notes.set(note.id, note);
+      });
+    }
+    this.loaded = true;
+    this.emit();
+    // Notes converted from the pre-3.1 block format are written back once.
+    for (const id of this.dirty) this.scheduleSave(id, 0);
+  }
+
+  noteFromFile(path, raw, mtime, seen = new Set()) {
+    const { meta, content: rawContent } = parseNoteFile(raw);
+    let content = rawContent;
+    let converted = false;
+    if (hasLegacyBlocks(content)) {
+      // Attachments of an old note that sits in this vault: their stored path
+      // was relative to the old notes folder, which is this vault's root.
+      content = convertLegacyContent(content, {
+        mapAsset: (stored) => {
+          const rel = legacyAssetRelative(stored);
+          return this.files.has(rel) || [...this.files].some((file) => pathKey(file) === pathKey(rel)) ? rel : null;
+        }
+      });
+      converted = true;
+    }
+    const { title, folder } = noteLocation(path);
+    let id = typeof meta.id === 'string' && meta.id ? meta.id : `p:${pathKey(path)}`;
+    if (seen.has(id)) id = newNoteId();
+    seen.add(id);
+    const note = {
+      id,
+      path,
+      title,
+      folder,
+      content,
+      createdAt: meta.createdAt || null,
+      updatedAt: meta.updatedAt || null,
+      pinned: Boolean(meta.pinned),
+      mtime: mtime || 0
+    };
+    this.written.set(pathKey(path), raw.replace(/\r\n?/g, '\n'));
+    if (converted || (meta.id !== id && meta.id)) this.dirty.add(id);
+    return note;
+  }
+
+  // Pick up changes made outside the app (another editor, a sync tool):
+  // files whose time changed are read again unless they have unsaved edits.
+  async refresh() {
+    if (!this.loaded) return;
+    let entries;
+    try {
+      entries = await backend.scan(this.vault.id);
+    } catch {
+      return;
+    }
+    let changed = false;
+    const byPath = new Map(this.list.filter((n) => !n.scratch).map((note) => [pathKey(note.path), note]));
+    const present = new Set();
+    const folders = new Set();
+    const files = new Set();
+    for (const entry of entries) {
+      if (entry.dir) {
+        if (!entry.path.toLowerCase().endsWith('.assets')) folders.add(entry.path);
+        continue;
+      }
+      if (!isNotePath(entry.path) || parentPath(entry.path).toLowerCase().endsWith('.assets')) {
+        files.add(entry.path);
+        continue;
+      }
+      const key = pathKey(entry.path);
+      present.add(key);
+      const existing = byPath.get(key);
+      if (existing && (existing.mtime >= entry.mtime || this.dirty.has(existing.id) || this.timers.has(existing.id))) continue;
+      let text;
+      try {
+        text = await backend.readText(this.vault.id, entry.path);
+      } catch {
+        continue;
+      }
+      if (existing && this.written.get(key) === text.replace(/\r\n?/g, '\n')) {
+        this.notes.set(existing.id, { ...existing, mtime: entry.mtime });
+        continue;
+      }
+      const seen = new Set([...this.notes.keys()].filter((id) => id !== existing?.id));
+      const note = this.noteFromFile(entry.path, text, entry.mtime, seen);
+      if (existing && note.id !== existing.id) {
+        this.notes.delete(existing.id);
+      }
+      this.notes.set(note.id, existing ? { ...note, pinned: note.pinned } : note);
+      changed = true;
+    }
+    for (const [key, note] of byPath) {
+      if (!present.has(key) && !this.dirty.has(note.id) && !this.timers.has(note.id)) {
+        this.notes.delete(note.id);
+        changed = true;
+      }
+    }
+    if (folders.size !== this.folders.size || [...folders].some((f) => !this.folders.has(f))) {
+      this.folders = folders;
+      changed = true;
+    }
+    this.files = files;
+    if (changed) this.emit();
+  }
+
+  // ---- Saving ---------------------------------------------------------------------
+
+  setSaveState(patch) {
+    this.saveState = { ...this.saveState, ...patch };
+    this.emit();
+  }
+
+  scheduleSave(id, delay = SAVE_DELAY) {
+    const note = this.get(id);
+    if (!note || note.scratch) return;
+    this.dirty.add(id);
+    const existing = this.timers.get(id);
+    const first = existing?.first ?? Date.now();
+    if (existing) clearTimeout(existing.timer);
+    const wait = Math.max(0, Math.min(delay, SAVE_MAX_DELAY - (Date.now() - first)));
+    const timer = setTimeout(() => {
+      this.timers.delete(id);
+      this.enqueueWrite(id);
+    }, wait);
+    this.timers.set(id, { timer, first });
+  }
+
+  enqueueWrite(id) {
+    this.saveState = { ...this.saveState, pending: this.saveState.pending + 1 };
+    this.queue = this.queue.then(() => this.writeNote(id)).catch((error) => {
+      console.error('[Vault] Save failed:', error);
+    }).finally(() => {
+      this.setSaveState({ pending: Math.max(0, this.saveState.pending - 1) });
+    });
+    return this.queue;
+  }
+
+  async writeNote(id) {
+    const note = this.get(id);
+    if (!note || note.scratch) {
+      this.dirty.delete(id);
+      return;
+    }
+    const text = encodeNoteFile(note, note.content);
+    const key = pathKey(note.path);
+    if (this.written.get(key) === text) {
+      this.dirty.delete(id);
+      return;
+    }
+    try {
+      const mtime = await backend.writeText(this.vault.id, note.path, text);
+      this.written.set(key, text);
+      const current = this.get(id);
+      if (current && pathKey(current.path) === key) this.notes.set(id, { ...current, mtime: mtime || Date.now() });
+      if (this.get(id)?.content === note.content) this.dirty.delete(id);
+      this.saveState = { ...this.saveState, error: null, savedAt: Date.now() };
+    } catch (error) {
+      this.saveState = { ...this.saveState, error: String(error?.message || error) };
+      // Try again a little later; the edit stays in memory meanwhile.
+      setTimeout(() => this.scheduleSave(id, 0), 3000);
+      throw error;
+    }
+  }
+
+  // Write everything pending now (window closing, switching vaults).
+  async flush() {
+    for (const [id, { timer }] of this.timers) {
+      clearTimeout(timer);
+      this.timers.delete(id);
+      this.enqueueWrite(id);
+    }
+    await this.queue;
+  }
+
+  async flushNote(id) {
+    const pending = this.timers.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.timers.delete(id);
+      this.enqueueWrite(id);
+    }
+    await this.queue;
+  }
+
+  // ---- Note changes ---------------------------------------------------------------
+
+  updateContent(id, content) {
+    const note = this.get(id);
+    if (!note || note.content === content) return;
+    this.notes.set(id, { ...note, content, updatedAt: nowIso() });
+    this.emit();
+    this.scheduleSave(id);
+  }
+
+  setPinned(id, pinned) {
+    const note = this.get(id);
+    if (!note) return;
+    this.notes.set(id, { ...note, pinned });
+    this.emit();
+    this.scheduleSave(id, 0);
+  }
+
+  takenPaths() {
+    const taken = new Set([...this.notes.values()].map((note) => pathKey(note.path)));
+    for (const folder of this.folders) taken.add(pathKey(folder));
+    for (const file of this.files) taken.add(pathKey(file));
+    return taken;
+  }
+
+  // A free note path for `title` in `folder` ("Untitled", "Untitled 1", …).
+  freeNotePath(folder, title, exceptId = null) {
+    const taken = this.takenPaths();
+    if (exceptId) taken.delete(pathKey(this.get(exceptId)?.path));
+    const base = safePathSegment(title);
+    let candidate = notePathFor(folder, base);
+    for (let n = 1; taken.has(pathKey(candidate)); n += 1) candidate = notePathFor(folder, `${base} ${n}`);
+    return candidate;
+  }
+
+  async createNote({ folder = '', title = 'Untitled', content = '' } = {}) {
+    const path = this.freeNotePath(folder, title);
+    const stamp = nowIso();
+    const note = {
+      id: newNoteId(),
+      path,
+      ...noteLocation(path),
+      content,
+      createdAt: stamp,
+      updatedAt: stamp,
+      pinned: false,
+      mtime: Date.now()
+    };
+    this.notes.set(note.id, note);
+    if (folder) this.addFolderChain(folder);
+    this.emit();
+    this.dirty.add(note.id);
+    await this.enqueueWrite(note.id);
+    return note;
+  }
+
+  addScratch(note) {
+    this.notes.set(note.id, note);
+    this.emit();
+  }
+
+  async keepScratch(id, title) {
+    const note = this.get(id);
+    if (!note?.scratch) return null;
+    const path = this.freeNotePath('', title || 'Scratchpad');
+    const kept = { ...note, scratch: false, path, ...noteLocation(path), updatedAt: nowIso() };
+    this.notes.set(id, kept);
+    this.emit();
+    this.dirty.add(id);
+    await this.enqueueWrite(id);
+    return kept;
+  }
+
+  addFolderChain(folder) {
+    const parts = folder.split('/');
+    for (let i = 1; i <= parts.length; i += 1) this.folders.add(parts.slice(0, i).join('/'));
+  }
+
+  // Move notes to new paths, on disk and in links. `moves`: [{ id, path }].
+  // Links that pointed at a moved note and would no longer find it are
+  // rewritten to its new name.
+  async relocateNotes(moves) {
+    const before = createLinkResolver(this.list);
+    const movedIds = new Set(moves.map((move) => move.id));
+    for (const { id } of moves) await this.flushNote(id);
+    for (const { id, path } of moves) {
+      const note = this.get(id);
+      if (!note || pathKey(note.path) === pathKey(path) && note.path === path) continue;
+      if (!note.scratch) await backend.move(this.vault.id, note.path, path);
+      this.written.delete(pathKey(note.path));
+      this.notes.set(id, { ...note, path, ...noteLocation(path) });
+    }
+    this.cache = {};
+    const after = createLinkResolver(this.list);
+    const list = this.list;
+    for (const note of list) {
+      if (note.scratch) continue;
+      const content = retargetLinks(note.content, (target) => {
+        const old = before(target);
+        if (!old || !movedIds.has(old.id)) return null;
+        if (after(target)?.id === old.id) return null;
+        const moved = this.get(old.id);
+        return linkTextFor(moved, list) || null;
+      });
+      if (content !== note.content) {
+        this.notes.set(note.id, { ...this.get(note.id), content });
+        this.scheduleSave(note.id, 0);
+      }
+    }
+    this.emit();
+  }
+
+  async renameNote(id, title) {
+    const note = this.get(id);
+    const clean = String(title ?? '').trim();
+    if (!note || !clean || clean === note.title) return note;
+    if (note.scratch) {
+      this.notes.set(id, { ...note, title: clean });
+      this.emit();
+      return this.get(id);
+    }
+    const wanted = notePathFor(note.folder, clean);
+    const taken = this.takenPaths();
+    taken.delete(pathKey(note.path));
+    if (taken.has(pathKey(wanted))) throw new Error(`“${clean}” already exists in this folder`);
+    await this.relocateNotes([{ id, path: wanted }]);
+    return this.get(id);
+  }
+
+  async moveNote(id, folder) {
+    const note = this.get(id);
+    if (!note || note.folder === folder) return;
+    const target = this.freeNotePath(folder, note.title, id);
+    if (folder) {
+      this.addFolderChain(folder);
+      await backend.mkdir(this.vault.id, folder);
+    }
+    await this.relocateNotes([{ id, path: target }]);
+  }
+
+  async duplicateNote(id) {
+    const note = this.get(id);
+    if (!note) return null;
+    return this.createNote({ folder: note.folder, title: `${note.title} copy`, content: note.content });
+  }
+
+  // To the vault's .trash. Returns an undo function.
+  async deleteNote(id) {
+    const note = this.get(id);
+    if (!note) return null;
+    const timer = this.timers.get(id);
+    if (timer) clearTimeout(timer.timer);
+    this.timers.delete(id);
+    this.dirty.delete(id);
+    await this.queue;
+    this.notes.delete(id);
+    this.emit();
+    if (note.scratch) return async () => this.addScratch(note);
+    const trashed = await backend.trash(this.vault.id, note.path);
+    this.written.delete(pathKey(note.path));
+    return async () => {
+      const path = this.freeNotePath(note.folder, note.title);
+      await backend.restore(this.vault.id, trashed, path);
+      this.notes.set(note.id, { ...note, path, ...noteLocation(path) });
+      this.written.set(pathKey(path), encodeNoteFile(note, note.content));
+      this.emit();
+      return this.get(note.id);
+    };
+  }
+
+  // ---- Folders --------------------------------------------------------------------
+
+  async createFolder(parent, name) {
+    const folderName = safePathSegment(name, 'New folder');
+    const taken = this.takenPaths();
+    let path = joinPath(parent, folderName);
+    for (let n = 1; taken.has(pathKey(path)); n += 1) path = joinPath(parent, `${folderName} ${n}`);
+    await backend.mkdir(this.vault.id, path);
+    this.addFolderChain(path);
+    this.emit();
+    return path;
+  }
+
+  notesIn(folder) {
+    const prefix = `${pathKey(folder)}/`;
+    return this.list.filter((note) => !note.scratch && pathKey(note.path).startsWith(prefix));
+  }
+
+  // Rename or move a folder to `target` (its full new path).
+  async moveFolder(folder, target) {
+    if (pathKey(folder) === pathKey(target) && folder === target) return folder;
+    if (pathKey(target).startsWith(`${pathKey(folder)}/`)) throw new Error('A folder can’t go inside itself');
+    const taken = this.takenPaths();
+    if (pathKey(folder) !== pathKey(target) && taken.has(pathKey(target))) throw new Error('Something with that name already exists');
+    const inside = this.notesIn(folder);
+    for (const note of inside) await this.flushNote(note.id);
+    const before = createLinkResolver(this.list);
+    await backend.move(this.vault.id, folder, target);
+    const rebase = (path) => target + path.slice(folder.length);
+    for (const note of inside) {
+      this.written.delete(pathKey(note.path));
+      const path = rebase(note.path);
+      this.notes.set(note.id, { ...note, path, ...noteLocation(path) });
+    }
+    const prefix = `${pathKey(folder)}/`;
+    this.folders = new Set([...this.folders].map((f) => (pathKey(f) === pathKey(folder) || pathKey(f).startsWith(prefix) ? rebase(f) : f)));
+    this.addFolderChain(target);
+    this.files = new Set([...this.files].map((f) => (pathKey(f).startsWith(prefix) ? rebase(f) : f)));
+    this.cache = {};
+    // Path-style links into the folder follow it.
+    const after = createLinkResolver(this.list);
+    const movedIds = new Set(inside.map((note) => note.id));
+    const list = this.list;
+    for (const note of list) {
+      if (note.scratch) continue;
+      const content = retargetLinks(note.content, (t) => {
+        const old = before(t);
+        if (!old || !movedIds.has(old.id) || after(t)?.id === old.id) return null;
+        return linkTextFor(this.get(old.id), list) || null;
+      });
+      if (content !== note.content) {
+        this.notes.set(note.id, { ...this.get(note.id), content });
+        this.scheduleSave(note.id, 0);
+      }
+    }
+    this.emit();
+    return target;
+  }
+
+  async renameFolder(folder, name) {
+    const target = joinPath(parentPath(folder), safePathSegment(name, 'Folder'));
+    return this.moveFolder(folder, target);
+  }
+
+  // The folder and everything in it to .trash. Returns an undo function.
+  async deleteFolder(folder) {
+    const inside = this.notesIn(folder);
+    for (const note of inside) {
+      const timer = this.timers.get(note.id);
+      if (timer) clearTimeout(timer.timer);
+      this.timers.delete(note.id);
+      this.dirty.delete(note.id);
+    }
+    await this.queue;
+    const trashed = await backend.trash(this.vault.id, folder);
+    const prefix = `${pathKey(folder)}/`;
+    const removedFolders = [...this.folders].filter((f) => pathKey(f) === pathKey(folder) || pathKey(f).startsWith(prefix));
+    for (const note of inside) this.notes.delete(note.id);
+    for (const f of removedFolders) this.folders.delete(f);
+    this.emit();
+    return async () => {
+      await backend.restore(this.vault.id, trashed, folder);
+      for (const note of inside) this.notes.set(note.id, note);
+      for (const f of removedFolders) this.folders.add(f);
+      this.emit();
+    };
+  }
+
+  // ---- Attachments ----------------------------------------------------------------
+
+  // Save bytes as an attachment (attachments/<name>, numbered if taken).
+  // Returns its vault path.
+  async saveAttachment(name, bytes) {
+    const fileName = safePathSegment(name || 'attachment', 'attachment');
+    const path = await backend.writeBytes(this.vault.id, joinPath(ATTACHMENTS_DIR, fileName), bytes);
+    this.files.add(path);
+    this.addFolderChain(ATTACHMENTS_DIR);
+    this.emit();
+    return path;
+  }
+
+  async importAttachments() {
+    const paths = await backend.importFiles(this.vault.id, ATTACHMENTS_DIR);
+    paths.forEach((path) => this.files.add(path));
+    if (paths.length) {
+      this.addFolderChain(ATTACHMENTS_DIR);
+      this.emit();
+    }
+    return paths;
+  }
+
+  hasFile(path) {
+    const key = pathKey(path);
+    for (const file of this.files) if (pathKey(file) === key) return true;
+    return false;
+  }
+
+  // ---- Folder tree ---------------------------------------------------------------
+
+  // { folders: Map<path, { path, name, children: [paths], notes: [notes] }> }
+  get tree() {
+    if (!this.cache.tree) {
+      const nodes = new Map();
+      const node = (path) => {
+        if (!nodes.has(path)) nodes.set(path, { path, name: baseName(path), folders: [], notes: [] });
+        return nodes.get(path);
+      };
+      node('');
+      const allFolders = new Set(this.folders);
+      for (const note of this.list) {
+        if (!note.scratch && note.folder) {
+          const parts = note.folder.split('/');
+          for (let i = 1; i <= parts.length; i += 1) allFolders.add(parts.slice(0, i).join('/'));
+        }
+      }
+      for (const folder of [...allFolders].sort((a, b) => a.localeCompare(b))) {
+        const parent = node(parentPath(folder));
+        const child = node(folder);
+        if (!parent.folders.includes(child)) parent.folders.push(child);
+      }
+      for (const note of this.list) {
+        if (note.scratch) node('').notes.push(note);
+        else node(note.folder).notes.push(note);
+      }
+      this.cache.tree = nodes;
+    }
+    return this.cache.tree;
+  }
+}

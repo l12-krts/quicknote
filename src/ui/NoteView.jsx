@@ -1,0 +1,185 @@
+// One note: its title (renaming it renames the file), the editor, the notes
+// that link here, and a quiet status line (save state, word count).
+import React, { forwardRef, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Editor from '../editor/Editor.jsx';
+import { plainText } from '../lib/search.js';
+import { extractLinks } from '../lib/wikiLinks.js';
+import { IconChevronRight, IconScratch } from './icons.js';
+
+function TitleField({ note, onRename, onFocusEditor, titleRef }) {
+  const [value, setValue] = useState(note.title);
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (!editing.current) setValue(note.title);
+  }, [note.title, note.id]);
+
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.style.height = '0px';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
+  const inFlight = useRef(null);
+  const commit = async () => {
+    editing.current = false;
+    const clean = value.replace(/\s+/g, ' ').trim();
+    if (inFlight.current === clean) return;
+    if (!clean || clean === note.title) {
+      setValue(note.title);
+      return;
+    }
+    inFlight.current = clean;
+    const ok = await onRename(clean);
+    inFlight.current = null;
+    if (!ok) setValue(note.title);
+  };
+
+  return (
+    <textarea
+      ref={titleRef}
+      className="note-title"
+      rows={1}
+      value={value}
+      placeholder="Untitled"
+      spellCheck={false}
+      aria-label="Note title"
+      onFocus={() => {
+        editing.current = true;
+      }}
+      onChange={(event) => setValue(event.target.value.replace(/[\r\n]+/g, ''))}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        const el = event.currentTarget;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit();
+          onFocusEditor('start');
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          editing.current = false;
+          setValue(note.title);
+          requestAnimationFrame(() => onFocusEditor());
+        } else if ((event.key === 'ArrowDown' && el.selectionStart === el.value.length) || (event.key === 'ArrowRight' && el.selectionStart === el.value.length && el.selectionEnd === el.value.length)) {
+          event.preventDefault();
+          commit();
+          onFocusEditor('start');
+        }
+      }}
+    />
+  );
+}
+
+function backlinkContext(source, target) {
+  for (const link of extractLinks(source.content)) {
+    if (!link.target || !target(link.target)) continue;
+    const start = source.content.lastIndexOf('\n', link.from - 1) + 1;
+    let end = source.content.indexOf('\n', link.to);
+    if (end === -1) end = source.content.length;
+    const text = plainText(source.content.slice(start, end)).trim();
+    return text.length > 180 ? `${text.slice(0, 180)}…` : text;
+  }
+  return '';
+}
+
+function Backlinks({ note, store, onOpen }) {
+  const [open, setOpen] = useState(true);
+  const links = store.backlinks(note.id);
+  if (!links.length || note.scratch) return null;
+  const isTarget = (target) => store.resolve(target)?.id === note.id;
+  return (
+    <section className={`backlinks${open ? ' is-open' : ''}`}>
+      <button type="button" className="backlinks-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <IconChevronRight className="backlinks-chevron" aria-hidden="true" />
+        {links.length} linked {links.length === 1 ? 'mention' : 'mentions'}
+      </button>
+      {open && (
+        <ul className="backlinks-list">
+          {links.map((source) => (
+            <li key={source.id}>
+              <button type="button" className="backlink" onClick={() => onOpen(source.id)}>
+                <span className="backlink-title">{source.title}</span>
+                <span className="backlink-context">{backlinkContext(source, isTarget)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function countWords(text) {
+  const plain = plainText(text);
+  const words = plain.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu);
+  return { words: words ? words.length : 0, chars: plain.replace(/\s/g, '').length };
+}
+
+function SaveState({ saveState, scratch, onKeep }) {
+  if (scratch) {
+    return (
+      <span className="status-item">
+        <IconScratch aria-hidden="true" /> Scratchpad · not saved
+        <button type="button" className="status-link" onClick={onKeep}>Keep as note</button>
+      </span>
+    );
+  }
+  if (saveState.error) return <span className="status-item is-error">Couldn’t save · retrying</span>;
+  if (saveState.pending) return <span className="status-item">Saving…</span>;
+  return <span className="status-item is-quiet">Saved</span>;
+}
+
+const NoteView = forwardRef(function NoteView({ note, store, settings, context, onDocChange, onRename, onOpen, onKeepScratch, saveState }, ref) {
+  const editorRef = useRef(null);
+  const titleRef = useRef(null);
+  const scrollRef = useRef(null);
+  const deferred = useDeferredValue(note.content);
+  const counts = useMemo(() => countWords(deferred), [deferred]);
+
+  useImperativeHandle(ref, () => ({
+    focusEditor(where) {
+      editorRef.current?.focus(where);
+    },
+    focusTitle(select = false) {
+      const el = titleRef.current;
+      if (!el) return false;
+      el.focus();
+      if (select) el.select();
+      else el.setSelectionRange(el.value.length, el.value.length);
+      return true;
+    },
+    get editor() {
+      return editorRef.current;
+    },
+    forget(id) {
+      editorRef.current?.forget(id);
+    }
+  }));
+
+  return (
+    <div className="note-view">
+      <div className="note-scroll" ref={scrollRef}>
+        <article className="note-column">
+          {note.scratch ? (
+            <div className="note-title is-static">{note.title}</div>
+          ) : (
+            <TitleField note={note} onRename={onRename} titleRef={titleRef} onFocusEditor={(where) => editorRef.current?.focus(where)} />
+          )}
+          <Editor ref={editorRef} note={note} settings={settings} context={context} onDocChange={onDocChange} />
+          <Backlinks note={note} store={store} onOpen={onOpen} />
+        </article>
+      </div>
+      <footer className="status-bar">
+        <SaveState saveState={saveState} scratch={note.scratch} onKeep={onKeepScratch} />
+        <span className="status-spacer" />
+        <span className="status-item is-quiet">
+          {counts.words.toLocaleString()} {counts.words === 1 ? 'word' : 'words'} · {counts.chars.toLocaleString()} characters
+        </span>
+      </footer>
+    </div>
+  );
+});
+
+export default NoteView;

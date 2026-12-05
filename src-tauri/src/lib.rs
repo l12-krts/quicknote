@@ -1,8 +1,12 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-use std::path::{Component, Path, PathBuf};
+mod vault;
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{Emitter, LogicalSize, Manager, Size, WebviewWindow};
-use tauri_plugin_opener::OpenerExt;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
+use vault::{join_relative, unique_path, write_atomic, VaultState};
 
 // Opens a temporary note that is never written to the vault.
 const SCRATCHPAD_ARG: &str = "--scratchpad";
@@ -13,9 +17,14 @@ const SCRATCHPAD_ARG: &str = "--scratchpad";
 #[derive(Default)]
 struct PendingScratchpad(AtomicBool);
 
-#[derive(serde::Serialize)]
+#[derive(Serialize)]
 struct LaunchOptions {
     scratchpad: bool,
+    platform: &'static str,
+}
+
+fn err<E: ToString>(error: E) -> String {
+    error.to_string()
 }
 
 // How this process was launched, plus a pending `--scratchpad` relaunch (taken,
@@ -27,206 +36,188 @@ fn launch_options(pending: tauri::State<'_, PendingScratchpad>) -> LaunchOptions
     let launched = std::env::args_os().any(|arg| arg == SCRATCHPAD_ARG);
     LaunchOptions {
         scratchpad: launched || relaunched,
+        platform: std::env::consts::OS,
     }
 }
 
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) {
+fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+// ---- App configuration (settings, themes, workspace) ---------------------------
+
+const CONFIG_FILES: &[&str] = &["settings.json", "themes.json", "workspace.json"];
+
+fn config_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    if !CONFIG_FILES.contains(&name) {
+        return Err("Unknown config file".to_string());
+    }
+    Ok(app.path().app_config_dir().map_err(err)?.join(name))
+}
+
+// A config file's text, or None. Settings and themes used to live in the old
+// AppData vault; they are read from there until first written here.
 #[tauri::command]
-fn open_notes_folder(app: tauri::AppHandle) -> Result<(), String> {
-    println!("Quicknote: Opening notes folder");
-    let notes_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("vault")
-        .join("notes");
-
-    std::fs::create_dir_all(&notes_dir).map_err(|error| error.to_string())?;
-
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(&notes_dir)
-            .spawn()
-            .map_err(|error| error.to_string())?;
+fn config_read(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    let path = config_file(&app, &name)?;
+    if let Ok(text) = fs::read_to_string(&path) {
+        return Ok(Some(text));
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(&notes_dir)
-            .spawn()
-            .map_err(|error| error.to_string())?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(&notes_dir)
-            .spawn()
-            .map_err(|error| error.to_string())?;
-    }
-
-    Ok(())
+    let legacy = app.path().app_data_dir().map_err(err)?.join("vault").join(&name);
+    Ok(fs::read_to_string(legacy).ok())
 }
 
-// The attachment types `open_asset` hands to their default app. Anything else
-// (programs, scripts, shortcuts, unknown types) is only shown in its folder: a
-// file copied into the vault has lost its Mark-of-the-Web, so nothing would
-// warn before it ran. This list alone decides; the frontend just asks.
-const OPENABLE_EXTENSIONS: &[&str] = &[
-    "pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico", "mp3", "wav", "flac",
-    "ogg", "m4a", "aac", "mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi", "txt", "md", "csv",
-    "json", "log", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odf",
-];
-
-const NOT_AN_ATTACHMENT: &str = "Only attachments inside the vault can be opened";
-
-// Whether `path` names something inside `dir`, by name only (letter case
-// ignored, nothing on disk is touched).
-fn starts_with_ignoring_case(path: &Path, dir: &Path) -> bool {
-    let mut components = path.components();
-    dir.components().all(|expected| {
-        components.next().map_or(false, |actual| {
-            actual.as_os_str().to_string_lossy().to_lowercase()
-                == expected.as_os_str().to_string_lossy().to_lowercase()
-        })
-    })
-}
-
-// A note's attachment: a file inside a `<title>.assets` folder of the vault.
-// Returns its canonical path and the same file under the notes folder as the
-// app names it (on Windows the canonical form is a `\\?\` path, which the
-// shell doesn't always accept), or NOT_AN_ATTACHMENT.
-fn vault_attachment(app: &tauri::AppHandle, path: &str) -> Result<(PathBuf, PathBuf), String> {
-    let notes_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("vault")
-        .join("notes");
-    // By name first, so a path somewhere else (a network share, say) is never
-    // even touched; the canonical check below is the one that decides.
-    if !starts_with_ignoring_case(Path::new(path), &notes_dir) {
-        return Err(NOT_AN_ATTACHMENT.to_string());
-    }
-    // Both canonical: `..`, symlinks, letter case and (on Windows) short names
-    // and trailing dots are resolved before comparing.
-    let canonical_notes = std::fs::canonicalize(&notes_dir).map_err(|error| error.to_string())?;
-    let canonical_file = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
-    let relative = canonical_file
-        .strip_prefix(&canonical_notes)
-        .map_err(|_| NOT_AN_ATTACHMENT.to_string())?;
-    let in_assets_folder = relative.parent().map_or(false, |folders| {
-        folders.components().any(|component| {
-            matches!(component, Component::Normal(name) if name.to_string_lossy().ends_with(".assets"))
-        })
-    });
-    if !in_assets_folder {
-        return Err(NOT_AN_ATTACHMENT.to_string());
-    }
-    let target = notes_dir.join(relative);
-    Ok((canonical_file, target))
-}
-
-// Open a note's attachment (see vault_attachment) with its default app when
-// its type is on OPENABLE_EXTENSIONS, else show it in its folder. Returns
-// "opened" or "revealed". The webview has no `opener:allow-open-path`
-// permission, so this command is the only way it can open a file: a script
-// that got into the page can't launch what it wrote.
 #[tauri::command]
-async fn open_asset(app: tauri::AppHandle, path: String) -> Result<&'static str, String> {
-    let (canonical_file, target) = vault_attachment(&app, &path)?;
+fn config_write(app: AppHandle, name: String, text: String) -> Result<(), String> {
+    write_atomic(&config_file(&app, &name)?, text.as_bytes())
+}
 
-    // Judged by the file as it is on disk (the canonical name).
-    let openable = canonical_file.is_file()
-        && canonical_file
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map_or(false, |extension| {
-                OPENABLE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+// ---- The pre-3.1 vault (AppData/vault/notes), moved into a vault on first run ---
+
+#[derive(Serialize)]
+struct LegacyFile {
+    path: String,
+    size: u64,
+}
+
+fn legacy_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(err)?.join("vault").join("notes"))
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Vec<LegacyFile>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.path().symlink_metadata() else { continue };
+        if meta.is_dir() {
+            walk(root, &entry.path(), out);
+        } else if meta.is_file() {
+            let rel = entry.path().strip_prefix(root).map(|p| {
+                p.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
             });
-
-    if openable {
-        let target = target
-            .into_os_string()
-            .into_string()
-            .map_err(|_| "The attachment's path is not valid Unicode".to_string())?;
-        app.opener()
-            .open_path(target, None::<&str>)
-            .map_err(|error| error.to_string())?;
-        Ok("opened")
-    } else {
-        app.opener()
-            .reveal_item_in_dir(&target)
-            .map_err(|error| error.to_string())?;
-        Ok("revealed")
+            if let Ok(path) = rel {
+                if !path.ends_with(".qn-tmp") {
+                    out.push(LegacyFile { path, size: meta.len() });
+                }
+            }
+        }
     }
 }
 
-// Show a note's attachment selected in its folder (the editor's "show in
-// folder" / Ctrl+Shift+O), for exactly what `open_asset` accepts. The webview
-// has no `opener:allow-reveal-item-in-dir`: that command canonicalizes any
-// path it's given, and for a UNC path Windows then contacts the host.
+// Every file of the old vault (notes and their `.assets`), or [] if there is none.
 #[tauri::command]
-async fn reveal_asset(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let (_, target) = vault_attachment(&app, &path)?;
-    app.opener()
-        .reveal_item_in_dir(&target)
-        .map_err(|error| error.to_string())
+fn legacy_list(app: AppHandle) -> Result<Vec<LegacyFile>, String> {
+    let root = legacy_dir(&app)?;
+    let mut out = Vec::new();
+    if root.is_dir() {
+        walk(&root, &root, &mut out);
+    }
+    Ok(out)
 }
 
-const BASELINE_MONITOR_WIDTH: f64 = 1920.0;
-const BASELINE_MONITOR_HEIGHT: f64 = 1080.0;
-const BASELINE_WINDOW_WIDTH: f64 = 400.0;
-const BASELINE_WINDOW_HEIGHT: f64 = 300.0;
-const WINDOW_SCALE_BOOST: f64 = 1.5;
-
-#[cfg(target_os = "linux")]
-fn gtk_scale_factor() -> f64 {
-    ["GTK_SCALE", "GDK_SCALE"]
-        .iter()
-        .filter_map(|key| std::env::var(key).ok())
-        .filter_map(|value| value.parse::<f64>().ok())
-        .find(|value| *value > 0.0)
-        .unwrap_or(1.0)
+#[tauri::command]
+fn legacy_read(app: AppHandle, path: String) -> Result<String, String> {
+    let file = join_relative(&legacy_dir(&app)?, &path)?;
+    let bytes = fs::read(file).map_err(err)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-#[cfg(not(target_os = "linux"))]
-fn gtk_scale_factor() -> f64 {
-    1.0
-}
-
-fn startup_window_size(window: &WebviewWindow) -> (f64, f64) {
-    println!("Quicknote: Set window size");
-    let Some(monitor) = window.current_monitor().ok().flatten() else {
-        return (BASELINE_WINDOW_WIDTH, BASELINE_WINDOW_HEIGHT);
+// Copy an old attachment into vault `id` at `to` (a taken name gets a number).
+// Returns the vault path it was copied to.
+#[tauri::command]
+fn legacy_copy(app: AppHandle, state: tauri::State<'_, VaultState>, path: String, id: String, to: String) -> Result<String, String> {
+    let source = join_relative(&legacy_dir(&app)?, &path)?;
+    let root = {
+        let registry = state.registry.lock().map_err(err)?;
+        registry
+            .vaults
+            .iter()
+            .find(|v| v.id == id)
+            .map(|v| PathBuf::from(&v.path))
+            .ok_or("Unknown vault")?
     };
+    let target = unique_path(&join_relative(&root, &to)?);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(err)?;
+    }
+    fs::copy(&source, &target).map_err(err)?;
+    Ok(target
+        .strip_prefix(&root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default())
+}
 
-    let monitor_size = monitor.size();
-    let monitor_scale = monitor.scale_factor().max(1.0);
-    let gtk_scale = gtk_scale_factor();
+// Once everything was copied: the old notes folder is renamed out of the way
+// (kept as a backup, never deleted), so the move doesn't run again.
+#[tauri::command]
+fn legacy_finish(app: AppHandle) -> Result<String, String> {
+    let root = legacy_dir(&app)?;
+    if !root.exists() {
+        return Ok(String::new());
+    }
+    let backup = unique_path(&root.with_file_name("notes-moved-to-vault"));
+    fs::rename(&root, &backup).map_err(err)?;
+    Ok(backup.to_string_lossy().into_owned())
+}
 
-    // Convert to logical pixels, then compensate for explicit GTK scaling.
-    let monitor_logical_width = (monitor_size.width as f64 / monitor_scale) / gtk_scale;
-    let monitor_logical_height = (monitor_size.height as f64 / monitor_scale) / gtk_scale;
+// ---- Markdown import / export ---------------------------------------------------
 
-    // Keep 1080p and 4K (at 2x scaling) visually equivalent, while shrinking on small screens.
-    let monitor_fit = (monitor_logical_width / BASELINE_MONITOR_WIDTH)
-        .min(monitor_logical_height / BASELINE_MONITOR_HEIGHT)
-        .clamp(0.6, 1.0);
+#[derive(Serialize)]
+struct ImportedFile {
+    name: String,
+    text: String,
+}
 
-    let width = (BASELINE_WINDOW_WIDTH * monitor_fit * WINDOW_SCALE_BOOST)
-        .round()
-        .max(290.0);
-    let height = (BASELINE_WINDOW_HEIGHT * monitor_fit * WINDOW_SCALE_BOOST)
-        .round()
-        .max(220.0);
-    (width, height)
+async fn wait_for<T: Send + 'static>(rx: std::sync::mpsc::Receiver<T>) -> Result<Option<T>, String> {
+    tauri::async_runtime::spawn_blocking(move || rx.recv().ok())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn markdown_import(app: AppHandle) -> Result<Option<ImportedFile>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Import Markdown")
+        .add_filter("Markdown", &["md", "markdown", "txt"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    let Some(Some(path)) = wait_for(rx).await? else { return Ok(None) };
+    let bytes = fs::read(&path).map_err(err)?;
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Imported".to_string());
+    Ok(Some(ImportedFile { name, text: String::from_utf8_lossy(&bytes).into_owned() }))
+}
+
+#[tauri::command]
+async fn markdown_export(app: AppHandle, name: String, text: String) -> Result<bool, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Export Markdown")
+        .set_file_name(format!("{name}.md"))
+        .add_filter("Markdown", &["md"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.save_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    let Some(Some(path)) = wait_for(rx).await? else { return Ok(false) };
+    write_atomic(&path, text.as_bytes())?;
+    Ok(true)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -248,25 +239,63 @@ pub fn run() {
                 let _ = app.emit("quicknote://scratchpad", ());
             }
         }))
-        .manage(PendingScratchpad::default())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_fs::init()) // Register the FS plugin
+        .plugin(tauri_plugin_dialog::init())
+        .manage(PendingScratchpad::default())
+        .manage(VaultState::default())
         .setup(|app| {
-            println!("Quicknote: Backend is running"); // ADDED LINE
-            if let Some(window) = app.get_webview_window("main") {
-                let (width, height) = startup_window_size(&window);
-                let _ = window.set_size(Size::Logical(LogicalSize::new(width, height)));
-                let _ = window.center();
+            let handle = app.handle().clone();
+            let registry = vault::load_registry(&handle);
+            for vault in &registry.vaults {
+                vault::allow_assets(&handle, Path::new(&vault.path));
             }
-
+            if let Some(state) = app.try_state::<VaultState>() {
+                if let Ok(mut current) = state.registry.lock() {
+                    *current = registry;
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             launch_options,
             quit_app,
-            open_notes_folder,
-            open_asset,
-            reveal_asset
+            config_read,
+            config_write,
+            legacy_list,
+            legacy_read,
+            legacy_copy,
+            legacy_finish,
+            markdown_import,
+            markdown_export,
+            vault::vaults_list,
+            vault::vault_pick_folder,
+            vault::vault_add,
+            vault::vault_relocate,
+            vault::vault_remove,
+            vault::vault_rename,
+            vault::vault_set_last,
+            vault::vault_scan,
+            vault::vault_read_text,
+            vault::vault_write_text,
+            vault::vault_write_bytes,
+            vault::vault_mkdir,
+            vault::vault_exists,
+            vault::vault_move,
+            vault::vault_trash,
+            vault::vault_restore,
+            vault::vault_root_path,
+            vault::vault_open,
+            vault::vault_reveal,
+            vault::vault_import_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
