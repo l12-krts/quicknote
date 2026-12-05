@@ -15,7 +15,8 @@ import { lineBlocks } from './lineBlocks.js';
 import { codeHighlighting } from './theme.js';
 import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
 import { blockTrigger, completions } from './completions.js';
-import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, trailingLine } from './interactions.js';
+import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, symbolTags, trailingLine } from './interactions.js';
+import { blockMorph } from './blockMorph.js';
 
 const states = new Map(); // note id -> { state, scroll }
 
@@ -46,6 +47,8 @@ function createExtensions(ctx, compartments, onDocChange) {
     compartments.attributes.of(EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' })),
     compartments.trigger.of(triggerExtensions(':')),
     livePreview,
+    blockMorph,
+    symbolTags,
     completions,
     selectionToolbar,
     linkClicks,

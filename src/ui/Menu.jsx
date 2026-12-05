@@ -3,12 +3,28 @@
 // j/k with vim keys) move, Enter picks, Esc closes, typing jumps to an item.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Keys from './Keys.jsx';
 
 let openMenuSetter = null;
 
-// showMenu({ x, y } | DOMRect, items, { align }) — items:
-// { label, icon, shortcut, danger, disabled, checked, run } or 'separator'.
+// The last menu closed by pressing outside it. Pressing a dropdown's button
+// while its menu is open closes the menu on pointerdown; the click that
+// follows must not open it again, so the button works as a toggle.
+let lastDismiss = null; // { x, y, target, time }
+
+function reopensDismissed(anchor, options) {
+  if (!lastDismiss || Date.now() - lastDismiss.time > 600) return false;
+  const { x, y, target } = lastDismiss;
+  lastDismiss = null;
+  if (options.trigger) return options.trigger.contains(target);
+  if (!('width' in anchor)) return false;
+  return x >= anchor.left && x <= anchor.right && y >= anchor.top && y <= anchor.bottom;
+}
+
+// showMenu({ x, y } | DOMRect, items, { align, keyboard, minWidth, trigger }) — items:
+// { label, labelStyle, icon, shortcut, danger, disabled, checked, run } or 'separator'.
 export function showMenu(anchor, items, options = {}) {
+  if (reopensDismissed(anchor, options)) return;
   openMenuSetter?.({ anchor, items, options, key: Date.now() });
 }
 
@@ -57,7 +73,9 @@ function MenuSurface({ menu, onClose }) {
 
   useEffect(() => {
     const onPointer = (event) => {
-      if (!ref.current?.contains(event.target)) onClose();
+      if (ref.current?.contains(event.target)) return;
+      lastDismiss = { x: event.clientX, y: event.clientY, target: event.target, time: Date.now() };
+      onClose();
     };
     const onBlur = () => onClose();
     document.addEventListener('pointerdown', onPointer, true);
@@ -112,7 +130,10 @@ function MenuSurface({ menu, onClose }) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
-      style={position ? { left: position.x, top: position.y, transformOrigin: position.origin } : { left: -9999, top: -9999 }}
+      style={{
+        ...(position ? { left: position.x, top: position.y, transformOrigin: position.origin } : { left: -9999, top: -9999 }),
+        ...(menu.options.minWidth ? { minWidth: menu.options.minWidth } : null)
+      }}
     >
       {menu.items.map((item, index) => {
         if (!item) return null;
@@ -132,9 +153,9 @@ function MenuSurface({ menu, onClose }) {
             onClick={() => run(item)}
           >
             <span className="menu-icon">{Icon ? <Icon /> : item.checked ? <span className="menu-check" /> : null}</span>
-            <span className="menu-label">{item.label}</span>
+            <span className="menu-label" style={item.labelStyle}>{item.label}</span>
             {Icon && item.checked && <span className="menu-check is-trailing" aria-hidden="true" />}
-            {item.shortcut && <span className="menu-shortcut">{item.shortcut}</span>}
+            {item.shortcut && <Keys spec={item.shortcut} small className="menu-shortcut" />}
           </button>
         );
       })}

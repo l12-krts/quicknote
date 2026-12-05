@@ -1,4 +1,4 @@
-// QuickNote: loads settings and the vault list, then shows onboarding (first
+// Quicknote: loads settings and the vault list, then shows onboarding (first
 // run, or when no vault can be opened) or the workspace of the open vault.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './lib/backend.js';
@@ -11,10 +11,15 @@ import Toaster from './ui/Toaster.jsx';
 import Tooltip from './ui/Tooltip.jsx';
 import { MenuHost } from './ui/Menu.jsx';
 import { DialogHost } from './ui/Dialog.jsx';
-import { ResizeEdges } from './ui/TitleBar.jsx';
+import { detectPlatform, ResizeEdges, setShellPlatform } from './ui/TitleBar.jsx';
 import { setVaultIconChoices } from './ui/VaultIcon.jsx';
 
 const errorText = (error) => String(error?.message || error);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// How long closing the window waits for pending saves.
+const CLOSE_FLUSH_MS = 1500;
+// The incoming vault's fade over the outgoing one.
+const VAULT_FADE_MS = 180;
 
 // `quicknote --scratchpad`: the launch itself opens one scratch note; later
 // launches (forwarded by the single-instance plugin) each open another.
@@ -57,6 +62,10 @@ export default function App() {
   const [current, setCurrent] = useState(null); // open vault id
   const [mode, setMode] = useState(null); // null | 'first' | 'new' | 'pick'
   const [platform, setPlatform] = useState('');
+  // `quicknote --scratchpad` on a fresh start: one scratch note, no shell.
+  const [scratchMode, setScratchMode] = useState(false);
+  // The vault on screen while the next one loads underneath (no blank frame).
+  const [shown, setShown] = useState(null);
   const flushRef = useRef(null);
   const scratch = useMemo(createScratchChannel, []);
   const systemDark = useSystemDark();
@@ -86,8 +95,11 @@ export default function App() {
         }),
         backend.launchOptions().catch(() => ({}))
       ]);
-      setPlatform(launch?.platform || '');
-      scratch.setInitial(Boolean(launch?.scratchpad));
+      const os = detectPlatform(launch?.platform || '');
+      setShellPlatform(os);
+      setPlatform(os);
+      const scratchLaunch = Boolean(launch?.scratchpad) || new URLSearchParams(location.search).has('scratchpad');
+      setScratchMode(scratchLaunch);
       setVaultInfo(info);
       const usable = info.vaults.filter((vault) => vault.exists !== false);
       const last = usable.find((vault) => vault.id === info.last) || usable[0];
@@ -100,6 +112,7 @@ export default function App() {
       } else {
         setSettings({ ...loaded, onboarded: true });
         setCurrent(last.id);
+        setShown(last.id);
       }
     })();
   }, []);
@@ -127,13 +140,36 @@ export default function App() {
     };
   }, []);
 
-  // Save everything before the window closes.
+  // A later launch without --scratchpad wants the whole app.
   useEffect(() => {
     let unlisten = null;
     let alive = true;
-    const flush = () => flushRef.current?.();
+    backend.onActivate?.(() => setScratchMode(false))?.then?.((fn) => {
+      if (alive) unlisten = fn;
+      else fn?.();
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, []);
+
+  // Save everything before the window closes. The close always goes ahead:
+  // the saves get a moment, then the window goes (the handler returning lets
+  // Tauri destroy it). The backend also destroys it after a few seconds,
+  // should this page not answer at all.
+  useEffect(() => {
+    let unlisten = null;
+    let alive = true;
+    const flush = async () => {
+      try {
+        await flushRef.current?.();
+      } catch (error) {
+        console.error('[close] saving failed:', error);
+      }
+    };
     backend.window?.onCloseRequested?.(async () => {
-      await flush();
+      await Promise.race([flush(), wait(CLOSE_FLUSH_MS)]);
     })?.then?.((fn) => {
       if (alive) unlisten = fn;
       else fn?.();
@@ -156,6 +192,21 @@ export default function App() {
     setCurrent(id);
     backend.setLastVault(id).catch(() => {});
   }, []);
+
+  // Switching vaults keeps the outgoing workspace on screen while the
+  // incoming one loads underneath; once that has laid itself out it fades
+  // in over the outgoing one, which then goes.
+  const [readyId, setReadyId] = useState(null);
+  const onWorkspaceReady = useCallback((id) => setReadyId(id), []);
+  useEffect(() => {
+    if (!current || readyId !== current || shown === current) return undefined;
+    const timer = setTimeout(() => setShown(current), shown ? VAULT_FADE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [readyId, current, shown]);
+  // Onboarding replaces the workspace: nothing to keep on screen after it.
+  useEffect(() => {
+    if (mode) setShown(null);
+  }, [mode]);
 
   const app = useMemo(() => ({
     registerFlush(fn) {
@@ -206,6 +257,8 @@ export default function App() {
   }
 
   const vault = vaultInfo.vaults.find((item) => item.id === current);
+  const outgoing = shown && shown !== current ? vaultInfo.vaults.find((item) => item.id === shown) : null;
+  const layers = vault ? [...(outgoing ? [outgoing] : []), vault] : [];
 
   return (
     <>
@@ -224,16 +277,33 @@ export default function App() {
           }}
         />
       ) : (
-        <Workspace
-          key={vault.id}
-          vault={vault}
-          vaults={vaultInfo.vaults}
-          settings={settings}
-          update={update}
-          app={app}
-          platform={platform}
-          scratchRequests={scratch}
-        />
+        <div className="workspace-stack">
+          {layers.map((item) => {
+            const incoming = item.id === current;
+            const entering = incoming && Boolean(outgoing) && readyId !== current;
+            return (
+              <div
+                key={item.id}
+                className={`workspace-layer${entering ? ' is-entering' : ''}${incoming ? '' : ' is-leaving'}`}
+                {...(incoming ? {} : { inert: '' })}
+              >
+                <Workspace
+                  vault={item}
+                  vaults={vaultInfo.vaults}
+                  settings={settings}
+                  update={update}
+                  app={app}
+                  platform={platform}
+                  active={incoming}
+                  scratchMode={scratchMode && incoming}
+                  onExitScratch={() => setScratchMode(false)}
+                  onReady={() => onWorkspaceReady(item.id)}
+                  scratchRequests={scratch}
+                />
+              </div>
+            );
+          })}
+        </div>
       )}
       <ResizeEdges platform={platform} />
       <Toaster />

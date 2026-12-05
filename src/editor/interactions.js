@@ -3,8 +3,10 @@
 // become embeds), the formatting toolbar over a mouse selection, and the
 // keyboard shortcuts on top of CodeMirror's.
 import { StateEffect, StateField, EditorState, Prec } from '@codemirror/state';
+import { isolateHistory } from '@codemirror/commands';
 import { EditorView, keymap, showTooltip, ViewPlugin } from '@codemirror/view';
 import { completionStatus } from '@codemirror/autocomplete';
+import { syntaxTree } from '@codemirror/language';
 import { contextOf } from './context.js';
 import { ICONS } from './icons.js';
 import { livePreviewField } from './livePreview.js';
@@ -25,14 +27,20 @@ import {
 } from './commands.js';
 import { classifyUrl, MAX_ASSET_BYTES } from '../lib/contentConvert.js';
 import { markdownDestination } from '../lib/noteFile.js';
+import { symbolTagBefore } from '../lib/symbols.js';
+import { taskPrefixToDelete } from '../lib/taskLine.js';
+import { keyLabel, matches, SHORTCUTS } from '../lib/shortcuts.js';
 
 // ---- Links ---------------------------------------------------------------------
 
-// Whether the span around `pos` shows its syntax (the caret is in it): then a
-// click edits instead of following.
-function spanShown(view, pos) {
+// Whether the span around `pos` is being edited: it shows its syntax and the
+// caret is inside it (not just touching its edge, as right after typing
+// `[[Note]]`). Then a click edits instead of following.
+function spanEdited(view, pos) {
   const { groups } = view.state.field(livePreviewField);
-  return groups.some((group) => group.shown && pos >= group.from && pos <= group.to);
+  const { ranges } = view.state.selection;
+  return groups.some((group) => group.shown && pos >= group.from && pos <= group.to
+    && ranges.some((range) => range.to > group.from && range.from < group.to));
 }
 
 export const linkClicks = EditorView.domEventHandlers({
@@ -58,8 +66,9 @@ export const linkClicks = EditorView.domEventHandlers({
     } catch {
       return false;
     }
-    if (!mod && view.hasFocus && spanShown(view, pos)) return false;
+    if (!mod && view.hasFocus && spanEdited(view, pos)) return false;
     event.preventDefault();
+    // A link to a note that doesn't exist yet creates it (openLink does).
     if (wiki) ctx.openLink?.(wiki.dataset.target);
     else if (link) ctx.openUrl?.(link.dataset.href);
     else if (tag) ctx.searchFor?.(tag.dataset.tag);
@@ -216,13 +225,13 @@ export const trailingLine = EditorState.transactionFilter.of((tr) => {
 const setToolbar = StateEffect.define();
 
 const TOOLBAR_ITEMS = [
-  { label: 'Bold', key: 'Ctrl+B', html: '<b>B</b>', run: toggleBold },
-  { label: 'Italic', key: 'Ctrl+I', html: '<i>I</i>', run: toggleItalic },
-  { label: 'Strikethrough', key: 'Ctrl+Shift+X', html: '<s>S</s>', run: toggleStrike },
-  { label: 'Highlight', key: 'Ctrl+Shift+H', html: '<span class="cm-toolbar-mark">H</span>', run: toggleHighlight },
-  { label: 'Code', key: 'Ctrl+E', html: '<span class="cm-toolbar-code">&lt;/&gt;</span>', run: toggleCode },
+  { label: 'Bold', command: 'bold', html: '<b>B</b>', run: toggleBold },
+  { label: 'Italic', command: 'italic', html: '<i>I</i>', run: toggleItalic },
+  { label: 'Strikethrough', command: 'strikethrough', html: '<s>S</s>', run: toggleStrike },
+  { label: 'Highlight', command: 'highlight', html: '<span class="cm-toolbar-mark">H</span>', run: toggleHighlight },
+  { label: 'Code', command: 'inlineCode', html: '<span class="cm-toolbar-code">&lt;/&gt;</span>', run: toggleCode },
   null,
-  { label: 'Link', key: 'Ctrl+K', html: ICONS.link, run: insertLink },
+  { label: 'Link', command: 'link', html: ICONS.link, run: insertLink },
   { label: 'Link to note', key: '[[', html: '<span class="cm-toolbar-code">[[ ]]</span>', run: insertWikiLink },
   { label: 'Heading', key: '', html: '<span class="cm-toolbar-h">H</span>', run: (view) => setHeading(view, 2) }
 ];
@@ -247,7 +256,8 @@ function toolbarTooltip(state) {
         button.type = 'button';
         button.className = 'cm-format-button';
         button.innerHTML = item.html;
-        button.title = item.key ? `${item.label} (${item.key})` : item.label;
+        const keys = item.command ? keyLabel(SHORTCUTS[item.command]) : item.key;
+        button.title = keys ? `${item.label} (${keys})` : item.label;
         button.setAttribute('aria-label', item.label);
         button.addEventListener('mousedown', (event) => {
           event.preventDefault();
@@ -351,40 +361,122 @@ function quoteEnter(continueQuote) {
   };
 }
 
-// Arrowing into a table puts the caret in its nearest cell.
-function arrowIntoTable(dir) {
+// Arrowing up or down onto a rendered block (math, an embed, a chart, a
+// table) goes into it, one block at a time: a table puts the caret in its
+// nearest cell, other blocks open their source with the caret on its first
+// line (going down) or last line (going up). CodeMirror's own vertical motion
+// would step over the whole block.
+function arrowIntoBlock(dir) {
   return (view) => {
-    const range = view.state.selection.main;
+    if (completionStatus(view.state) === 'active') return false;
+    const { state } = view;
+    if (state.selection.ranges.length > 1) return false;
+    const range = state.selection.main;
     if (!range.empty) return false;
+    const line = state.doc.lineAt(range.head);
     const next = view.moveVertically(range, dir > 0);
-    const { blocks } = view.state.field(livePreviewField);
-    const block = blocks.find((b) => b.kind === 'table' && next.head >= b.from && next.head <= b.to);
+    const { blocks } = state.field(livePreviewField);
+    let block = null;
+    for (const b of blocks) {
+      if (dir > 0 && b.from > line.to && b.from <= Math.max(next.head, line.to + 1) && (!block || b.from < block.from)) block = b;
+      if (dir < 0 && b.to < line.from && b.to >= Math.min(next.head, line.from - 1) && (!block || b.to > block.to)) block = b;
+    }
     if (!block) return false;
-    const controller = tableControllerNear(view, block.from);
-    if (!controller) return false;
-    controller.enter(dir < 0);
+    if (block.kind === 'table') {
+      const controller = tableControllerNear(view, block.from);
+      if (!controller) return false;
+      controller.enter(dir < 0);
+      return true;
+    }
+    view.dispatch({
+      selection: { anchor: dir > 0 ? block.from : block.to },
+      scrollIntoView: true,
+      userEvent: 'select'
+    });
     return true;
   };
+}
+
+// Backspace right after a task's `- [ ] ` removes the whole token, leaving
+// the text as a plain line (CodeMirror's Markdown Backspace would turn it into
+// indentation when the task continues a list).
+function deleteTaskToken(view) {
+  const { state } = view;
+  if (state.selection.ranges.length > 1 || !state.selection.main.empty) return false;
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  const token = taskPrefixToDelete(line.text, head - line.from);
+  if (!token) return false;
+  view.dispatch({
+    changes: { from: line.from + token.from, to: line.from + token.to },
+    selection: { anchor: line.from + token.from },
+    userEvent: 'delete.backward'
+  });
+  return true;
+}
+
+// `:name` then Space: the symbol (`:rightarrow ` → `→ `). The Space goes in
+// first as typed, then the tag is swapped in a step of its own, so Ctrl+Z
+// right after brings the tag back. Not inside code.
+export const symbolTags = EditorView.inputHandler.of((view, from, to, text, insert) => {
+  if (text !== ' ' || from !== to || view.state.selection.ranges.length > 1) return false;
+  const { state } = view;
+  const line = state.doc.lineAt(from);
+  const tag = symbolTagBefore(line.text.slice(0, from - line.from));
+  if (!tag) return false;
+  const tagFrom = line.from + tag.from;
+  if (inCode(state, tagFrom) || inCode(state, from)) return false;
+  view.dispatch(insert());
+  const spaceAt = view.state.doc.sliceString(from, from + 1) === ' ' ? from : -1;
+  if (spaceAt < 0 || view.state.doc.sliceString(tagFrom, from) !== `:${tag.name}`) return true;
+  view.dispatch({
+    changes: { from: tagFrom, to: from, insert: tag.symbol },
+    userEvent: 'input.symbol',
+    annotations: isolateHistory.of('full')
+  });
+  return true;
+});
+
+function inCode(state, pos) {
+  for (let node = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (/^(FencedCode|CodeBlock|InlineCode|CodeText|CodeMark|HTMLBlock|Comment)/.test(node.name)) return true;
+  }
+  return false;
+}
+
+const EDITOR_COMMANDS = {
+  bold: toggleBold,
+  italic: toggleItalic,
+  inlineCode: toggleCode,
+  strikethrough: toggleStrike,
+  highlight: toggleHighlight,
+  link: insertLink,
+  followLink: followLinkOrToggleTask,
+  heading1: (view) => setHeading(view, 1),
+  heading2: (view) => setHeading(view, 2),
+  heading3: (view) => setHeading(view, 3),
+  plainText: (view) => setHeading(view, 0)
+};
+
+function runEditorShortcut(view, event) {
+  if (event.type !== 'keydown' || !(event.ctrlKey || event.metaKey || event.altKey)) return false;
+  for (const [id, run] of Object.entries(EDITOR_COMMANDS)) {
+    if (matches(event, SHORTCUTS[id]) && run(view)) return true;
+  }
+  return false;
 }
 
 export function editorKeymap() {
   return [
     Prec.high(keymap.of([
-      { key: 'Mod-b', run: toggleBold },
-      { key: 'Mod-i', run: toggleItalic },
-      { key: 'Mod-e', run: toggleCode },
-      { key: 'Mod-Shift-x', run: toggleStrike },
-      { key: 'Mod-Shift-h', run: toggleHighlight },
-      { key: 'Mod-k', run: insertLink },
-      { key: 'Mod-Enter', run: followLinkOrToggleTask },
+      // Formatting keys come from Settings (SHORTCUTS is live), so they're
+      // matched per key press rather than fixed when the editor is made.
+      { any: (view, event) => runEditorShortcut(view, event) },
       { key: 'Enter', run: quoteEnter(false) },
       { key: 'Shift-Enter', run: quoteEnter(true) },
-      { key: 'Mod-Alt-1', run: (view) => setHeading(view, 1) },
-      { key: 'Mod-Alt-2', run: (view) => setHeading(view, 2) },
-      { key: 'Mod-Alt-3', run: (view) => setHeading(view, 3) },
-      { key: 'Mod-Alt-0', run: (view) => setHeading(view, 0) },
-      { key: 'ArrowDown', run: arrowIntoTable(1) },
-      { key: 'ArrowUp', run: arrowIntoTable(-1) },
+      { key: 'ArrowDown', run: arrowIntoBlock(1) },
+      { key: 'ArrowUp', run: arrowIntoBlock(-1) },
+      { key: 'Backspace', run: deleteTaskToken },
       { key: 'Tab', run: (view) => (inList(view.state) ? indentMore(view) : false) },
       { key: 'Shift-Tab', run: (view) => (inList(view.state) ? indentLess(view) : false) }
     ])),

@@ -1,4 +1,4 @@
-// Everything QuickNote asks of the operating system, in one place: the Tauri
+// Everything Quicknote asks of the operating system, in one place: the Tauri
 // commands of src-tauri (vaults, files, dialogs, the window) when running as
 // the app, or an in-memory stand-in when the UI runs in a plain browser
 // (`npm run dev`, UI tests), so every screen can be developed and checked
@@ -100,6 +100,12 @@ const tauriBackend = {
   async onScratchpad(callback) {
     if (!eventApi) eventApi = await import('@tauri-apps/api/event');
     return eventApi.listen('quicknote://scratchpad', callback);
+  },
+
+  // A later launch without --scratchpad (the app was brought to the front).
+  async onActivate(callback) {
+    if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+    return eventApi.listen('quicknote://activate', callback);
   }
 };
 
@@ -198,7 +204,7 @@ const mockBackend = {
     return delay({
       vaults: registry.vaults.map((vault) => ({ ...vault, exists: true })),
       last: registry.last,
-      default_path: '/home/you/Documents/QuickNote'
+      default_path: '/home/you/Documents/Quicknote'
     });
   },
   pickFolder() {
@@ -208,7 +214,7 @@ const mockBackend = {
   },
   addVault(name, useDefault = false) {
     const state = mockState();
-    const path = useDefault ? '/home/you/Documents/QuickNote' : state.picked;
+    const path = useDefault ? '/home/you/Documents/Quicknote' : state.picked;
     if (!path) return Promise.reject(new Error('No folder picked'));
     const existing = state.registry.vaults.find((vault) => vault.path === path);
     const vault = existing || { id: `v${now().toString(16)}`, name: name?.trim() || path.split('/').pop(), path };
@@ -386,7 +392,7 @@ function seedDemo(state) {
     files[path] = { text: header(`n-${path}`, daysAgo, extra) + text, mtime: Date.UTC(2026, 10, 30) - daysAgo * 86400000 };
   };
   add('Welcome.md', [
-    'QuickNote keeps your notes as **plain Markdown** files in a folder you choose. Link notes with [[Projects/Roadmap|wiki links]], press `Ctrl+P` for the command palette, and open the [[Ideas]] note to see backlinks.',
+    'Quicknote keeps your notes as **plain Markdown** files in a folder you choose. Link notes with [[Projects/Roadmap|wiki links]], press `Ctrl+P` for the command palette, and open the [[Ideas]] note to see backlinks.',
     '',
     'Type `:` at the start of a line to insert a block — a table, a callout, math, a chart.',
     '',

@@ -1,9 +1,12 @@
-// An open vault: the title bar, the dock (notes, files, outline, linked
-// mentions and graph as panels you can tab, split, drag, float and dock), and
-// the overlays (command palette, settings). Owns navigation (each note tab
-// keeps its own back/forward history), the actions every part of the
-// interface shares, and the global shortcuts.
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+// An open vault: the files column at the left (a fixed part of the window,
+// resized by its edge, sliding open and closed), the dock (notes, outline,
+// linked mentions and graph as panels you can tab, split, drag, float and
+// dock; its top tab bars are the window's top bar), and the overlays (command
+// palette, settings). Owns navigation (each note tab keeps its own
+// back/forward history), the actions every part of the interface shares, and
+// the global shortcuts. In scratchpad mode it is only a scratch note under a
+// small bar.
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { VaultStore } from '../state/vaultStore.js';
 import { backend } from '../lib/backend.js';
 import { loadWorkspace, saveWorkspace } from '../lib/settings.js';
@@ -11,12 +14,13 @@ import { joinPath, baseName, parentPath } from '../lib/noteFile.js';
 import { linkTextFor, noteLinkSuggestions } from '../lib/noteLinks.js';
 import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
-import { matches, SHORTCUTS } from '../lib/shortcuts.js';
+import { isBound, matches, SHORTCUTS } from '../lib/shortcuts.js';
 import { toast } from '../lib/toast.js';
 import { attachFiles } from '../editor/interactions.js';
-import TitleBar from './TitleBar.jsx';
-import Dock, { isNotePanel } from './Dock.jsx';
-import { draggedItem } from './Sidebar.jsx';
+import { MinimalBar, WindowEnd, WindowStart } from './TitleBar.jsx';
+import Dock, { isNotePanel, leaveTab } from './Dock.jsx';
+import NoteView from './NoteView.jsx';
+import Sidebar, { draggedItem } from './Sidebar.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import Settings from './Settings.jsx';
 import { promptDialog } from './Dialog.jsx';
@@ -27,27 +31,17 @@ const LAYOUT_VERSION = 1;
 const errorText = (error) => String(error?.message || error);
 const reducedMotion = () => document.documentElement.dataset.motion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-// Tweens a docked group's width (the files panel opening and closing). The
-// dock lays out on every step, as a CSS width transition would.
-function tweenWidth(group, from, to, done) {
-  if (reducedMotion() || from === to) {
-    group.api.setSize({ width: to });
-    done?.();
-    return;
-  }
-  const start = performance.now();
-  const duration = 220;
-  const ease = (t) => 1 - Math.pow(1 - t, 4);
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / duration);
-    group.api.setSize({ width: Math.round(from + (to - from) * ease(t)) });
-    if (t < 1) requestAnimationFrame(step);
-    else done?.();
-  };
-  requestAnimationFrame(step);
-}
+// The files column: its width limits, and the slide.
+const FILES_DEFAULT = 264;
+const FILES_MIN = 180;
+const FILES_MAX = 560;
+const NOTES_MIN = 280; // room the column always leaves for the dock
+const SLIDE_MS = 200;
+const easeOut = (t) => 1 - Math.pow(1 - t, 4); // close to --ease-out
+const filesLimit = () => Math.max(FILES_MIN, Math.min(FILES_MAX, window.innerWidth - NOTES_MIN));
+const clampFiles = (width) => Math.round(Math.max(FILES_MIN, Math.min(filesLimit(), width)));
 
-export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests }) {
+export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady }) {
   const store = useMemo(() => new VaultStore(vault), [vault.id]);
   useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.version);
   const [loaded, setLoaded] = useState(false);
@@ -66,16 +60,151 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const pending = useRef(null); // { id, view, timer }
   const attachView = useRef(null);
   const saved = useRef(null); // the workspace as loaded
-  // A stored width that would leave no room for notes (saved by an earlier
-  // version) falls back to the default.
-  const filesWidth = useRef(settings.sidebarWidth >= 160 && settings.sidebarWidth <= Math.max(320, window.innerWidth - 240) ? settings.sidebarWidth : 264);
-  // A width is worth remembering when it leaves room for notes beside it
-  // (with nothing else docked, the files panel briefly fills the window).
-  const recordFilesWidth = (group) => {
-    const total = dockRef.current?.width || 0;
-    if (group.width > 80 && (!total || group.width <= total - 240)) filesWidth.current = group.width;
+  const [dockReady, setDockReady] = useState(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const activeRef = useRef(foreground);
+  activeRef.current = foreground;
+  const scratchModeRef = useRef(scratchMode);
+  scratchModeRef.current = scratchMode;
+
+  // ---- The files column ---------------------------------------------------------
+  // Its width is set straight on the element, frame by frame while it slides,
+  // and the dock is laid out in the same frame (its own resize observer
+  // would lag a frame behind, showing a seam).
+
+  const appRef = useRef(null);
+  const columnRef = useRef(null);
+  const mainRef = useRef(null);
+  const startRef = useRef(null);
+  const endRef = useRef(null);
+  // How wide the top-right tab bar is (see sizeOf in Dock.jsx): search
+  // shrinks to an icon when it's narrow.
+  const [endSize, setEndSize] = useState(3);
+  // The width the column opens to (a stored width wider than the window
+  // allows, e.g. saved by an earlier version, is clamped).
+  const filesWidth = useRef(clampFiles(settings.sidebarWidth >= 120 ? settings.sidebarWidth : FILES_DEFAULT));
+  const shownWidth = useRef(settings.sidebarOpen ? filesWidth.current : 0); // its width on screen now
+  const startWidth = useRef(0); // the fixed top-left controls
+  const slideFrame = useRef(0);
+
+  const layoutDock = () => {
+    const dock = dockRef.current;
+    const el = mainRef.current;
+    if (dock && el && el.clientWidth > 0) dock.layout(el.clientWidth, el.clientHeight);
   };
-  const sliding = useRef(false); // the files panel is opening or closing
+
+  // The top-left tab bar starts after the fixed controls: what the column
+  // doesn't cover of them, it leaves as a gap (see .dock-start-inset).
+  const applyFilesWidth = (width) => {
+    shownWidth.current = width;
+    const column = columnRef.current;
+    if (column) column.style.width = `${width}px`;
+    const app = appRef.current;
+    app?.style.setProperty('--files-w', `${Math.max(width, Math.min(filesWidth.current, filesLimit()))}px`);
+    app?.style.setProperty('--start-gap', `${Math.max(0, startWidth.current - width)}px`);
+    layoutDock();
+  };
+
+  const slideFiles = (open) => {
+    cancelAnimationFrame(slideFrame.current);
+    const column = columnRef.current;
+    const from = shownWidth.current;
+    const to = open ? Math.min(filesWidth.current, filesLimit()) : 0;
+    const done = () => {
+      column?.classList.toggle('is-closed', !open);
+      column?.classList.remove('is-sliding');
+    };
+    column?.classList.remove('is-closed');
+    if (!column || reducedMotion() || from === to) {
+      applyFilesWidth(to);
+      done();
+      return;
+    }
+    column.classList.add('is-sliding');
+    // Interrupted midway, it carries on from where it is, in the time left.
+    const duration = SLIDE_MS * Math.min(1, Math.abs(to - from) / Math.max(1, filesWidth.current));
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / Math.max(60, duration));
+      applyFilesWidth(Math.round(from + (to - from) * easeOut(t)));
+      if (t < 1) slideFrame.current = requestAnimationFrame(step);
+      else done();
+    };
+    slideFrame.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(slideFrame.current), []);
+
+  // The fixed controls' widths (they differ by platform and font, and search
+  // shrinks to an icon): the tab bars leave them room.
+  useLayoutEffect(() => {
+    const start = startRef.current;
+    const end = endRef.current;
+    if (!start || !end) return undefined;
+    const measure = () => {
+      startWidth.current = Math.round(start.getBoundingClientRect().width);
+      const app = appRef.current;
+      app?.style.setProperty('--start-w', `${startWidth.current}px`);
+      app?.style.setProperty('--start-gap', `${Math.max(0, startWidth.current - shownWidth.current)}px`);
+      app?.style.setProperty('--end-w', `${Math.round(end.getBoundingClientRect().width)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(start);
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [scratchMode]);
+
+  useLayoutEffect(() => {
+    if (!scratchMode) applyFilesWidth(shownWidth.current);
+  }, [scratchMode]);
+
+  // The dock follows its area's size as soon as it changes (before the
+  // frame is painted).
+  useLayoutEffect(() => {
+    const el = mainRef.current;
+    if (!el || scratchMode) return undefined;
+    const observer = new ResizeObserver(() => layoutDock());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scratchMode, loaded]);
+
+  // A narrower window narrows the column (the stored width stays).
+  useEffect(() => {
+    const onResize = () => {
+      if (!settingsRef.current.sidebarOpen || slideFrame.current && columnRef.current?.classList.contains('is-sliding')) return;
+      const width = Math.min(filesWidth.current, filesLimit());
+      if (width !== shownWidth.current) applyFilesWidth(width);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Dragging the column's edge.
+  const onSashDown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const sash = event.currentTarget;
+    sash.setPointerCapture(event.pointerId);
+    const x = event.clientX;
+    const from = shownWidth.current;
+    columnRef.current?.classList.add('is-resizing');
+    const move = (e) => {
+      const width = clampFiles(from + e.clientX - x);
+      filesWidth.current = width;
+      applyFilesWidth(width);
+    };
+    const up = () => {
+      sash.removeEventListener('pointermove', move);
+      sash.removeEventListener('pointerup', up);
+      sash.removeEventListener('pointercancel', up);
+      columnRef.current?.classList.remove('is-resizing');
+      if (filesWidth.current !== settingsRef.current.sidebarWidth) update({ sidebarWidth: filesWidth.current });
+    };
+    sash.addEventListener('pointermove', move);
+    sash.addEventListener('pointerup', up);
+    sash.addEventListener('pointercancel', up);
+  };
 
   // ---- The current note tab ----------------------------------------------------------
 
@@ -159,7 +288,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     };
   }, [store]);
 
-  // Changes made outside QuickNote, picked up when the window comes back.
+  // Changes made outside Quicknote, picked up when the window comes back.
   useEffect(() => {
     const onFocus = () => {
       flushPending();
@@ -200,32 +329,20 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   const notePanelsShowing = (id) => (dockRef.current?.panels || []).filter((panel) => isNotePanel(panel) && panel.params?.noteId === id);
 
-  const filesGroup = () => dockRef.current?.getPanel('files')?.group || null;
-  const filesShown = () => {
-    const group = filesGroup();
-    return Boolean(group && group.api.isVisible);
-  };
+  const filesShown = () => Boolean(latest.current.settings?.sidebarOpen);
 
-  // A docked files panel keeps its width when other panels come and go.
-  const keepFilesWidth = () => {
-    const group = filesGroup();
-    if (sliding.current) return;
-    if (group && group.api.location.type === 'grid' && group.api.isVisible && group.width !== filesWidth.current) {
-      group.api.setSize({ width: filesWidth.current });
-    }
-  };
-
-  // A new note tab. Without a position it joins the other note tabs (or takes
-  // the place beside the files panel).
+  // A new note tab. Without a position it joins the other note tabs (or an
+  // empty group).
   const addNotePanel = (id, position) => {
     const dock = dockRef.current;
     const note = store.get(id);
     let where = position;
     if (!where) {
       const host = currentNotePanel()?.group
-        || dock.groups.find((group) => group.api.location.type === 'grid' && !group.panels.some((panel) => panel.id === 'files'));
+        || dock.groups.find((group) => group.api.location.type === 'grid' && !group.panels.length)
+        || dock.groups.find((group) => group.api.location.type === 'grid' && group.panels.some(isNotePanel));
       if (host) where = { referenceGroup: host };
-      else if (dock.getPanel('files')) where = { referencePanel: 'files', direction: 'right' };
+      else if (dock.groups.length) where = { direction: 'left' };
     }
     const panel = dock.addPanel({
       id: notePanelId(),
@@ -234,7 +351,6 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       params: { noteId: id, history: startHistory(id) },
       ...(where ? { position: where } : {})
     });
-    keepFilesWidth();
     return panel;
   };
 
@@ -342,76 +458,13 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     bump();
   };
 
-  // ---- The files panel --------------------------------------------------------------
+  // ---- The files column --------------------------------------------------------------
 
-  const addFilesPanel = () => {
-    const dock = dockRef.current;
-    const panel = dock.addPanel({
-      id: 'files',
-      component: 'files',
-      title: TOOL_PANELS.files.title,
-      renderer: 'onlyWhenVisible',
-      position: { direction: 'left' },
-      initialWidth: filesWidth.current
-    });
-    panel.group.api.setConstraints({ minimumWidth: 0 });
-    // Shown in its group, but the note keeps the focus.
-    const note = currentNotePanel();
-    if (note && note.group !== panel.group) note.api.setActive();
-    return panel;
-  };
-
-  // Opening and closing the files panel slides it (when it's docked alone
-  // at an edge); otherwise it simply comes and goes.
+  // The setting is the state; the column follows it (see the effect below).
   const setFilesOpen = (open) => {
-    const dock = dockRef.current;
-    if (!dock) return;
-    const panel = dock.getPanel('files');
-    if (open) {
-      if (!panel) {
-        const group = addFilesPanel().group;
-        if (group.api.location.type === 'grid') slide(group, 0, filesWidth.current);
-      } else if (!panel.group.api.isVisible) {
-        const group = panel.group;
-        group.api.setConstraints({ minimumWidth: 0 });
-        group.api.setVisible(true);
-        slide(group, 0, filesWidth.current);
-      } else {
-        panel.api.setActive();
-      }
-    } else if (panel) {
-      const group = panel.group;
-      const docked = group.api.location.type === 'grid' && dock.groups.filter((other) => other.api.location.type === 'grid').length > 1;
-      if (docked && group.panels.length === 1) {
-        if (!sliding.current) recordFilesWidth(group);
-        group.api.setConstraints({ minimumWidth: 0 });
-        slide(group, group.width, 0, () => {
-          group.api.setVisible(false);
-          currentNotePanel()?.api.setActive();
-        });
-      } else {
-        panel.api.close();
-      }
-    }
     if (latest.current.settings.sidebarOpen !== open) update({ sidebarOpen: open });
-    bump();
   };
-
-  // The neighbour beside the files panel takes (or gives) the width, as
-  // when its edge is dragged.
-  const slide = (group, from, to, done) => {
-    sliding.current = true;
-    group.api.setSize({ width: from });
-    tweenWidth(group, from, to, () => {
-      sliding.current = false;
-      done?.();
-    });
-  };
-
-  const revealFiles = () => {
-    if (!filesShown()) setFilesOpen(true);
-    else dockRef.current?.getPanel('files')?.api.setActive();
-  };
+  const revealFiles = () => setFilesOpen(true);
 
   // Outline, linked mentions, graph: toggled. The graph opens among the
   // notes; the others at the right edge, together.
@@ -424,6 +477,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     }
     const existing = dock.getPanel(kind);
     if (existing) {
+      flushPending();
       if (existing.api.isActive) existing.api.close();
       else existing.api.setActive();
       bump();
@@ -447,7 +501,6 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       ...(position ? { position } : {}),
       ...(kind === 'graph' ? {} : { initialWidth: 260 })
     });
-    keepFilesWidth();
     bump();
   };
 
@@ -458,38 +511,30 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     const width = Math.min(560, Math.max(320, Math.round((rect?.width || 900) * 0.45)));
     const height = Math.min(520, Math.max(260, Math.round((rect?.height || 600) * 0.7)));
     dock.addFloatingGroup(group, { width, height, position: { top: 48, right: 48 } });
-    keepFilesWidth();
     bump();
   };
 
-  // Back into the grid: the files panel to the left edge, anything else to
-  // the right of the notes.
+  // Back into the grid, to the right of the notes.
   const dockGroup = (group) => {
     const dock = dockRef.current;
     if (!dock) return;
     const grid = dock.groups.filter((other) => other !== group && other.api.location.type === 'grid');
     if (!grid.length) return;
-    const hasFiles = group.panels.some((panel) => panel.id === 'files');
-    if (hasFiles) {
-      const leftmost = [...grid].sort((a, b) => a.element.getBoundingClientRect().left - b.element.getBoundingClientRect().left)[0];
-      group.api.moveTo({ group: leftmost, position: 'left' });
-      requestAnimationFrame(keepFilesWidth);
-    } else {
-      const notes = currentNotePanel()?.group;
-      const target = notes && notes !== group && notes.api.location.type === 'grid' ? notes : grid[grid.length - 1];
-      group.api.moveTo({ group: target, position: 'right' });
-    }
+    const notes = currentNotePanel()?.group;
+    const target = notes && notes !== group && notes.api.location.type === 'grid' ? notes : grid[grid.length - 1];
+    group.api.moveTo({ group: target, position: 'right' });
     bump();
   };
 
   const closePanel = (panelId) => {
-    const panel = dockRef.current?.getPanel(panelId);
-    if (!panel) return;
     if (panelId === 'files') {
       setFilesOpen(false);
       return;
     }
+    const panel = dockRef.current?.getPanel(panelId);
+    if (!panel) return;
     flushPending();
+    leaveTab(panel);
     panel.api.close();
   };
 
@@ -508,28 +553,47 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   // ---- The dock's life --------------------------------------------------------------
 
   // With no note open there is still a place for notes, showing the empty
-  // state, so the files panel never takes the whole window.
+  // state, so a tool panel never takes the whole dock.
   const ensureNoteArea = (dock) => {
     if (dock.panels.some(isNotePanel)) return;
     if (dock.groups.some((group) => !group.panels.length && group.api.location.type === 'grid')) return;
-    const files = filesGroup();
-    if (files && files.api.location.type === 'grid') dock.addGroup({ referenceGroup: files, direction: 'right' });
-    else dock.addGroup({ direction: 'right' });
+    const grid = dock.groups.filter((group) => group.api.location.type === 'grid');
+    if (grid.length) dock.addGroup({ referenceGroup: grid[0], direction: 'left' });
+    else dock.addGroup();
+  };
+
+  // Layouts saved before the files panel left the dock carry it as a panel
+  // (and maybe a group of its own): it goes, and the column takes over.
+  const dropLegacyFiles = (dock) => {
+    const files = dock.getPanel('files');
+    if (!files) return;
+    const group = files.group;
+    files.api.close();
+    if (group && !group.panels.length && dock.groups.includes(group)) dock.removeGroup(group);
+  };
+
+  // A scratch note from scratchpad mode, carried into the full window.
+  const scratchIdRef = useRef(null);
+  const openCarriedScratch = (dock) => {
+    const id = scratchIdRef.current;
+    if (!id || !latest.current.store.get(id)) return;
+    if (dock.panels.some((panel) => isNotePanel(panel) && panel.params?.noteId === id)) return;
+    const host = currentNotePanel();
+    setCurrent(addNotePanel(id, host ? { referenceGroup: host.group } : undefined));
   };
 
   const defaultLayout = (dock) => {
     dock.clear();
-    if (latest.current.settings.sidebarOpen) addFilesPanel();
     const { store: s } = latest.current;
     const first = (saved.current?.openNote && s.get(saved.current.openNote)?.id) || s.list.find((note) => !note.scratch)?.id;
     if (first) setCurrent(addNotePanel(first));
     ensureNoteArea(dock);
-    keepFilesWidth();
   };
 
   const onReady = (dock) => {
     dockRef.current = dock;
     if (import.meta.env?.DEV) window.qnDock = dock; // for poking at in devtools
+    layoutDock();
     const s = latest.current.store;
     const layout = saved.current?.layoutVersion === LAYOUT_VERSION ? saved.current.layout : null;
     let restored = false;
@@ -542,6 +606,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       }
     }
     if (restored) {
+      dropLegacyFiles(dock);
       // Notes that went away while the app was closed (and scratchpads,
       // which aren't kept): their tabs move on or close.
       for (const panel of dock.panels.filter(isNotePanel)) {
@@ -553,16 +618,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
           panel.api.setTitle(s.get(next.stack[next.index]).title || 'Untitled');
         } else panel.api.close();
       }
-      const files = dock.getPanel('files');
-      if (files) {
-        files.group.api.setConstraints({ minimumWidth: 0 });
-        if (files.group.api.isVisible) recordFilesWidth(files.group);
-      }
-      if (latest.current.settings.sidebarOpen && !files) addFilesPanel();
-      if (latest.current.settings.sidebarOpen && files && !files.group.api.isVisible) files.group.api.setVisible(true);
-      if (!latest.current.settings.sidebarOpen && files?.group.api.isVisible) {
-        if (files.group.panels.length === 1 && files.group.api.location.type === 'grid') files.group.api.setVisible(false);
-        else files.api.close();
+      for (const group of [...dock.groups]) {
+        if (!group.panels.length) dock.removeGroup(group);
       }
       const current = saved.current?.currentPanel && dock.getPanel(saved.current.currentPanel);
       if (current && isNotePanel(current)) setCurrent(current);
@@ -571,16 +628,10 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         if (first) setCurrent(addNotePanel(first.id));
       }
       ensureNoteArea(dock);
-      keepFilesWidth();
     } else {
       defaultLayout(dock);
     }
-    if (scratchRequests?.takeInitial()) {
-      const note = createScratchNote();
-      s.addScratch({ ...note, path: '' });
-      const host = currentNotePanel();
-      setCurrent(addNotePanel(note.id, host ? { referenceGroup: host.group } : undefined));
-    }
+    openCarriedScratch(dock);
     currentNotePanel()?.api.setActive();
 
     dock.onDidActivePanelChange((event) => {
@@ -589,7 +640,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       bump();
     });
     // Emptied groups go, except one place for notes when none is open (it
-    // shows the empty state instead of the files panel taking the window).
+    // shows the empty state).
     const tidyGroups = () => {
       const anyNotes = dock.panels.some(isNotePanel);
       let kept = false;
@@ -601,10 +652,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         }
         dock.removeGroup(group);
       }
-      if (!anyNotes && !kept) {
-        ensureNoteArea(dock);
-        keepFilesWidth();
-      }
+      if (!anyNotes && !kept) ensureNoteArea(dock);
     };
     dock.onDidRemovePanel((panel) => {
       views.current.delete(panel.id);
@@ -613,33 +661,23 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         currentPanelRef.current = null;
         currentNotePanel();
       }
-      // Checked a moment later: a reset removes the files panel and adds it
-      // straight back.
-      if (panel.id === 'files') queueMicrotask(() => {
-        if (!dock.getPanel('files') && latest.current.settings.sidebarOpen) update({ sidebarOpen: false });
-      });
-      requestAnimationFrame(keepFilesWidth);
       bump();
     });
     dock.onDidMovePanel(() => queueMicrotask(tidyGroups));
-    dock.onDidAddPanel((panel) => {
-      if (panel.id === 'files') panel.group.api.setConstraints({ minimumWidth: 0 });
+    dock.onDidAddPanel(() => {
       queueMicrotask(tidyGroups);
       bump();
     });
     let timer = 0;
     dock.onDidLayoutChange(() => {
-      const group = filesGroup();
-      if (!sliding.current && group && group.api.location.type === 'grid' && group.api.isVisible) recordFilesWidth(group);
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        persist();
-        const width = Math.round(filesWidth.current);
-        if (width !== latest.current.settings.sidebarWidth && width >= 160) update({ sidebarWidth: width });
-      }, 400);
+      timer = setTimeout(persist, 400);
     });
     const first = currentNotePanel();
     if (first) pendingFocus.current = { panelId: first.id, select: false };
+    // Laid out at the column's current width before it's first shown.
+    layoutDock();
+    setDockReady(true);
     bump();
   };
 
@@ -669,7 +707,6 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     });
     panel.api.setActive();
     setCurrent(panel);
-    keepFilesWidth();
     bump();
   };
 
@@ -893,8 +930,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     split,
     closePanel,
     closeActive() {
-      let panel = dockRef.current?.activePanel;
-      if (panel?.id === 'files' && !filesShown()) panel = currentNotePanel();
+      const panel = dockRef.current?.activePanel || currentNotePanel();
       if (panel) closePanel(panel.id);
     },
     floatGroup,
@@ -911,11 +947,10 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       flushPending();
       const id = latest.current.activeId;
       dock.clear();
-      addFilesPanel();
       if (!latest.current.settings.sidebarOpen) update({ sidebarOpen: true });
       const first = (id && store.get(id) && id) || store.list.find((note) => !note.scratch)?.id;
       if (first) setCurrent(addNotePanel(first));
-      keepFilesWidth();
+      ensureNoteArea(dock);
       bump();
     },
     panelOpen: (kind) => (kind === 'files' ? filesShown() : Boolean(dockRef.current?.getPanel(kind))),
@@ -1011,14 +1046,17 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     // App shortcuts win over the editor's (CodeMirror binds Alt+arrows and
     // Ctrl+G itself), so they're handled on the way down.
     const onShortcut = (event) => {
-      if (blocked()) return;
+      // Not while another vault's workspace takes over, nor in scratchpad
+      // mode (no shell to drive).
+      if (!activeRef.current || scratchModeRef.current || blocked()) return;
       const a = actionsRef.current;
       const run = (fn) => {
         event.preventDefault();
         event.stopPropagation();
         fn();
       };
-      if (matches(event, SHORTCUTS.palette) || matches(event, 'Mod-o')) run(() => setPalette({ pages: [] }));
+      // SHORTCUTS is live: it holds the user's bindings from Settings.
+      if (matches(event, SHORTCUTS.palette) || (matches(event, 'Mod-o') && !isBound('Mod-o'))) run(() => setPalette({ pages: [] }));
       else if (matches(event, SHORTCUTS.commands)) run(() => setPalette({ pages: [{ id: 'commands', title: 'Commands', placeholder: 'Run a command…' }] }));
       else if (matches(event, SHORTCUTS.newNote)) run(() => a.newNote(null));
       else if (matches(event, SHORTCUTS.newTab)) run(() => a.newNote(null, 'Untitled', 'tab'));
@@ -1037,11 +1075,12 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       else if (matches(event, SHORTCUTS.pin) && latest.current.activeId) {
         const note = latest.current.store.get(latest.current.activeId);
         if (note && !note.scratch) run(() => a.pin(note.id, !note.pinned));
-      } else if (event.key === 'F2' && !event.target.closest?.('.tree') && latest.current.activeId) run(() => a.focusTitle(true));
+      } else if (matches(event, SHORTCUTS.rename) && !event.target.closest?.('.tree') && latest.current.activeId) run(() => a.focusTitle(true));
     };
     // Escape outside the editor and sidebar (which handle their own): back,
     // or to the sidebar when there's nowhere to go back to.
     const onEscape = (event) => {
+      if (!activeRef.current || scratchModeRef.current) return;
       if (event.key !== 'Escape' || event.defaultPrevented || blocked()) return;
       if (event.target.closest?.('.cm-editor, .sidebar, input, textarea, .graph-view, .menu, .dv-dockview')) return;
       event.preventDefault();
@@ -1058,6 +1097,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   // Mouse back/forward buttons.
   useEffect(() => {
     const onMouse = (event) => {
+      if (!activeRef.current || scratchModeRef.current) return;
       if (event.button === 3) {
         event.preventDefault();
         actionsRef.current.back();
@@ -1070,14 +1110,48 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     return () => window.removeEventListener('mouseup', onMouse);
   }, []);
 
-  // `quicknote --scratchpad` while running: a new scratch note.
-  useEffect(() => scratchRequests?.subscribe(() => actionsRef.current.newScratch()), [scratchRequests]);
+  // `quicknote --scratchpad` while running: a new scratch note (in
+  // scratchpad mode the window simply comes to the front).
+  useEffect(() => scratchRequests?.subscribe(() => {
+    if (activeRef.current && !scratchModeRef.current) actionsRef.current.newScratch();
+  }), [scratchRequests]);
 
-  // The sidebar setting, changed elsewhere (Settings, the palette).
+  // The files column follows the setting (the toggle, Settings, the palette).
+  const firstSlide = useRef(true);
   useEffect(() => {
-    if (!dockRef.current) return;
-    if (settings.sidebarOpen !== filesShown()) setFilesOpen(settings.sidebarOpen);
+    if (firstSlide.current) {
+      firstSlide.current = false;
+      return;
+    }
+    slideFiles(settings.sidebarOpen);
   }, [settings.sidebarOpen]);
+
+  // ---- Scratchpad mode -------------------------------------------------------------
+  // One scratch note fills the window. Kept as a note, or when the app is
+  // launched again without --scratchpad, the whole app takes over (the note
+  // comes along as a tab).
+
+  const [scratchId, setScratchId] = useState(null);
+  useEffect(() => {
+    if (!scratchMode || !loaded || scratchId) return;
+    const note = createScratchNote();
+    store.addScratch({ ...note, path: '' });
+    scratchIdRef.current = note.id;
+    setScratchId(note.id);
+  }, [scratchMode, loaded]);
+  const scratchNote = scratchId ? store.get(scratchId) : null;
+  useEffect(() => {
+    if (scratchMode && scratchNote && !scratchNote.scratch) onExitScratch?.();
+  }, [scratchMode, scratchNote?.scratch]);
+  useEffect(() => {
+    if (!scratchMode && scratchId && dockRef.current) openCarriedScratch(dockRef.current);
+  }, [scratchMode]);
+
+  // Ready to be shown: the dock laid out, or the scratch note in place.
+  const shellReady = loaded && (scratchMode ? Boolean(scratchNote) : dockReady);
+  useEffect(() => {
+    if (shellReady) onShellReady?.();
+  }, [shellReady]);
 
   // ---- Render ---------------------------------------------------------------------
 
@@ -1100,7 +1174,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   }, []);
 
   const chrome = {
-    sidebarOpen: dockRef.current ? filesShown() : settings.sidebarOpen,
+    sidebarOpen: settings.sidebarOpen,
     onToggleSidebar: () => actions.toggleFiles(),
     canBack,
     canForward,
@@ -1117,29 +1191,78 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     editorContext,
     onDocChange,
     registerView,
-    sidebarRef,
     activeId,
-    sidebarProps: {
-      store,
-      vault,
-      vaults,
-      activeId,
-      settings,
-      updateSettings: update,
-      expanded,
-      setExpanded,
-      actions
-    }
+    reportEnd: setEndSize
   };
 
+  const registerScratchView = useCallback((handle) => registerView('scratch', handle), []);
+  useEffect(() => {
+    if (scratchMode && scratchNote) requestAnimationFrame(() => views.current.get('scratch')?.focusEditor());
+  }, [scratchMode, Boolean(scratchNote)]);
+
+  if (scratchMode) {
+    return (
+      <div className="app is-scratchpad">
+        <MinimalBar title="Scratchpad Note" />
+        <div className="main">
+          {scratchNote ? (
+            <NoteView
+              ref={registerScratchView}
+              note={scratchNote}
+              store={store}
+              settings={settings}
+              context={editorContext}
+              onDocChange={onDocChange}
+              onRename={() => Promise.resolve(false)}
+              onOpen={() => {}}
+              onKeepScratch={() => actions.keepScratch(scratchNote.id)}
+              saveState={store.saveState}
+            />
+          ) : (
+            <div className="loading" />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={`app${loaded ? '' : ' has-titlebar'}`}>
-      {!loaded && <TitleBar {...chrome} />}
-      <div className="main">
-        {!loaded ? (
-          <div className="loading"><div className="spinner" /></div>
-        ) : (
+    <div className="app" ref={appRef}>
+      <div className="shell-start" ref={startRef} data-tauri-drag-region>
+        <WindowStart {...chrome} />
+      </div>
+      <aside ref={columnRef} className={`files-column${settings.sidebarOpen ? '' : ' is-closed'}`} aria-label="Files">
+        <div className="files-column-inner">
+          <div className="files-column-bar" data-tauri-drag-region />
+          {loaded && (
+            <Sidebar
+              ref={sidebarRef}
+              store={store}
+              vault={vault}
+              vaults={vaults}
+              activeId={activeId}
+              settings={settings}
+              updateSettings={update}
+              expanded={expanded}
+              setExpanded={setExpanded}
+              actions={actions}
+            />
+          )}
+        </div>
+        <div className="files-sash" onPointerDown={onSashDown} onDoubleClick={() => {
+          filesWidth.current = clampFiles(FILES_DEFAULT);
+          applyFilesWidth(filesWidth.current);
+          update({ sidebarWidth: filesWidth.current });
+        }} />
+      </aside>
+      <div className="shell-end" ref={endRef}>
+        <WindowEnd onSearch={endSize === 0 ? null : chrome.onSearch} compact={endSize <= 2} />
+      </div>
+      <div className="main" ref={mainRef}>
+        {loaded ? (
           <Dock value={dockValue} onReady={onReady} onDidDrop={onDidDrop} onUnhandledDragOver={onUnhandledDragOver} />
+        ) : (
+          <div className="dock-placeholder" data-tauri-drag-region />
         )}
       </div>
 

@@ -80,38 +80,49 @@
   opacity: 0;
   vertical-align: baseline;
 }
-.cm-fmt-in {
-  animation: qn-fmt-in 200ms var(--ease-out);
+/* On the way between shown and hidden: livePreview.js sets --v (0 hidden …
+   1 shown) every frame, so the text beside it glides and the caret, which
+   CodeMirror redraws with each frame, glides with it. */
+.cm-fmt-anim {
+  display: inline-block;
+  font-size: calc(var(--v) * 1em);
+  opacity: var(--v);
+  vertical-align: baseline;
 }
-.cm-fmt-hidden.cm-fmt-out {
-  animation: qn-fmt-out 200ms var(--ease-out);
-}
-@keyframes qn-fmt-in {
-  from {
-    font-size: 0;
-    opacity: 0;
-  }
-  to {
-    font-size: 1em;
-    opacity: 1;
-  }
-}
-@keyframes qn-fmt-out {
-  from {
-    font-size: 1em;
-    opacity: 1;
-  }
-  to {
-    font-size: 0;
-    opacity: 0;
-  }
-}
-/* Heading hashes shrink inside a heading's larger size */
+/* Closing heading hashes (`## Title ##`) shrink inside a heading's larger size */
 .cm-heading .cm-fmt {
   font-size: 0.8em;
 }
 .cm-heading .cm-fmt-hidden {
   font-size: 0;
+}
+.cm-heading .cm-fmt-anim {
+  font-size: calc(var(--v) * 0.8em);
+}
+/* Leading heading hashes hang in the margin, left of the heading's text: a
+   monospace run pulled back by its own width (--hang-n characters), so it
+   takes no room and showing or hiding it moves nothing; it only fades. */
+.cm-editor .cm-fmt-hang,
+.cm-heading .cm-fmt-hang {
+  display: inline;
+  margin-left: calc(var(--hang-n) * -1ch);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  letter-spacing: 0;
+  opacity: 1;
+  white-space: pre;
+}
+/* Deeper headings have more hashes in less room. */
+.cm-line.cm-h4 .cm-fmt-hang,
+.cm-line.cm-h5 .cm-fmt-hang,
+.cm-line.cm-h6 .cm-fmt-hang {
+  font-size: 0.7em;
+}
+.cm-editor .cm-fmt-hang.cm-fmt-hang-hidden {
+  opacity: 0;
+}
+.cm-editor .cm-fmt-hang.cm-fmt-anim {
+  opacity: var(--v);
 }
 
 /* ---- Text ----------------------------------------------------------------------- */
@@ -164,13 +175,27 @@
   text-decoration: none;
   font-weight: 500;
 }
+/* The Markdown highlighter colors the `[…]` inside `[[…]]` as a link; the
+   wiki link's own color (and its hover and missing colors) wins. */
+.cm-wikilink :not(.cm-fmt) {
+  color: inherit;
+}
 .cm-wikilink:hover {
   text-decoration: underline;
 }
-.cm-wikilink.is-missing {
+/* A link to a note that doesn't exist yet (a click creates it): dashed, and
+   still dashed on hover. */
+.cm-wikilink.is-missing,
+.cm-wikilink.is-missing:hover {
   color: var(--muted);
-  text-decoration: underline dashed;
+  text-decoration-line: underline;
+  -webkit-text-decoration-style: dashed;
+  text-decoration-style: dashed;
   text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.cm-wikilink.is-missing:hover {
+  color: var(--text-soft);
+  text-decoration-color: var(--text-soft);
 }
 .cm-tag {
   color: var(--accent);
@@ -300,6 +325,33 @@
   opacity: 1;
   transform: scale(1);
 }
+/* A task token between its checkbox (--v 0) and its `- [ ] ` source (--v 1),
+   set every frame by livePreview.js: its width is the mix of the two (the
+   checkbox is 1.55em with its gap, --src-w is the source text's width), so
+   the task's text glides; the box fades out as the source fades in. */
+.cm-task-morph {
+  display: inline-block;
+  position: relative;
+  width: calc(var(--src-w) * var(--v) + 1.55em * (1 - var(--v)));
+  vertical-align: baseline;
+  white-space: pre;
+  clip-path: inset(-0.2em 0);
+}
+.cm-task-morph-src {
+  opacity: var(--v);
+}
+/* The shown token is one faint run, as it is while it morphs. */
+.cm-task-src * {
+  color: inherit;
+}
+.cm-task-morph .cm-task-box {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  margin-top: -0.525em;
+  opacity: calc(1 - var(--v));
+  transition: none;
+}
 .cm-task-done {
   color: var(--muted);
   text-decoration: line-through;
@@ -410,17 +462,23 @@
   padding: 0 1.1rem;
   tab-size: 4;
 }
+/* The gap around a code block is a transparent border, not a margin:
+   CodeMirror measures line heights without margins, and a margin here would
+   put the lines below lower than it thinks (the arrow keys would land on the
+   wrong line). The background stops at the padding, inside the gap. */
 .cm-line.cm-code-first {
-  border-top-left-radius: var(--r-lg);
-  border-top-right-radius: var(--r-lg);
+  border-top: 0.3rem solid transparent;
+  border-top-left-radius: calc(var(--r-lg) + 0.3rem);
+  border-top-right-radius: calc(var(--r-lg) + 0.3rem);
+  background-clip: padding-box;
   padding-top: 0.5rem;
-  margin-top: 0.3rem;
 }
 .cm-line.cm-code-last {
-  border-bottom-left-radius: var(--r-lg);
-  border-bottom-right-radius: var(--r-lg);
+  border-bottom: 0.3rem solid transparent;
+  border-bottom-left-radius: calc(var(--r-lg) + 0.3rem);
+  border-bottom-right-radius: calc(var(--r-lg) + 0.3rem);
+  background-clip: padding-box;
   padding-bottom: 0.5rem;
-  margin-bottom: 0.3rem;
 }
 .cm-line.cm-code-close {
   line-height: 0;
@@ -519,7 +577,21 @@
   font-size: 1.08em;
 }
 
-/* ---- QuickNote blocks ----------------------------------------------------------- */
+/* ---- Block widgets -------------------------------------------------------------- */
+
+/* Every block widget (math, embeds, Quicknote blocks) sits in one of these.
+   Its flow root keeps the widget's margins inside its height, which is what
+   CodeMirror measures. blockMorph.js animates its height between a block's
+   rendered and source forms. */
+.cm-block-widget {
+  display: flow-root;
+}
+.cm-block-widget.is-morphing {
+  overflow: hidden;
+  transition: height var(--dur) var(--ease-out);
+}
+
+/* ---- Quicknote blocks ----------------------------------------------------------- */
 
 .cm-qn-block {
   margin: var(--sp-2) 0;
@@ -685,8 +757,16 @@
   opacity: 0;
   transition: opacity var(--dur-fast) ease;
 }
-.cm-embed:hover .cm-embed-tools {
+.cm-embed:hover .cm-embed-tools,
+.cm-embed-tools:focus-within {
   opacity: 1;
+}
+/* An image's wrapper is as wide as the image, so its tools sit on the
+   image's corner rather than at the far side of the page. */
+.cm-embed.cm-embed-image {
+  width: fit-content;
+  max-height: none;
+  border-radius: 0;
 }
 .cm-embed-video-el {
   display: block;
@@ -799,7 +879,11 @@
   width: fit-content;
   min-width: 50%;
   max-width: calc(100% - 20px);
-  margin: var(--sp-2) 0 var(--sp-3);
+  /* Space around the table as transparent borders, not margins: CodeMirror
+     measures a block widget's height without its margins. The buttons are
+     placed from the padding box, inside these. */
+  border-top: var(--sp-2) solid transparent;
+  border-bottom: var(--sp-3) solid transparent;
   font-family: var(--font-ui);
 }
 .cm-table-scroll {
@@ -1056,7 +1140,7 @@
 }
 
 /* Autocomplete (the block menu and `[[` notes): a small list at the caret,
-   like QuickNote 3.0's. Names only, faded, on a soft surface with no border;
+   like Quicknote 3.0's. Names only, faded, on a soft surface with no border;
    the highlighted one takes a wash of the accent. Keyboard-driven and used
    constantly, so it opens and moves without animation. */
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete {

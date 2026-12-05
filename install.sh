@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Installs the QuickNote AppImage for the current user: ~/.local/bin/quicknote
+# Installs the Quicknote AppImage for the current user: ~/.local/bin/quicknote
 # plus a desktop entry. Pass a downloaded AppImage, or nothing to fetch the
 # latest release from GitHub.
 #
 #   ./install.sh                                  # latest release
-#   ./install.sh ~/Downloads/QuickNote_*.AppImage # a file you downloaded
+#   ./install.sh ~/Downloads/Quicknote_*.AppImage # a file you downloaded
 set -euo pipefail
 
 REPO="l12-krts/quicknote"
@@ -20,7 +20,7 @@ DESKTOP_FILE="$DESKTOP_DIR/quicknote.desktop"
 mkdir -p "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
 if [[ -z "$SOURCE_PATH" ]]; then
-  echo "Looking up the latest QuickNote release..."
+  echo "Looking up the latest Quicknote release..."
   url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
     | grep -o '"browser_download_url": *"[^"]*\.AppImage"' \
     | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')
@@ -28,14 +28,14 @@ if [[ -z "$SOURCE_PATH" ]]; then
     echo "No AppImage found in the latest release of $REPO." >&2
     exit 1
   fi
-  SOURCE_PATH="$(mktemp -d)/QuickNote.AppImage"
+  SOURCE_PATH="$(mktemp -d)/Quicknote.AppImage"
   echo "Downloading $url"
   curl -fL --progress-bar -o "$SOURCE_PATH" "$url"
 fi
 
 if [[ ! -f "$SOURCE_PATH" ]]; then
   echo "File not found: $SOURCE_PATH" >&2
-  echo "Usage: ./install.sh [QuickNote.AppImage] [icon.png]" >&2
+  echo "Usage: ./install.sh [Quicknote.AppImage] [icon.png]" >&2
   exit 1
 fi
 
@@ -58,7 +58,7 @@ fi
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=QuickNote
+Name=Quicknote
 Comment=Notes for programmers
 Exec=$TARGET_BIN %U
 Icon=quicknote
@@ -71,4 +71,4 @@ echo "Created desktop entry: $DESKTOP_FILE"
 
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
 
-echo "Done. Launch QuickNote from your app menu, or run: quicknote"
+echo "Done. Launch Quicknote from your app menu, or run: quicknote"

@@ -1,6 +1,6 @@
 // The things live preview draws in place of Markdown source: list bullets,
 // task checkboxes, rules, code block headers, math, media embeds and the
-// QuickNote blocks (```qn-pie, ```qn-graph, ```qn-embed, ```qn-spoiler).
+// Quicknote blocks (```qn-pie, ```qn-graph, ```qn-embed, ```qn-spoiler).
 import { WidgetType } from '@codemirror/view';
 import katex from 'katex';
 import { contextOf } from './context.js';
@@ -23,16 +23,38 @@ function el(tag, className, attrs = {}) {
 }
 
 
+// A button inside a widget. It acts on mousedown, like the task checkbox:
+// inside the editor's contenteditable, a click after a mousedown whose default
+// was prevented (to keep the caret and focus where they are) doesn't always
+// arrive (WebKit), and the editor's own mouse handling must not see it either.
+// Keyboard activation still comes as a click.
 function iconButton(name, label, onClick) {
   const button = el('button', 'cm-widget-button', { type: 'button', title: label, 'aria-label': label });
   button.innerHTML = ICONS[name];
-  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    onClick(event);
+  });
   button.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    onClick(event);
+    if (event.detail === 0) onClick(event);
   });
   return button;
+}
+
+// Block widgets sit in a shell with no margins of its own. CodeMirror measures
+// a block widget's height without its margins, so a margin on the widget
+// would put every line below it lower than CodeMirror thinks (and the arrow
+// keys would land lines or blocks away); the shell's flow root keeps the
+// inner margins inside its height. Block morphs (blockMorph.js) animate the
+// shell's height.
+function blockShell(inner, preview = false) {
+  const shell = el('div', `cm-block-widget${preview ? ' is-preview' : ''}`);
+  shell.append(inner);
+  return shell;
 }
 
 // Clicking a rendered block puts the caret into its source, to edit it.
@@ -87,6 +109,62 @@ export class CheckboxWidget extends WidgetType {
       view.dispatch({ changes: { from: at, to: at + 1, insert: this.checked ? ' ' : 'x' }, userEvent: 'input.toggle' });
     });
     return box;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// The width of `text` in the editor's marker font (what `.cm-fmt` text takes).
+const textWidths = new Map();
+let measureContext = null;
+function markerTextWidth(view, text) {
+  const style = getComputedStyle(view.contentDOM);
+  const font = `400 ${style.fontSize} ${style.fontFamily}`;
+  const key = `${font}\n${text}`;
+  if (!textWidths.has(key)) {
+    measureContext ||= document.createElement('canvas').getContext('2d');
+    let width = 0;
+    if (measureContext) {
+      measureContext.font = font;
+      width = measureContext.measureText(text.replace(/\t/g, '    ')).width;
+    }
+    if (textWidths.size > 200) textWidths.clear();
+    textWidths.set(key, width);
+  }
+  return textWidths.get(key);
+}
+
+// A task token on its way between its checkbox (`v` 0) and its `- [ ] `
+// source (`v` 1): as wide as the mix of the two, the box fading out as the
+// text fades in. Updated in place each frame.
+export class TaskMorphWidget extends WidgetType {
+  constructor(checked, text, v) {
+    super();
+    this.checked = checked;
+    this.text = text;
+    this.v = v;
+  }
+  eq(other) {
+    return other.checked === this.checked && other.text === this.text && other.v === this.v;
+  }
+  get key() {
+    return `${this.checked}\n${this.text}`;
+  }
+  toDOM(view) {
+    const dom = el('span', 'cm-task-morph', { 'aria-hidden': 'true' });
+    const box = el('span', `cm-task-box${this.checked ? ' is-checked' : ''}`);
+    box.innerHTML = ICONS.check;
+    dom.append(el('span', 'cm-fmt cm-task-morph-src', { text: this.text }), box);
+    dom.qnKey = this.key;
+    dom.style.setProperty('--src-w', `${markerTextWidth(view, this.text)}px`);
+    dom.style.setProperty('--v', String(this.v));
+    return dom;
+  }
+  updateDOM(dom) {
+    if (dom.qnKey !== this.key) return false;
+    dom.style.setProperty('--v', String(this.v));
+    return true;
   }
   ignoreEvent() {
     return true;
@@ -192,7 +270,7 @@ export class BlockMathWidget extends WidgetType {
     const div = el('div', `cm-math-block${this.preview ? ' is-preview' : ''}`);
     div.innerHTML = this.tex.trim() ? renderTex(this.tex, true) : '<span class="cm-block-empty">Empty math block</span>';
     if (!this.preview) editOnClick(div, view, 0);
-    return div;
+    return blockShell(div, this.preview);
   }
   ignoreEvent() {
     return true;
@@ -264,14 +342,14 @@ export class EmbedWidget extends WidgetType {
     if (this.dest.startsWith('#qn-upload-')) {
       wrap.classList.add('is-uploading');
       wrap.append(this.fileCard(view, name.replace(/^Uploading\s+/, '').replace(/…$/, ''), null, 'Adding to attachments…'));
-      return wrap;
+      return blockShell(wrap);
     }
 
     if (local && !resolved) {
       wrap.classList.add('is-missing');
       wrap.append(this.fileCard(view, name, null, 'Not found in this vault'));
       editOnClick(wrap, view);
-      return wrap;
+      return blockShell(wrap);
     }
 
     const withSrc = (callback) => {
@@ -320,7 +398,7 @@ export class EmbedWidget extends WidgetType {
       wrap.append(this.fileCard(view, name, resolved, local ? '' : this.dest));
     }
     editOnClick(wrap, view);
-    return wrap;
+    return blockShell(wrap);
   }
 
   fileCard(view, name, path, detail) {
@@ -351,7 +429,7 @@ export class EmbedWidget extends WidgetType {
   }
 }
 
-// ---- QuickNote blocks -------------------------------------------------------------
+// ---- Quicknote blocks -------------------------------------------------------------
 
 export const QN_BLOCKS = new Set(['qn-pie', 'qn-graph', 'qn-embed', 'qn-spoiler', 'math']);
 
@@ -367,7 +445,12 @@ export class QnBlockWidget extends WidgetType {
     return other.kind === this.kind && other.title === this.title && other.body === this.body && other.preview === this.preview;
   }
   get estimatedHeight() {
-    return this.kind === 'qn-embed' ? 420 : this.kind === 'qn-spoiler' ? 44 : 180;
+    // Roughly what each draws as (off screen, until CodeMirror measures it).
+    if (this.kind === 'qn-embed') return 440;
+    if (this.kind === 'qn-spoiler') return 44;
+    if (this.kind === 'math') return 72;
+    if (this.kind === 'qn-pie') return 150;
+    return 200;
   }
   toDOM(view) {
     const ctx = contextOf(view);
@@ -428,7 +511,7 @@ export class QnBlockWidget extends WidgetType {
       }
     }
     if (!this.preview && this.kind !== 'qn-spoiler') editOnClick(wrap, view, 0);
-    return wrap;
+    return blockShell(wrap, this.preview);
   }
   ignoreEvent() {
     return true;

@@ -2,7 +2,12 @@
 // (and optional `data-tip-key` for its shortcut). It waits before the first
 // one shows; moving to a neighbour while one is open shows it at once, with
 // no animation, so a toolbar reads quickly once you've started reading it.
+//
+// It also hosts the app's other pointer-hover affordance: scrollbar thumbs
+// that widen under the pointer (ui/scrollbars.js).
 import React, { useEffect, useRef, useState } from 'react';
+import Keys from './Keys.jsx';
+import { installScrollbarHover } from './scrollbars.js';
 
 const DELAY = 550;
 const WARM_MS = 400;
@@ -12,6 +17,8 @@ export default function Tooltip() {
   const timer = useRef(null);
   const lastHidden = useRef(0);
   const current = useRef(null);
+
+  useEffect(() => installScrollbarHover(), []);
 
   useEffect(() => {
     const show = (target, instant) => {
@@ -70,7 +77,7 @@ export default function Tooltip() {
       role="tooltip"
     >
       {tip.text}
-      {tip.keys && <span className="tooltip-keys">{tip.keys}</span>}
+      {tip.keys && <Keys spec={tip.keys} small className="tooltip-keys" />}
     </div>
   );
 }

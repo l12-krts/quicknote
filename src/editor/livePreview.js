@@ -1,11 +1,16 @@
 // Live preview: Markdown reads as formatted text, and its syntax shows only
-// where the caret is. Markers (`**`, `#`, `[[`, …) collapse when the caret
+// where the caret is. Markers (`**`, `[[`, `- [ ]`, …) collapse when the caret
 // leaves their span and open up again when it comes back, animated (their
-// width eases to 0 and back) instead of jumping. Tables, code, math, media and
-// the QuickNote blocks are drawn as widgets; the source of a block shows
-// while the caret is inside it.
+// width eases to 0 and back) instead of jumping. Heading marks hang in the
+// margin and only fade. Tables, code, math, media and the Quicknote blocks are
+// drawn as widgets; the source of a block shows while the caret is inside it.
+//
+// Marker animations are driven from script, one transaction per frame (see
+// markerAnimator): the text moves while a marker grows or shrinks, and each
+// frame's redraw makes CodeMirror measure and draw the caret again, so the
+// caret moves with the text instead of staying where it was.
 import { StateEffect, StateField, RangeSet } from '@codemirror/state';
-import { Decoration, EditorView } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { editorContext } from './context.js';
 import {
@@ -17,24 +22,56 @@ import {
   InlineMathWidget,
   QN_BLOCKS,
   QnBlockWidget,
-  RuleWidget
+  RuleWidget,
+  TaskMorphWidget
 } from './widgets.js';
 import { TableWidget } from './table.js';
 import { destinationValue } from '../lib/noteFile.js';
+import { prefersReducedMotion, tween, tweenDone, tweenValue } from '../lib/motion.js';
 
 export const setLivePreview = StateEffect.define();
 export const showTableSource = StateEffect.define();
 const setFocus = StateEffect.define();
-
-const ANIMATION_MS = 200;
+// One frame of the running marker animations.
+const animTick = StateEffect.define();
 
 const lineDeco = (cls) => Decoration.line({ class: cls });
 const markDeco = (cls, attributes) => Decoration.mark({ class: cls, attributes });
 const fmtShown = markDeco('cm-fmt');
-const fmtShownIn = markDeco('cm-fmt cm-fmt-in');
 const fmtHidden = markDeco('cm-fmt cm-fmt-hidden');
-const fmtHiddenOut = markDeco('cm-fmt cm-fmt-hidden cm-fmt-out');
+const taskSource = markDeco('cm-fmt cm-task-src');
 const hideRange = Decoration.replace({});
+
+// Heading marks at the start of the line hang in the margin, left of the
+// text (`--hang-n` characters wide), so showing them moves nothing.
+const hangDecos = new Map();
+function hangDeco(n, hidden) {
+  const key = `${n}${hidden ? 'h' : ''}`;
+  if (!hangDecos.has(key)) {
+    hangDecos.set(key, markDeco(`cm-fmt cm-fmt-hang${hidden ? ' cm-fmt-hang-hidden' : ''}`, { style: `--hang-n:${n}` }));
+  }
+  return hangDecos.get(key);
+}
+
+// The decorations of the animations running at `now`: markers at their
+// current size (`--v`, 0 hidden … 1 shown), and task tokens part checkbox,
+// part source.
+function animDecorations(anims, now) {
+  const out = [];
+  for (const anim of anims) {
+    const v = Math.round(tweenValue(anim.tw, now) * 1000) / 1000;
+    if (anim.kind === 'task') {
+      out.push(Decoration.replace({ widget: new TaskMorphWidget(anim.checked, anim.text, v) }).range(anim.from, anim.to));
+      continue;
+    }
+    for (const [from, to, hang] of anim.spans) {
+      if (to <= from) continue;
+      const style = `--v:${v}${hang ? `;--hang-n:${hang}` : ''}`;
+      out.push(markDeco(hang ? 'cm-fmt cm-fmt-hang cm-fmt-anim' : 'cm-fmt cm-fmt-anim', { style }).range(from, to));
+    }
+  }
+  return Decoration.set(out, true);
+}
 
 const CALLOUT = /^\s{0,3}>\s?\[!(\w+)\][+-]?\s*(.*)$/;
 const INLINE_MATH = /(?<![\\$\w])\$(?=[^\s$])((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?![\w$])/g;
@@ -52,23 +89,40 @@ function build(state, previous, tr) {
   const focused = previous ? previous.focused : false;
   const sourceTables = previous ? previous.sourceTables : [];
   const now = Date.now();
-  const reduced = typeof document !== 'undefined' && document.documentElement.dataset.motion === 'reduced';
+  // Markers change instantly while typing (an animation there would trail the
+  // caret), and with reduced motion.
+  const still = prefersReducedMotion() || Boolean(tr && tr.docChanged);
 
   // What each marker group looked like before this transaction, by its range
   // mapped into this document: shown (true) or hidden (false).
   const before = new Map();
   const animating = new Map();
-  if (previous && tr) {
+  if (previous && tr && !still) {
     for (const group of previous.groups) {
       const from = tr.changes.mapPos(group.from, 1);
       const to = tr.changes.mapPos(group.to, -1);
       before.set(groupKey(from, to), group.shown);
     }
     for (const anim of previous.anims) {
-      if (anim.until <= now) continue;
+      if (tweenDone(anim.tw, now)) continue;
       animating.set(groupKey(tr.changes.mapPos(anim.from, 1), tr.changes.mapPos(anim.to, -1)), anim);
     }
   }
+
+  // The animation for a group that is now `shown`: the one already running
+  // (reversed from where it is if the caret came back), or a new one if the
+  // group just changed.
+  const animFor = (key, shown) => {
+    if (still) return null;
+    const running = animating.get(key);
+    if (running) {
+      if (running.shown === shown) return running.tw;
+      return tween(tweenValue(running.tw, now), shown ? 1 : 0, now);
+    }
+    const was = before.get(key);
+    if (was === undefined || was === shown) return null;
+    return tween(shown ? 0 : 1, shown ? 1 : 0, now);
+  };
 
   const tree = ensureSyntaxTree(state, state.doc.length, 60) || syntaxTree(state);
   const { doc } = state;
@@ -91,26 +145,20 @@ function build(state, previous, tr) {
   };
 
   // A group of syntax markers that belong to one span (`**` … `**`), shown
-  // when `shown`, collapsed otherwise.
+  // when `shown`, collapsed otherwise. A span `[from, to, n]` is a heading
+  // mark hanging in the margin, `n` characters wide.
   const markers = (groupFrom, groupTo, spans, shown) => {
     if (!enabled) {
       for (const [from, to] of spans) if (to > from) add(from, to, fmtShown);
       return;
     }
-    const key = groupKey(groupFrom, groupTo);
     groups.push({ from: groupFrom, to: groupTo, shown });
-    let anim = null;
-    const was = before.get(key);
-    if (!reduced && was !== undefined && was !== shown) anim = { from: groupFrom, to: groupTo, shown, until: now + ANIMATION_MS };
-    else if (animating.has(key) && animating.get(key).shown === shown) anim = { ...animating.get(key), from: groupFrom, to: groupTo };
-    if (anim) anims.push(anim);
-    for (const [from, to] of spans) {
+    const tw = animFor(groupKey(groupFrom, groupTo), shown);
+    if (tw) anims.push({ from: groupFrom, to: groupTo, shown, tw, kind: 'fmt', spans });
+    for (const [from, to, hang] of spans) {
       if (to <= from) continue;
-      if (shown) add(from, to, anim ? fmtShownIn : fmtShown);
-      else {
-        add(from, to, anim ? fmtHiddenOut : fmtHidden);
-        atomic.push(hideRange.range(from, to));
-      }
+      if (!tw) add(from, to, hang ? hangDeco(hang, !shown) : shown ? fmtShown : fmtHidden);
+      if (!shown) atomic.push(hideRange.range(from, to));
     }
   };
 
@@ -212,7 +260,7 @@ function build(state, previous, tr) {
             const atStart = child.from === firstLine.from || doc.sliceString(firstLine.from, child.from).trim() === '';
             if (atStart) {
               const after = doc.sliceString(child.to, child.to + 1) === ' ' ? 1 : 0;
-              spans.push([child.from, child.to + after]);
+              spans.push([child.from, child.to + after, child.to + after - child.from]);
             } else {
               const space = doc.sliceString(child.from - 1, child.from) === ' ' ? 1 : 0;
               spans.push([child.from - space, child.to]);
@@ -336,12 +384,19 @@ function build(state, previous, tr) {
             const end = box.to + (doc.sliceString(box.to, box.to + 1) === ' ' ? 1 : 0);
             const lineEnd = doc.lineAt(from).to;
             if (checked) add(end, Math.max(end, Math.min(task.to, lineEnd)), markDeco('cm-task-done'));
-            if (!isActive(from, end)) {
+            // The token and the checkbox it draws as: a group like other
+            // markers, whose width eases between the two.
+            const shown = isActive(from, end);
+            groups.push({ from, to: end, shown });
+            const tw = animFor(groupKey(from, end), shown);
+            if (tw) {
+              anims.push({ from, to: end, shown, tw, kind: 'task', checked, text: doc.sliceString(from, end), spans: [] });
+            } else if (!shown) {
               add(from, end, Decoration.replace({ widget: new CheckboxWidget(checked) }));
-              atomic.push(hideRange.range(from, end));
             } else {
-              add(from, end, fmtShown);
+              add(from, end, taskSource);
             }
+            if (!shown) atomic.push(hideRange.range(from, end));
             add(doc.lineAt(from).from, doc.lineAt(from).from, lineDeco('cm-task-line'));
           }
           return undefined;
@@ -486,6 +541,7 @@ function build(state, previous, tr) {
     anims,
     blocks,
     decorations: Decoration.set(decos, true),
+    animDecorations: animDecorations(anims, now),
     atomic: RangeSet.of(atomic, true)
   };
 }
@@ -495,6 +551,12 @@ export const livePreviewField = StateField.define({
     return build(state, null, null);
   },
   update(value, tr) {
+    if (tr.effects.some((effect) => effect.is(animTick)) && !tr.docChanged && !tr.selection) {
+      // A frame: move the animations on, or settle the ones that finished.
+      const now = Date.now();
+      if (value.anims.some((anim) => tweenDone(anim.tw, now))) return build(tr.state, value, tr);
+      return { ...value, animDecorations: animDecorations(value.anims, now) };
+    }
     let next = value;
     for (const effect of tr.effects) {
       if (effect.is(setLivePreview)) next = { ...next, enabled: effect.value };
@@ -526,25 +588,46 @@ export const livePreviewField = StateField.define({
   },
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),
+    EditorView.decorations.from(field, (value) => value.animDecorations),
     EditorView.atomicRanges.of((view) => view.state.field(field).atomic)
   ]
 });
 
 const focusTracker = EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing));
 
-// Animations that finished are dropped on the next transaction; ask for one
-// so a collapsed marker loses its animation class even if nothing else happens.
-const animationSweeper = EditorView.updateListener.of((update) => {
-  const anims = update.state.field(livePreviewField).anims;
-  if (!anims.length) return;
-  const view = update.view;
-  clearTimeout(view.qnSweep);
-  view.qnSweep = setTimeout(() => {
-    if (view.state.field(livePreviewField).anims.length) view.dispatch({});
-  }, ANIMATION_MS + 30);
+// Runs the marker animations: while any is running, one transaction per frame
+// moves them on. The frame's redraw makes CodeMirror measure the caret again
+// (layers redraw after the document view does), so the caret glides with the
+// text. The next frame is asked for before this one's transaction, so the
+// measure CodeMirror schedules for it runs after the next frame's update.
+const markerAnimator = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.view = view;
+    this.frame = 0;
+    this.schedule();
+  }
+  update() {
+    this.schedule();
+  }
+  schedule() {
+    if (this.frame || !this.view.state.field(livePreviewField, false)?.anims.length) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const { view } = this;
+      if (!view.state.field(livePreviewField, false)?.anims.length) return;
+      if (view.composing) {
+        this.schedule();
+        return;
+      }
+      view.dispatch({ effects: animTick.of(null) });
+    });
+  }
+  destroy() {
+    cancelAnimationFrame(this.frame);
+  }
 });
 
-export const livePreview = [livePreviewField, focusTracker, animationSweeper];
+export const livePreview = [livePreviewField, focusTracker, markerAnimator];
 
 // The block widget (table, embed, rendered block) that starts or ends next to
 // the caret's line, in direction `dir` (1 below, -1 above).
