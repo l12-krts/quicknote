@@ -4,18 +4,20 @@
 // and closes instantly: it's used too often to animate.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
-import { fuzzyMatch, plainText } from '../lib/search.js';
+import { fuzzyMatch, isWordAnchored, plainText } from '../lib/search.js';
 import { keyParts } from '../lib/shortcuts.js';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
 import { IconChevronRight, IconNote } from './icons.js';
 
-// Items matching `query` (label, then keywords), best first.
+// Items matching `query` (label, then keywords), best first. A label matches
+// as a substring or by letters that each continue a run or start a word.
 export function filterItems(items, query, limit = Infinity) {
   const q = query.trim();
   if (!q) return items.slice(0, limit);
   const scored = [];
   for (const item of items) {
-    const label = fuzzyMatch(q, item.label);
+    const match = fuzzyMatch(q, item.label);
+    const label = match && isWordAnchored(item.label, match.indices) ? match : null;
     // Keywords count only as whole-word prefixes ("tab" finds Table via
     // "table"), not as scattered letters.
     const words = q.toLowerCase().split(/\s+/);

@@ -376,9 +376,9 @@ function seedDemo(state) {
     files[path] = { text: header(`n-${path}`, daysAgo, extra) + text, mtime: Date.UTC(2026, 10, 30) - daysAgo * 86400000 };
   };
   add('Welcome.md', [
-    '# Welcome to QuickNote',
-    '',
     'QuickNote keeps your notes as **plain Markdown** files in a folder you choose. Link notes with [[Projects/Roadmap|wiki links]], press `Ctrl+P` for the command palette, and open the [[Ideas]] note to see backlinks.',
+    '',
+    'Type `:` at the start of a line to insert a block — a table, a callout, math, a chart.',
     '',
     '## What you can write',
     '',
@@ -413,13 +413,13 @@ function seedDemo(state) {
     '```',
     ''
   ].join('\n'), 0, { pinned: true });
-  add('Ideas.md', '# Ideas\n\n- A graph of everything, see [[Welcome]]\n- Better tables\n- [[Reading list]]\n', 2);
-  add('Reading list.md', '# Reading list\n\n1. *The Design of Everyday Things*\n2. *Thinking, Fast and Slow*\n\nBack to [[Ideas]].\n', 5);
-  add('Projects/Roadmap.md', '# Roadmap\n\n## Q1\n\n- [ ] Vaults\n- [ ] Graph view, linked from [[Ideas]]\n- [x] Release builds\n\nSee also [[Projects/Launch plan]].\n', 3);
-  add('Projects/Launch plan.md', '# Launch plan\n\nDraft the announcement and share it with [[Welcome|everyone]].\n', 8);
-  add('Journal/2026-11-28.md', '# 2026-11-28\n\nQuiet day. Finished the [[Projects/Roadmap|roadmap]].\n', 9);
-  add('Journal/2026-11-29.md', '# 2026-11-29\n\nTried the new editor. ==Loved it.==\n', 1);
-  add('Snippets/Shell.md', '# Shell\n\n```bash\nfind . -name "*.md" | xargs wc -l\n```\n', 12);
+  add('Ideas.md', '- A graph of everything, see [[Welcome]]\n- Better tables\n- [[Reading list]]\n', 2);
+  add('Reading list.md', '1. *The Design of Everyday Things*\n2. *Thinking, Fast and Slow*\n\nBack to [[Ideas]].\n', 5);
+  add('Projects/Roadmap.md', '## Q1\n\n- [ ] Vaults\n- [ ] Graph view, linked from [[Ideas]]\n- [x] Release builds\n\nSee also [[Projects/Launch plan]].\n', 3);
+  add('Projects/Launch plan.md', 'Draft the announcement and share it with [[Welcome|everyone]].\n', 8);
+  add('Journal/2026-11-28.md', 'Quiet day. Finished the [[Projects/Roadmap|roadmap]].\n', 9);
+  add('Journal/2026-11-29.md', 'Tried the new editor. ==Loved it.==\n', 1);
+  add('Snippets/Shell.md', '```bash\nfind . -name "*.md" | xargs wc -l\n```\n', 12);
   state.files[id] = files;
   state.files.vwork = {};
   state.config['settings.json'] = JSON.stringify({ version: 2, settings: { onboarded: true } });
