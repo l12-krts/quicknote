@@ -143,12 +143,7 @@ button.crumb:hover {
   text-align: left;
 }
 .search-trigger .keys {
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-sm);
-  background: var(--active);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  line-height: 18px;
+  flex: none;
 }
 
 .window-controls {
@@ -291,38 +286,50 @@ button.crumb:hover {
   align-items: center;
   margin: var(--sp-1) var(--sp-2) var(--sp-2);
 }
+/* The search field sits darker than the sidebar (a well), with full-contrast
+   text and a muted (not faint) placeholder, in every theme. */
+.sidebar-search {
+  --search-well: color-mix(in srgb, var(--bg) 62%, black);
+}
+:root[data-scheme="light"] .sidebar-search {
+  --search-well: color-mix(in srgb, var(--text) 7%, var(--bg));
+}
 .sidebar-search-icon {
   position: absolute;
   left: var(--sp-2);
   width: 14px;
   height: 14px;
-  color: var(--faint);
+  color: var(--muted);
   pointer-events: none;
 }
 .sidebar-search-input {
   width: 100%;
   height: 30px;
-  padding: 0 var(--sp-12) 0 28px;
-  border: 1px solid transparent;
+  padding: 0 var(--sp-16) 0 28px;
+  border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--active);
+  background: var(--search-well);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18);
   color: var(--text);
   font-size: var(--fs-base);
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 .sidebar-search-input::placeholder {
-  color: var(--faint);
+  color: var(--muted);
+  opacity: 1;
+}
+.sidebar-search-input:hover {
+  border-color: var(--border);
 }
 .sidebar-search-input:focus {
   border-color: var(--accent-line);
-  background: var(--bg);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18), var(--focus-ring);
 }
 .sidebar-search-keys {
   position: absolute;
-  right: var(--sp-2);
-  color: var(--faint);
-  font-size: var(--fs-xs);
+  right: 6px;
   pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
 }
 .sidebar-search-input:focus ~ .sidebar-search-keys {
   opacity: 0;
@@ -1040,8 +1047,10 @@ mark {
   white-space: nowrap;
 }
 .menu-shortcut {
+  margin-left: var(--sp-2);
+}
+.menu-shortcut kbd {
   color: var(--faint);
-  font-size: var(--fs-xs);
 }
 .menu-separator {
   height: 1px;
@@ -1095,9 +1104,10 @@ mark {
     opacity: 0;
   }
 }
-.tooltip-keys {
-  color: color-mix(in srgb, var(--bg) 60%, var(--text));
-  font-weight: 500;
+.tooltip-keys kbd {
+  background: color-mix(in srgb, var(--bg) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bg) 12%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--bg) 18%, transparent);
+  color: color-mix(in srgb, var(--bg) 65%, var(--text));
 }
 
 /* ---- Toasts --------------------------------------------------------------------- */
@@ -1258,7 +1268,9 @@ mark {
   border-radius: var(--r-xl);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
-  animation: qn-modal-in 220ms var(--ease-out);
+  animation: qn-modal-in 200ms var(--ease-out);
+  /* Changes inside (a switch, a pill) lay out and repaint only the panel. */
+  contain: layout paint;
 }
 .settings-nav {
   display: flex;
@@ -1596,30 +1608,234 @@ mark {
   color: var(--danger);
 }
 
-.shortcut-groups {
-  columns: 2;
-  column-gap: var(--sp-8);
+/* Keyboard shortcuts: one list; the app's own rows are buttons that record
+   a new key, the editor's are read-only. */
+.shortcut-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) 0;
+  background: var(--bg);
 }
-.shortcut-groups section {
-  break-inside: avoid;
+.shortcut-filter {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.shortcut-filter svg {
+  position: absolute;
+  left: var(--sp-2);
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.shortcut-filter .input {
+  padding-left: 28px;
+}
+.shortcut-groups .settings-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.settings-heading-note {
+  margin-left: var(--sp-2);
+  color: var(--faint);
+  font-weight: 500;
 }
 .shortcut-list {
   margin: 0;
 }
 .shortcut-row {
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-base);
+}
+.shortcut-row:last-child {
+  border-bottom: 0;
+}
+.shortcut-row-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--fs-base);
+  min-height: 36px;
+  padding: 4px 0;
 }
-.shortcut-row dt {
+.shortcut-row-label {
   color: var(--text-soft);
 }
-.shortcut-row dd {
-  margin: 0;
+.shortcut-row.is-editable .shortcut-row-label {
+  color: var(--text);
+}
+.shortcut-row-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.shortcut-row:not(.is-editable) .keys {
+  padding-right: 7px;
+  opacity: 0.8;
+}
+.shortcut-binding {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 96px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.shortcut-binding:hover {
+  background: var(--hover);
+  border-color: var(--line);
+}
+.shortcut-binding.is-recording {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  box-shadow: var(--focus-ring);
+}
+.shortcut-binding-prompt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.shortcut-binding.is-unset .shortcut-binding-prompt {
+  color: var(--faint);
+  font-style: italic;
+}
+.shortcut-binding.is-recording .shortcut-binding-prompt {
+  color: var(--accent);
+  font-style: normal;
+}
+.shortcut-row.is-changed .shortcut-binding kbd {
+  color: var(--text);
+  background: var(--accent-bg);
+}
+.shortcut-reset svg {
+  width: 13px;
+  height: 13px;
+}
+.shortcut-row-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: -2px 0 var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  animation: qn-note-in var(--dur) var(--ease-out);
+}
+@keyframes qn-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.shortcut-row-note svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.shortcut-row-note.is-warning svg {
+  color: #e0a43a;
+}
+.shortcut-row-note.is-error {
+  color: var(--danger);
+}
+.shortcut-row-note > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.shortcut-row-actions {
+  margin-left: auto;
+  gap: var(--sp-1) !important;
+}
+.button.is-compact {
+  height: 26px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+/* Settings' select (fonts): a button that opens the app's menu. */
+.select-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 200px;
+  height: 32px;
+  padding: 0 var(--sp-2) 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-base);
+  text-align: left;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.select-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--muted) 60%, var(--border));
+}
+.select-button:disabled {
+  opacity: 0.5;
+}
+.select-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-button-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+/* The "a" next to the single-storey toggle: both forms of Allo's a, one
+   fading into the other. */
+.glyph-control {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.glyph-preview {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-md);
+  background: var(--active);
+  color: var(--text);
+  font-family: "Allo", var(--font-ui);
+  font-size: 20px;
+  line-height: 1;
+}
+.glyph-preview-a {
+  grid-area: 1 / 1;
+  margin-top: -2px;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity var(--dur) ease, transform var(--dur) var(--ease-out);
+}
+.glyph-preview-a.is-on {
+  opacity: 1;
+  transform: none;
+}
+.glyph-preview-a.is-double {
+  font-feature-settings: normal;
+}
+.glyph-preview-a.is-single {
+  font-feature-settings: "ss01";
 }
 
 .about {
@@ -1651,11 +1867,27 @@ mark {
   display: flex;
   gap: var(--sp-2);
 }
+.about-made {
+  margin: var(--sp-6) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-base);
+}
+.about-made a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid var(--accent-line);
+  transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.about-made a:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .about-credits {
   display: grid;
   grid-template-columns: auto auto;
   gap: var(--sp-1) var(--sp-4);
-  margin: var(--sp-8) 0 0;
+  margin: var(--sp-5) 0 0;
   color: var(--muted);
   font-size: var(--fs-sm);
   text-align: left;
@@ -1842,6 +2074,15 @@ mark {
   opacity: 1;
   transform: none;
 }
+.choice-check path {
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+  transition: stroke-dashoffset 150ms var(--ease-out);
+}
+.choice[aria-checked="true"] .choice-check path {
+  stroke-dashoffset: 0;
+  transition-delay: 40ms;
+}
 .field {
   display: grid;
   gap: var(--sp-1);
@@ -1964,6 +2205,19 @@ mark {
 .graph-canvas canvas {
   display: block;
   touch-action: none;
+}
+.graph-zoom {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 .graph-empty {
   position: absolute;

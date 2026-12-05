@@ -1,9 +1,24 @@
 // App settings (one set for all vaults) and the per-vault workspace (open note,
 // expanded folders, recents), stored as JSON in the app's config folder.
 import { backend } from './backend.js';
+import {
+  A_STYLES,
+  DEFAULT_MONO_FONT,
+  DEFAULT_NOTE_FONT,
+  DEFAULT_UI_FONT,
+  MONO_FONTS,
+  NOTE_FONTS,
+  UI_FONTS,
+  fontFeatures,
+  fontOption,
+  monoFontStack,
+  noteFontStack,
+  uiFontStack
+} from './fonts.js';
+import { sanitizeOverrides, setShortcutOverrides } from './shortcuts.js';
 
-export const UI_FONT = '"Allo", system-ui, -apple-system, "Segoe UI", sans-serif';
-export const MONO_FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace';
+export const UI_FONT = uiFontStack(DEFAULT_UI_FONT);
+export const MONO_FONT = monoFontStack(DEFAULT_MONO_FONT);
 
 export const BLOCK_TRIGGERS = [':', '/'];
 
@@ -13,9 +28,11 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark',
   accent: null,
   customThemes: [],
-  uiFont: '',
-  editorFont: '',
+  uiFont: DEFAULT_UI_FONT, // an id from lib/fonts.js
+  editorFont: DEFAULT_NOTE_FONT,
+  monoFont: DEFAULT_MONO_FONT,
   monospaceNotes: false,
+  aStyle: 'single', // 'single' (ɑ) or 'double' (a with the curve on top)
   fontSize: 16,
   lineHeight: 1.7,
   readableWidth: true,
@@ -29,38 +46,53 @@ export const DEFAULT_SETTINGS = {
   vaultIcons: {}, // vault id -> { kind: 'generated' | 'letter' | 'custom', file?, rev? }
   blockTrigger: ':', // the character that opens the block menu: ':' or '/'
   newNoteLocation: 'current', // 'current' folder or 'root'
+  shortcuts: {}, // command id -> key spec (or null for none), over lib/shortcuts.js's defaults
   // Layout
   sidebarOpen: true,
   sidebarWidth: 264,
   sort: 'modified' // 'modified' | 'created' | 'title'
 };
 
+// Stored settings (any version) → a complete, valid settings object.
+export function normalizeSettings(parsed) {
+  const saved = parsed?.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+  const settings = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (key in saved && typeof saved[key] === typeof DEFAULT_SETTINGS[key]) settings[key] = saved[key];
+    else if (key in saved && DEFAULT_SETTINGS[key] === null) settings[key] = saved[key];
+  }
+  // Pre-3.1 settings: { theme, reducedMotion, … } with Mulish / JetBrains fonts.
+  if (parsed && parsed.version !== 2) {
+    settings.uiFont = DEFAULT_UI_FONT;
+    settings.editorFont = DEFAULT_NOTE_FONT;
+    settings.monospaceNotes = Boolean(saved.useMonospaceNotes);
+    settings.onboarded = false;
+    if (!['dark', 'light', 'nightsky', 'soulless', 'hacker'].includes(settings.theme)) settings.theme = 'dark';
+  }
+  // Fonts were free text before: a name on the list is kept, anything else
+  // goes back to the default.
+  settings.uiFont = fontOption(UI_FONTS, settings.uiFont, DEFAULT_UI_FONT);
+  settings.editorFont = fontOption(NOTE_FONTS, settings.editorFont, DEFAULT_NOTE_FONT);
+  settings.monoFont = fontOption(MONO_FONTS, settings.monoFont, DEFAULT_MONO_FONT);
+  if (!A_STYLES.includes(settings.aStyle)) settings.aStyle = DEFAULT_SETTINGS.aStyle;
+  settings.shortcuts = sanitizeOverrides(settings.shortcuts);
+  if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
+  if (!settings.vaultIcons || typeof settings.vaultIcons !== 'object' || Array.isArray(settings.vaultIcons)) settings.vaultIcons = {};
+  if (!BLOCK_TRIGGERS.includes(settings.blockTrigger)) settings.blockTrigger = DEFAULT_SETTINGS.blockTrigger;
+  return settings;
+}
+
 export async function loadSettings() {
+  let settings;
   try {
     const raw = await backend.configRead('settings.json');
-    const parsed = raw ? JSON.parse(raw) : null;
-    const saved = parsed?.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
-    const settings = { ...DEFAULT_SETTINGS };
-    for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (key in saved && typeof saved[key] === typeof DEFAULT_SETTINGS[key]) settings[key] = saved[key];
-      else if (key in saved && DEFAULT_SETTINGS[key] === null) settings[key] = saved[key];
-    }
-    // Pre-3.1 settings: { theme, reducedMotion, … } with Mulish / JetBrains fonts.
-    if (parsed && parsed.version !== 2) {
-      settings.uiFont = '';
-      settings.editorFont = '';
-      settings.monospaceNotes = Boolean(saved.useMonospaceNotes);
-      settings.onboarded = false;
-      if (!['dark', 'light', 'nightsky', 'soulless', 'hacker'].includes(settings.theme)) settings.theme = 'dark';
-    }
-    if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
-    if (!settings.vaultIcons || typeof settings.vaultIcons !== 'object' || Array.isArray(settings.vaultIcons)) settings.vaultIcons = {};
-    if (!BLOCK_TRIGGERS.includes(settings.blockTrigger)) settings.blockTrigger = DEFAULT_SETTINGS.blockTrigger;
-    return settings;
+    settings = normalizeSettings(raw ? JSON.parse(raw) : null);
   } catch (error) {
     console.error('[Settings] Could not read settings:', error);
-    return { ...DEFAULT_SETTINGS };
+    settings = { ...DEFAULT_SETTINGS };
   }
+  setShortcutOverrides(settings.shortcuts);
+  return settings;
 }
 
 let saveTimer = null;
@@ -99,16 +131,31 @@ export function saveWorkspace(vaultId, workspace) {
 }
 
 export function editorFontFor(settings) {
-  if (settings.monospaceNotes) return MONO_FONT;
-  return settings.editorFont?.trim() ? `${settings.editorFont.trim()}, ${UI_FONT}` : UI_FONT;
+  return noteFontStack(settings);
+}
+
+// Only what changed is written: each write to the root's style restyles the
+// whole window, so rewriting unchanged values on every settings change made
+// Settings feel slow (most of all in WebKitGTK).
+const applied = new Map();
+function setRootVar(root, name, value) {
+  if (applied.get(name) === value && root.style.getPropertyValue(name) === value) return;
+  applied.set(name, value);
+  root.style.setProperty(name, value);
+}
+function setRootData(root, key, value) {
+  if (root.dataset[key] !== value) root.dataset[key] = value;
 }
 
 export function applySettings(settings) {
   const root = document.documentElement;
-  root.style.setProperty('--font-ui', settings.uiFont?.trim() ? `${settings.uiFont.trim()}, ${UI_FONT}` : UI_FONT);
-  root.style.setProperty('--font-editor', editorFontFor(settings));
-  root.style.setProperty('--editor-size', `${settings.fontSize}px`);
-  root.style.setProperty('--editor-leading', String(settings.lineHeight));
-  root.style.setProperty('--editor-width', settings.readableWidth ? '46rem' : '100%');
-  root.dataset.motion = settings.reducedMotion ? 'reduced' : 'full';
+  setShortcutOverrides(settings.shortcuts);
+  setRootVar(root, '--font-ui', uiFontStack(settings.uiFont));
+  setRootVar(root, '--font-editor', editorFontFor(settings));
+  setRootVar(root, '--font-mono', monoFontStack(settings.monoFont));
+  setRootVar(root, '--font-features', fontFeatures(settings.aStyle));
+  setRootVar(root, '--editor-size', `${settings.fontSize}px`);
+  setRootVar(root, '--editor-leading', String(settings.lineHeight));
+  setRootVar(root, '--editor-width', settings.readableWidth ? '46rem' : '100%');
+  setRootData(root, 'motion', settings.reducedMotion ? 'reduced' : 'full');
 }

@@ -155,17 +155,22 @@ export function resolveTheme(id, customThemes = [], systemDark = true) {
   return custom || BUILTIN_THEMES.dark;
 }
 
+// Runs on every settings change, so it writes only what differs: each write
+// to the root's style restyles the whole window.
 export function applyTheme(theme, accentOverride = null) {
   const root = document.documentElement;
-  for (const [key, name] of Object.entries(VAR_NAMES)) {
-    root.style.setProperty(name, theme[key]);
-  }
+  const values = {};
+  for (const [key, name] of Object.entries(VAR_NAMES)) values[name] = theme[key];
   if (accentOverride) {
-    root.style.setProperty('--accent', accentOverride);
-    root.style.setProperty('--accent-soft', accentOverride);
+    values['--accent'] = accentOverride;
+    values['--accent-soft'] = accentOverride;
   }
-  root.dataset.scheme = theme.scheme || 'dark';
-  root.style.colorScheme = theme.scheme || 'dark';
+  for (const [name, value] of Object.entries(values)) {
+    if (root.style.getPropertyValue(name) !== String(value)) root.style.setProperty(name, value);
+  }
+  const scheme = theme.scheme || 'dark';
+  if (root.dataset.scheme !== scheme) root.dataset.scheme = scheme;
+  if (root.style.colorScheme !== scheme) root.style.colorScheme = scheme;
 }
 
 export const ACCENTS = [

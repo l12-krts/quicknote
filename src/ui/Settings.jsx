@@ -1,35 +1,59 @@
 // Settings: Appearance, Editor, Vaults, Keyboard shortcuts and About. Every
 // change applies (and saves) at once.
-import React, { useEffect, useRef, useState } from 'react';
+//
+// Kept fast: a change updates this panel first (a local draft), and the rest
+// of the app (which re-renders on every settings change) catches up in a
+// transition, so a switch flips in the frame it's clicked.
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ACCENTS, BUILTIN_THEMES, parseThemeFile, resolveTheme } from '../lib/themes.js';
-import { BLOCK_TRIGGER_KEY, SHORTCUT_REFERENCE, keyParts } from '../lib/shortcuts.js';
+import {
+  BLOCK_TRIGGER_KEY,
+  COMMANDS,
+  DEFAULT_SHORTCUTS,
+  FIXED_SHORTCUTS,
+  SHORTCUT_GROUPS,
+  bindingProblem,
+  commandLabel,
+  effectiveShortcuts,
+  eventToSpec,
+  findConflicts,
+  keyLabel,
+  normalizeSpec,
+  setShortcutOverrides,
+  usesOf
+} from '../lib/shortcuts.js';
+import { MONO_FONTS, NOTE_FONTS, UI_FONTS } from '../lib/fonts.js';
 import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
 import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
 import { showMenu } from './Menu.jsx';
+import { Keys, Segmented, Select, Switch } from './controls.jsx';
 import { iconChoice, isIconFile } from '../lib/vaultIcon.js';
 import { confirmDialog, promptDialog } from './Dialog.jsx';
 import {
   IconClose,
-  IconEye,
+  IconEditor,
   IconFolder,
   IconInfo,
   IconKeyboard,
   IconPalette,
   IconPlus,
   IconRename,
+  IconSafe,
+  IconSearch,
   IconTrash,
-  IconVault,
   IconLocate,
   IconImport,
-  IconCheck
+  IconCheck,
+  IconUndo,
+  IconWarning
 } from './icons.js';
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
-  { id: 'editor', label: 'Editor', icon: IconEye },
-  { id: 'vaults', label: 'Vaults', icon: IconVault },
+  { id: 'editor', label: 'Editor', icon: IconEditor },
+  { id: 'vaults', label: 'Vaults', icon: IconSafe },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfo }
 ];
@@ -44,22 +68,6 @@ function Row({ label, description, children, stacked = false }) {
         {description && <div className="settings-row-description">{description}</div>}
       </div>
       <div className="settings-row-control">{children}</div>
-    </div>
-  );
-}
-
-function Switch({ checked, onChange, label }) {
-  return <button type="button" role="switch" aria-label={label} aria-checked={checked} className="switch" onClick={() => onChange(!checked)} />;
-}
-
-function Segmented({ value, options, onChange, label }) {
-  return (
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map((option) => (
-        <button key={String(option.value)} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}>
-          {option.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -91,7 +99,22 @@ function ThemeCard({ id, theme, active, onPick, systemPair }) {
   );
 }
 
-function Appearance({ settings, update }) {
+const fontOptions = (list) => list.map((font) => ({ value: font.id, label: font.label, style: { fontFamily: font.family } }));
+const UI_FONT_OPTIONS = fontOptions(UI_FONTS);
+const NOTE_FONT_OPTIONS = fontOptions(NOTE_FONTS);
+const MONO_FONT_OPTIONS = fontOptions(MONO_FONTS);
+
+// The two forms of Allo's a, crossfading to the chosen one.
+function GlyphPreview({ single }) {
+  return (
+    <span className="glyph-preview" aria-hidden="true">
+      <span className={`glyph-preview-a is-double${single ? '' : ' is-on'}`}>a</span>
+      <span className={`glyph-preview-a is-single${single ? ' is-on' : ''}`}>a</span>
+    </span>
+  );
+}
+
+const Appearance = memo(function Appearance({ settings, update }) {
   const fileRef = useRef(null);
   const themes = [
     ['system', { name: 'System' }],
@@ -110,6 +133,7 @@ function Appearance({ settings, update }) {
     toast(`Added “${theme.name}”`);
   };
   const current = resolveTheme(settings.theme, settings.customThemes, true);
+  const mono = settings.monospaceNotes;
   return (
     <>
       <h3 className="settings-heading">Theme</h3>
@@ -157,21 +181,32 @@ function Appearance({ settings, update }) {
               style={{ '--swatch': accent.id || current.accent }}
               onClick={() => update({ accent: accent.id })}
             >
-              {settings.accent === accent.id && <IconCheck />}
+              <IconCheck className="check-draw" aria-hidden="true" />
             </button>
           ))}
         </div>
       </Row>
 
       <h3 className="settings-heading">Text</h3>
-      <Row label="Note font" description="Leave empty for Allo. Any font installed on this computer works.">
-        <input className="input settings-input" placeholder="Allo" value={settings.editorFont} disabled={settings.monospaceNotes} onChange={(event) => update({ editorFont: event.target.value })} />
+      <Row label="Interface font" description="Menus, the sidebar and everything around your notes.">
+        <Select label="Interface font" value={settings.uiFont} options={UI_FONT_OPTIONS} onChange={(value) => update({ uiFont: value })} />
       </Row>
-      <Row label="Monospace notes" description="Write notes in JetBrains Mono.">
-        <Switch label="Monospace notes" checked={settings.monospaceNotes} onChange={(value) => update({ monospaceNotes: value })} />
+      <Row label="Note font" description={mono ? 'Monospace notes is on, so these are monospace fonts.' : 'The text of your notes.'}>
+        <Select
+          label="Note font"
+          value={mono ? settings.monoFont : settings.editorFont}
+          options={mono ? MONO_FONT_OPTIONS : NOTE_FONT_OPTIONS}
+          onChange={(value) => update(mono ? { monoFont: value } : { editorFont: value })}
+        />
       </Row>
-      <Row label="Interface font" description="Leave empty for Allo.">
-        <input className="input settings-input" placeholder="Allo" value={settings.uiFont} onChange={(event) => update({ uiFont: event.target.value })} />
+      <Row label="Monospace notes" description="Write notes in a fixed-width font.">
+        <Switch label="Monospace notes" checked={mono} onChange={(value) => update({ monospaceNotes: value })} />
+      </Row>
+      <Row label="Single-storey a" description="Allo’s round ɑ, without the curve on top. Turn off for the classic a.">
+        <div className="glyph-control">
+          <GlyphPreview single={settings.aStyle !== 'double'} />
+          <Switch label="Single-storey a" checked={settings.aStyle !== 'double'} onChange={(value) => update({ aStyle: value ? 'single' : 'double' })} />
+        </div>
       </Row>
       <Row label="Text size">
         <div className="range-control">
@@ -184,7 +219,7 @@ function Appearance({ settings, update }) {
           label="Line spacing"
           value={settings.lineHeight}
           onChange={(value) => update({ lineHeight: value })}
-          options={[{ value: 1.5, label: 'Compact' }, { value: 1.7, label: 'Normal' }, { value: 1.9, label: 'Relaxed' }]}
+          options={LINE_SPACING}
         />
       </Row>
       <Row label="Readable line width" description="Keep lines to a comfortable length on wide windows.">
@@ -195,9 +230,13 @@ function Appearance({ settings, update }) {
       </Row>
     </>
   );
-}
+});
 
-function EditorSettings({ settings, update }) {
+const LINE_SPACING = [{ value: 1.5, label: 'Compact' }, { value: 1.7, label: 'Normal' }, { value: 1.9, label: 'Relaxed' }];
+const NEW_NOTE_PLACES = [{ value: 'current', label: 'Current folder' }, { value: 'root', label: 'Vault root' }];
+const BLOCK_KEYS = [{ value: ':', label: ': Colon' }, { value: '/', label: '/ Slash' }];
+
+const EditorSettings = memo(function EditorSettings({ settings, update }) {
   return (
     <>
       <h3 className="settings-heading">Writing</h3>
@@ -215,28 +254,18 @@ function EditorSettings({ settings, update }) {
       </Row>
       <h3 className="settings-heading">Notes</h3>
       <Row label="New notes go in">
-        <Segmented
-          label="New notes go in"
-          value={settings.newNoteLocation}
-          onChange={(value) => update({ newNoteLocation: value })}
-          options={[{ value: 'current', label: 'Current folder' }, { value: 'root', label: 'Vault root' }]}
-        />
+        <Segmented label="New notes go in" value={settings.newNoteLocation} onChange={(value) => update({ newNoteLocation: value })} options={NEW_NOTE_PLACES} />
       </Row>
       <h3 className="settings-heading">Keyboard</h3>
       <Row label="Block menu key" description={`Type it at the start of a line or after a space to insert a block, like ${settings.blockTrigger}table.`}>
-        <Segmented
-          label="Block menu key"
-          value={settings.blockTrigger}
-          onChange={(value) => update({ blockTrigger: value })}
-          options={[{ value: ':', label: ': Colon' }, { value: '/', label: '/ Slash' }]}
-        />
+        <Segmented label="Block menu key" value={settings.blockTrigger} onChange={(value) => update({ blockTrigger: value })} options={BLOCK_KEYS} />
       </Row>
       <Row label="Vim-style navigation" description="j and k move through the sidebar, menus and lists; h and l close and open folders; Ctrl+J/K in the command palette.">
         <Switch label="Vim-style navigation" checked={settings.vimKeys} onChange={(value) => update({ vimKeys: value })} />
       </Row>
     </>
   );
-}
+});
 
 // The icon menu of a vault: generated, letter, an image in its root folder,
 // or a new image (copied into the root as vault-icon.<ext>).
@@ -340,22 +369,217 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
   );
 }
 
-function Shortcuts({ settings }) {
+// ---- Keyboard shortcuts ------------------------------------------------------------
+
+const MODIFIER_KEYS = { Control: 'Mod', Meta: 'Mod', Alt: 'Alt', Shift: 'Shift' };
+
+// The modifiers held while recording, as a spec prefix to show.
+function heldSpec(event) {
+  const parts = [];
+  if (event.ctrlKey || event.metaKey) parts.push('Mod');
+  if (event.altKey) parts.push('Alt');
+  if (event.shiftKey) parts.push('Shift');
+  return parts.length ? `${parts.join('-')}-…` : '';
+}
+
+function BindingButton({ spec, recording, held, onStart, unset }) {
+  return (
+    <button
+      type="button"
+      className={`shortcut-binding${recording ? ' is-recording' : ''}${unset ? ' is-unset' : ''}`}
+      aria-label={recording ? 'Press the new shortcut' : `Change shortcut, now ${spec ? keyLabel(spec) : 'none'}`}
+      onClick={onStart}
+    >
+      {recording ? (
+        held ? <Keys spec={held.replace(/-…$/, '')} /> : <span className="shortcut-binding-prompt">Press keys…</span>
+      ) : spec ? (
+        <Keys spec={spec} />
+      ) : (
+        <span className="shortcut-binding-prompt">None</span>
+      )}
+    </button>
+  );
+}
+
+function Shortcuts({ settings, update }) {
+  const overrides = settings.shortcuts || {};
+  const bindings = useMemo(() => effectiveShortcuts(overrides), [overrides]);
+  const conflicts = useMemo(() => findConflicts(bindings), [bindings]);
+  const [query, setQuery] = useState('');
+  const [recording, setRecording] = useState(null); // command id
+  const [held, setHeld] = useState('');
+  const [problem, setProblem] = useState(null); // { id, text }
+  const [pending, setPending] = useState(null); // { id, spec, others }
+
+  const assign = useCallback((id, spec, clear = []) => {
+    const next = { ...overrides };
+    const put = (key, value) => {
+      if (value === DEFAULT_SHORTCUTS[key] || (value && normalizeSpec(value) === normalizeSpec(DEFAULT_SHORTCUTS[key]))) delete next[key];
+      else next[key] = value;
+    };
+    put(id, spec);
+    for (const other of clear) put(other, null);
+    update({ shortcuts: next });
+  }, [overrides, update]);
+
+  // While recording, every key goes to the recorder (Esc cancels, Backspace clears).
+  useEffect(() => {
+    if (!recording) return undefined;
+    const stop = () => {
+      setRecording(null);
+      setHeld('');
+    };
+    const onKeyDown = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      const bare = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+      if (event.key === 'Escape' && bare) {
+        setProblem(null);
+        stop();
+        return;
+      }
+      if ((event.key === 'Backspace' || event.key === 'Delete') && bare) {
+        setProblem(null);
+        assign(recording, null);
+        stop();
+        return;
+      }
+      if (event.key in MODIFIER_KEYS) {
+        setHeld(heldSpec(event));
+        return;
+      }
+      const spec = eventToSpec(event);
+      if (!spec) return;
+      const why = bindingProblem(spec);
+      if (why) {
+        setProblem({ id: recording, text: why });
+        setHeld('');
+        return;
+      }
+      setProblem(null);
+      const uses = usesOf(spec, bindings, recording);
+      if (uses.commands.length) setPending({ id: recording, spec, others: uses.commands });
+      else assign(recording, spec);
+      stop();
+    };
+    const onKeyUp = (event) => {
+      if (event.key in MODIFIER_KEYS) setHeld(heldSpec(event));
+    };
+    const onPointer = (event) => {
+      if (!event.target.closest?.('.shortcut-binding.is-recording')) stop();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('blur', stop);
+    };
+  }, [recording, bindings, assign]);
+
+  const q = query.trim().toLowerCase();
+  const visible = (label, spec) => !q || label.toLowerCase().includes(q) || (spec && keyLabel(spec).toLowerCase().includes(q));
+  const changed = Object.keys(overrides).length > 0;
+
   return (
     <div className="shortcut-groups">
-      {SHORTCUT_REFERENCE.map((group) => (
-        <section key={group.group}>
-          <h3 className="settings-heading">{group.group}</h3>
-          <dl className="shortcut-list">
-            {group.items.map(([label, key]) => [label, key === BLOCK_TRIGGER_KEY ? settings.blockTrigger : key]).map(([label, spec]) => (
-              <div key={label} className="shortcut-row">
-                <dt>{label}</dt>
-                <dd className="keys">{keyParts(spec).map((part, index) => <kbd key={index}>{part}</kbd>)}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
+      <div className="shortcut-toolbar">
+        <div className="shortcut-filter">
+          <IconSearch aria-hidden="true" />
+          <input className="input" placeholder="Find a shortcut" value={query} spellCheck={false} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <button type="button" className="button button-ghost" disabled={!changed} onClick={() => { setPending(null); setProblem(null); update({ shortcuts: {} }); }}>
+          <IconUndo /> Reset all
+        </button>
+      </div>
+      <p className="settings-note">Click a shortcut, then press the new keys. <Keys spec="Escape" small /> cancels, <Keys spec="Backspace" small /> removes it.</p>
+      {SHORTCUT_GROUPS.map((group) => {
+        const commands = COMMANDS.filter((command) => command.group === group && visible(command.label, bindings[command.id]));
+        const fixed = FIXED_SHORTCUTS.filter((item) => item.group === group && visible(item.label, item.key === BLOCK_TRIGGER_KEY ? null : item.key));
+        if (!commands.length && !fixed.length) return null;
+        const editorOnly = !commands.length && fixed.every((item) => item.editor);
+        return (
+          <section key={group}>
+            <h3 className="settings-heading">
+              {group}
+              {editorOnly && <span className="settings-heading-note">Set by the editor</span>}
+            </h3>
+            <div className="shortcut-list">
+              {commands.map((command) => {
+                const spec = bindings[command.id];
+                const isChanged = command.id in overrides;
+                const clash = spec ? (conflicts.get(normalizeSpec(spec)) || []).filter((id) => id !== command.id) : [];
+                const editorClash = spec ? usesOf(spec, {}, command.id).editor : [];
+                const isPending = pending?.id === command.id;
+                return (
+                  <div key={command.id} className={`shortcut-row is-editable${isChanged ? ' is-changed' : ''}`}>
+                    <div className="shortcut-row-main">
+                      <span className="shortcut-row-label">{command.label}</span>
+                      <div className="shortcut-row-keys">
+                        {isChanged && (
+                          <button type="button" className="icon-button is-small shortcut-reset" aria-label={`Reset to ${keyLabel(DEFAULT_SHORTCUTS[command.id])}`} data-tip={`Reset to ${keyLabel(DEFAULT_SHORTCUTS[command.id])}`} onClick={() => { setPending(null); assign(command.id, DEFAULT_SHORTCUTS[command.id]); }}>
+                            <IconUndo />
+                          </button>
+                        )}
+                        <BindingButton
+                          spec={spec}
+                          unset={!spec}
+                          recording={recording === command.id}
+                          held={recording === command.id ? held : ''}
+                          onStart={() => {
+                            setPending(null);
+                            setProblem(null);
+                            setRecording(recording === command.id ? null : command.id);
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {problem?.id === command.id && <div className="shortcut-row-note is-error">{problem.text}</div>}
+                    {isPending && (
+                      <div className="shortcut-row-note is-warning">
+                        <IconWarning aria-hidden="true" />
+                        <span>
+                          <Keys spec={pending.spec} small /> is used by {pending.others.map(commandLabel).join(', ')}.
+                        </span>
+                        <span className="shortcut-row-actions">
+                          <button type="button" className="button button-ghost is-compact" onClick={() => setPending(null)}>Cancel</button>
+                          <button type="button" className="button is-compact" onClick={() => { assign(pending.id, pending.spec, pending.others); setPending(null); }}>Use here</button>
+                        </span>
+                      </div>
+                    )}
+                    {!isPending && clash.length > 0 && (
+                      <div className="shortcut-row-note is-warning">
+                        <IconWarning aria-hidden="true" />
+                        <span>Also used by {clash.map(commandLabel).join(', ')}; the first in this list wins.</span>
+                      </div>
+                    )}
+                    {!isPending && !clash.length && editorClash.length > 0 && (
+                      <div className="shortcut-row-note">
+                        <IconWarning aria-hidden="true" />
+                        <span>Replaces {editorClash.join(', ')} in notes.</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {fixed.map((item) => (
+                <div key={item.label} className="shortcut-row">
+                  <div className="shortcut-row-main">
+                    <span className="shortcut-row-label">{item.label}</span>
+                    <div className="shortcut-row-keys">
+                      <Keys spec={item.key === BLOCK_TRIGGER_KEY ? settings.blockTrigger : item.key} />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -371,11 +595,31 @@ function About() {
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote')}>Source code</button>
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote/releases')}>Releases</button>
       </div>
+      <p className="about-made">
+        Made by{' '}
+        <a
+          href="https://krts.dev"
+          onClick={(event) => {
+            event.preventDefault();
+            backend.openUrl('https://krts.dev');
+          }}
+        >
+          krts.dev
+        </a>
+      </p>
       <dl className="about-credits">
         <dt>Allo</dt>
         <dd>by Josh Puckett, SIL Open Font License</dd>
+        <dt>Inter</dt>
+        <dd>by Rasmus Andersson, SIL Open Font License</dd>
+        <dt>Literata</dt>
+        <dd>by TypeTogether, SIL Open Font License</dd>
         <dt>JetBrains Mono</dt>
         <dd>by JetBrains, SIL Open Font License</dd>
+        <dt>IBM Plex Mono</dt>
+        <dd>by IBM, SIL Open Font License</dd>
+        <dt>Commit Mono</dt>
+        <dd>by Eigil Nikolajsen, SIL Open Font License</dd>
         <dt>Icons</dt>
         <dd>Tabler Icons, MIT License</dd>
         <dt>Editor</dt>
@@ -387,11 +631,60 @@ function About() {
 
 const EXIT_MS = 150;
 
+const Nav = memo(function Nav({ section, setSection, vimKeys }) {
+  const onNavKey = (event) => {
+    const index = SECTIONS.findIndex((item) => item.id === section);
+    let next = null;
+    if (event.key === 'ArrowDown' || (vimKeys && event.key === 'j')) next = (index + 1) % SECTIONS.length;
+    if (event.key === 'ArrowUp' || (vimKeys && event.key === 'k')) next = (index - 1 + SECTIONS.length) % SECTIONS.length;
+    if (next != null) {
+      event.preventDefault();
+      setSection(SECTIONS[next].id);
+      event.currentTarget.querySelectorAll('.settings-nav-item')[next]?.focus();
+    }
+  };
+  return (
+    <nav className="settings-nav" onKeyDown={onNavKey}>
+      <div className="settings-nav-title">Settings</div>
+      {SECTIONS.map((item) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className="settings-nav-item"
+            aria-current={section === item.id ? 'page' : undefined}
+            tabIndex={section === item.id ? 0 : -1}
+            onClick={() => setSection(item.id)}
+          >
+            <Icon /> {item.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+});
+
 export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose }) {
   const [section, setSection] = useState(initialSection);
   const [leaving, setLeaving] = useState(false);
+  const [draft, setDraft] = useState(null);
   const panelRef = useRef(null);
   const restore = useRef(document.activeElement);
+
+  // What this panel shows: the app's settings with this panel's changes on
+  // top until the app has caught up with them.
+  const view = useMemo(() => (draft ? { ...settings, ...draft } : settings), [settings, draft]);
+  useEffect(() => {
+    setDraft((current) => (current && Object.keys(current).every((key) => settings[key] === current[key]) ? null : current));
+  }, [settings]);
+
+  const change = useCallback((patch) => {
+    // Hints elsewhere read the live bindings as they render.
+    if ('shortcuts' in patch) setShortcutOverrides(patch.shortcuts);
+    setDraft((current) => ({ ...current, ...patch }));
+    startTransition(() => update(patch));
+  }, [update]);
 
   const close = () => {
     if (leaving) return;
@@ -408,7 +701,7 @@ export default function Settings({ initialSection = 'appearance', settings, upda
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === 'Escape' && !document.querySelector('.dialog, .menu')) {
+      if (event.key === 'Escape' && !document.querySelector('.dialog, .menu, .shortcut-binding.is-recording')) {
         event.preventDefault();
         event.stopPropagation();
         close();
@@ -435,40 +728,10 @@ export default function Settings({ initialSection = 'appearance', settings, upda
     }
   };
 
-  const onNavKey = (event) => {
-    const index = SECTIONS.findIndex((item) => item.id === section);
-    const vim = settings.vimKeys;
-    let next = null;
-    if (event.key === 'ArrowDown' || (vim && event.key === 'j')) next = (index + 1) % SECTIONS.length;
-    if (event.key === 'ArrowUp' || (vim && event.key === 'k')) next = (index - 1 + SECTIONS.length) % SECTIONS.length;
-    if (next != null) {
-      event.preventDefault();
-      setSection(SECTIONS[next].id);
-      event.currentTarget.querySelectorAll('.settings-nav-item')[next]?.focus();
-    }
-  };
-
   return (
     <div className={`modal-backdrop${leaving ? ' is-leaving' : ''}`} onPointerDown={(event) => event.target === event.currentTarget && close()}>
       <div className="settings" role="dialog" aria-modal="true" aria-label="Settings" ref={panelRef}>
-        <nav className="settings-nav" onKeyDown={onNavKey}>
-          <div className="settings-nav-title">Settings</div>
-          {SECTIONS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="settings-nav-item"
-                aria-current={section === item.id ? 'page' : undefined}
-                tabIndex={section === item.id ? 0 : -1}
-                onClick={() => setSection(item.id)}
-              >
-                <Icon /> {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        <Nav section={section} setSection={setSection} vimKeys={view.vimKeys} />
         <div className="settings-content">
           <header className="settings-header">
             <h2>{SECTIONS.find((item) => item.id === section)?.label}</h2>
@@ -476,11 +739,11 @@ export default function Settings({ initialSection = 'appearance', settings, upda
               <IconClose />
             </button>
           </header>
-          <div className="settings-scroll">
-            {section === 'appearance' && <Appearance settings={settings} update={update} />}
-            {section === 'editor' && <EditorSettings settings={settings} update={update} />}
-            {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={settings} update={update} />}
-            {section === 'shortcuts' && <Shortcuts settings={settings} />}
+          <div className="settings-scroll" key={section}>
+            {section === 'appearance' && <Appearance settings={view} update={change} />}
+            {section === 'editor' && <EditorSettings settings={view} update={change} />}
+            {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
+            {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
             {section === 'about' && <About />}
           </div>
         </div>
