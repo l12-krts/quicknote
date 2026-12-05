@@ -95,7 +95,7 @@ function Backlinks({ note, store, onOpen }) {
         <IconChevronRight className="backlinks-chevron" aria-hidden="true" />
         {links.length} linked {links.length === 1 ? 'mention' : 'mentions'}
       </button>
-      {open && (
+      <div className="backlinks-body">
         <ul className="backlinks-list">
           {links.map((source) => (
             <li key={source.id}>
@@ -106,7 +106,7 @@ function Backlinks({ note, store, onOpen }) {
             </li>
           ))}
         </ul>
-      )}
+      </div>
     </section>
   );
 }

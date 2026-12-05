@@ -3,6 +3,7 @@
 
 :root {
   --sidebar-w: 264px;
+  --panel-dur: 220ms;
 }
 
 .boot {
@@ -48,8 +49,14 @@
   height: 100%;
   padding-right: var(--sp-2);
 }
-.sidebar-hidden .titlebar-left {
-  width: auto !important;
+/* Closed, the left part shrinks to fit its buttons (min-width); it follows
+   the sidebar's width as the sidebar opens and closes. */
+.titlebar-left {
+  width: 112px;
+  transition: width var(--panel-dur) var(--ease-out);
+}
+.is-resizing .titlebar-left {
+  transition: none;
 }
 .titlebar-spacer {
   flex: 1;
@@ -200,6 +207,36 @@ button.crumb:hover {
 .resize-southwest { bottom: 0; left: 0; width: 8px; height: 8px; cursor: sw-resize; }
 
 /* ---- Sidebar -------------------------------------------------------------------- */
+
+/* The sidebar slides closed: its shell's width goes to 0 while the sidebar
+   inside keeps its own width (so its rows don't reflow) and fades out. */
+.sidebar-shell {
+  display: flex;
+  flex: none;
+  width: var(--sidebar-w);
+  overflow: hidden;
+  transition: width var(--panel-dur) var(--ease-out);
+}
+.sidebar-shell > .sidebar {
+  transition: opacity var(--panel-dur) ease, transform var(--panel-dur) var(--ease-out), visibility 0s;
+}
+.sidebar-hidden .sidebar-shell {
+  width: 0;
+}
+.sidebar-hidden .sidebar-shell > .sidebar {
+  opacity: 0;
+  transform: translateX(-16px);
+  /* Hidden once closed: out of the tab order where inert isn't supported. */
+  visibility: hidden;
+  transition: opacity var(--panel-dur) ease, transform var(--panel-dur) var(--ease-out), visibility 0s var(--panel-dur);
+}
+.is-resizing .sidebar-shell {
+  transition: none;
+}
+.sidebar-hidden .sidebar-resizer {
+  opacity: 0;
+  pointer-events: none;
+}
 
 .sidebar {
   display: flex;
@@ -371,10 +408,8 @@ button.crumb:hover {
 .tree-section {
   padding: var(--sp-3) var(--sp-2) var(--sp-1);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .tree-section:first-child {
   padding-top: var(--sp-1);
@@ -627,11 +662,27 @@ mark {
 .backlinks.is-open .backlinks-chevron {
   transform: rotate(90deg);
 }
+/* Folds with the toggle: the row grows from 0fr to 1fr. */
+.backlinks-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--panel-dur) var(--ease-out), opacity var(--panel-dur) ease, visibility 0s var(--panel-dur);
+}
+.backlinks.is-open .backlinks-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition: grid-template-rows var(--panel-dur) var(--ease-out), opacity var(--panel-dur) ease, visibility 0s;
+}
 .backlinks-list {
   display: grid;
   gap: 2px;
-  margin: var(--sp-2) 0 0;
-  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: var(--sp-2) 0 0;
   list-style: none;
 }
 .backlink {
@@ -817,10 +868,8 @@ mark {
 .palette-group [cmdk-group-heading] {
   padding: var(--sp-2) var(--sp-2) var(--sp-1);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .palette-group + .palette-group {
   margin-top: var(--sp-1);
@@ -1061,10 +1110,8 @@ mark {
 .menu-heading {
   padding: var(--sp-1) var(--sp-2);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* ---- Tooltip -------------------------------------------------------------------- */
@@ -1285,10 +1332,8 @@ mark {
 .settings-nav-title {
   padding: 0 var(--sp-2) var(--sp-3);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .settings-nav-item {
   display: flex;
@@ -1347,10 +1392,8 @@ mark {
 .settings-heading {
   margin: var(--sp-6) 0 var(--sp-2);
   color: var(--muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .settings-heading-row {
   display: flex;

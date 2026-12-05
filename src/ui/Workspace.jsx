@@ -1,7 +1,7 @@
 // An open vault: title bar, sidebar, the open note, and the overlays (command
 // palette, graph, settings). Owns navigation (back/forward history), the
 // actions every part of the interface shares, and the global shortcuts.
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { VaultStore } from '../state/vaultStore.js';
 import { backend } from '../lib/backend.js';
 import { loadWorkspace, saveWorkspace } from '../lib/settings.js';
@@ -61,6 +61,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   const noteViewRef = useRef(null);
   const sidebarRef = useRef(null);
+  const sidebarShellRef = useRef(null);
   const fileInputRef = useRef(null);
   const pending = useRef(null); // { id, view, timer }
   const attachView = useRef(null);
@@ -617,6 +618,16 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     actions
   }), [store.version, active, settings, vaults, recent, canBack, canForward]);
 
+  // A layout effect, so the focusSearch/focusSidebar frames that follow an
+  // open find the sidebar focusable.
+  useLayoutEffect(() => {
+    const shell = sidebarShellRef.current;
+    if (!shell) return;
+    shell.inert = !settings.sidebarOpen;
+    // Closing with focus inside (say, in the search field) would strand it.
+    if (!settings.sidebarOpen && shell.contains(document.activeElement)) noteViewRef.current?.focusEditor?.();
+  }, [settings.sidebarOpen, loaded]);
+
   return (
     <div className={`app${settings.sidebarOpen ? '' : ' sidebar-hidden'}${resizing ? ' is-resizing' : ''}`}>
       <TitleBar
@@ -635,8 +646,11 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         onSearch={() => setPalette({ pages: [] })}
       />
       <div className="main">
-        {settings.sidebarOpen && loaded && (
+        {loaded && (
           <>
+            {/* Stays mounted while closed so it can slide; inert keeps it out of
+                the tab order and away from the pointer. */}
+            <div className="sidebar-shell" ref={sidebarShellRef}>
             <Sidebar
               ref={sidebarRef}
               store={store}
@@ -649,6 +663,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
               setExpanded={setExpanded}
               actions={actions}
             />
+            </div>
             <div className="sidebar-resizer" role="separator" aria-orientation="vertical" onPointerDown={startResize} onDoubleClick={() => update({ sidebarWidth: 264 })} />
           </>
         )}

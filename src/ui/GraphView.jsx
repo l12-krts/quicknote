@@ -177,7 +177,7 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
       }
       // Labels: everything once zoomed in, else only what's lit.
       const labelAlpha = Math.max(0, Math.min(1, (view.k - 0.75) / 0.5));
-      ctx.font = `500 ${12 / view.k}px ${font}`;
+      ctx.font = `500 ${10 / view.k}px ${font}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (const node of nodes) {
@@ -186,8 +186,8 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
         if (alpha <= 0.02) continue;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = node === hover ? colors.text : cssVarSoft;
-        const label = node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title;
-        ctx.fillText(label, node.x, node.y + radius(node) + 4 / view.k);
+        const label = node.title.length > 28 ? `${node.title.slice(0, 27)}…` : node.title;
+        ctx.fillText(label, node.x, node.y + radius(node) + 3 / view.k);
       }
       ctx.restore();
       if (focus !== target) request();

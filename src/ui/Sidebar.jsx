@@ -239,7 +239,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const sortMenu = (event) => {
     showMenu(event.currentTarget.getBoundingClientRect(), [
-      { heading: 'Sort notes by' },
+      { heading: 'Sort Notes By' },
       ...SORTS.map((sort) => ({ label: sort.label, checked: settings.sort === sort.id, run: () => updateSettings({ sort: sort.id }) })),
       'separator',
       { label: 'Collapse all folders', run: () => setExpanded(new Set()) }
@@ -604,7 +604,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         }}
       >
         {searching && (
-          <div className="tree-section">{results.length ? `${results.length} ${results.length === 1 ? 'note' : 'notes'}` : 'No notes found'}</div>
+          <div className="tree-section">{results.length ? `${results.length} ${results.length === 1 ? 'Note' : 'Notes'}` : 'No Notes Found'}</div>
         )}
         {rows.map((row, index) => (
           <React.Fragment key={row.key}>

@@ -112,7 +112,7 @@ function commandList(env) {
       ]
     },
     {
-      heading: 'Go to',
+      heading: 'Go To',
       items: [
         { id: 'cmd:graph', label: 'Graph view', icon: IconGraph, shortcut: SHORTCUTS.graph, keywords: 'links network map', run: () => env.actions.openGraph() },
         { id: 'cmd:search', label: 'Search in all notes', icon: IconSearch, shortcut: SHORTCUTS.search, keywords: 'find text', run: () => env.actions.focusSearch() },
