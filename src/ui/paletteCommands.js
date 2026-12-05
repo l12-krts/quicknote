@@ -220,7 +220,7 @@ export function createPaletteSource(env) {
         id: `vault:${vault.id}`,
         label: vault.name,
         detail: vault.exists === false ? 'Folder not found' : vault.path,
-        icon: vaultIconComponent(vault.id),
+        icon: vaultIconComponent(vault),
         checked: vault.id === env.vault.id,
         disabled: vault.exists === false,
         run: () => vault.id !== env.vault.id && env.actions.switchVault(vault.id)

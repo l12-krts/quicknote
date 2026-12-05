@@ -251,7 +251,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
       { heading: 'Vaults' },
       ...vaults.map((item) => ({
         label: item.name,
-        icon: vaultIconComponent(item.id),
+        icon: vaultIconComponent(item),
         checked: item.id === vault.id,
         disabled: item.exists === false,
         run: () => item.id !== vault.id && actions.switchVault(item.id)
@@ -527,7 +527,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
     <aside className="sidebar" aria-label="Notes">
       <div className="sidebar-header">
         <button type="button" className="vault-switcher" onClick={vaultMenu} data-tip={vault.path} data-tip-side="bottom">
-          <VaultIcon seed={vault.id} size={22} className="vault-mark" />
+          <VaultIcon vault={vault} size={22} className="vault-mark" />
           <span className="vault-name">{vault.name}</span>
           <IconChevrons className="vault-chevrons" aria-hidden="true" />
         </button>

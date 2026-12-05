@@ -295,7 +295,8 @@ pub fn run() {
             vault::vault_root_path,
             vault::vault_open,
             vault::vault_reveal,
-            vault::vault_import_files
+            vault::vault_import_files,
+            vault::vault_pick_icon
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

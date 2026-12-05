@@ -218,7 +218,7 @@ function PickVault({ vaults, onOpen, onNew }) {
       <ul className="vault-list">
         {list.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.exists === false ? ' is-missing' : ''}`}>
-            <VaultIcon seed={vault.id} size={32} className="vault-mark" />
+            <VaultIcon vault={vault} size={32} className="vault-mark" />
             <div className="vault-item-text">
               <div className="vault-item-name">
                 {vault.name}

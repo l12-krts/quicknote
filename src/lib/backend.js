@@ -62,6 +62,7 @@ const tauriBackend = {
   open: (id, path) => invoke('vault_open', { id, path }),
   reveal: (id, path = '') => invoke('vault_reveal', { id, path }),
   importFiles: (id, dir) => invoke('vault_import_files', { id, dir }),
+  pickVaultIcon: (id) => invoke('vault_pick_icon', { id }),
 
   async assetUrl(root, path) {
     const { convertFileSrc } = await tauriCore();
@@ -312,8 +313,17 @@ const mockBackend = {
   open: () => delay('opened'),
   reveal: () => delay(null),
   importFiles: () => delay([]),
-  assetUrl: async (_root, path) => {
-    const vaultId = mockState().registry.last;
+  // A sample SVG stands in for the image the user would pick.
+  pickVaultIcon(id) {
+    const files = mockFiles(id);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="5" fill="#d97757"/><circle cx="10" cy="10" r="5" fill="#fff"/></svg>';
+    files['vault-icon.svg'] = { text: svg, dataUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`, mtime: now() };
+    persist();
+    return delay('vault-icon.svg');
+  },
+  assetUrl: async (root, path) => {
+    const state = mockState();
+    const vaultId = state.registry.vaults.find((vault) => vault.path === root)?.id || state.registry.last;
     const files = mockFiles(vaultId);
     const key = findKey(files, path);
     return key ? files[key].dataUrl || '' : '';

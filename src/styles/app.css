@@ -255,6 +255,38 @@ button.crumb:hover {
   display: block;
   flex: none;
 }
+/* Vault icons: generated and letter ones draw in the text color; an image
+   is cropped to the same rounded square. */
+.vault-icon {
+  color: var(--text-soft);
+}
+.vault-icon.is-custom {
+  display: block;
+  flex: none;
+  border-radius: 25%;
+  object-fit: cover;
+}
+.vault-icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) ease, transform 160ms var(--ease-out);
+}
+.vault-icon-button:hover {
+  box-shadow: 0 0 0 3px var(--hover);
+}
+.vault-icon-button:active {
+  transform: scale(0.96);
+}
+.vault-icon-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
+}
 .vault-name {
   flex: 1;
   min-width: 0;
