@@ -6,6 +6,7 @@ import { backend } from '../lib/backend.js';
 import { legacyNoteCount, migrateLegacyNotes } from '../lib/migrate.js';
 import { BUILTIN_THEMES } from '../lib/themes.js';
 import { toast } from '../lib/toast.js';
+import VaultIcon from './VaultIcon.jsx';
 import { WindowControls } from './TitleBar.jsx';
 import logoUrl from '../assets/logo.png';
 import { IconCheck, IconDisk, IconFolderOpen, IconLocate, IconMonitor, IconMoon, IconSun } from './icons.js';
@@ -217,7 +218,7 @@ function PickVault({ vaults, onOpen, onNew }) {
       <ul className="vault-list">
         {list.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.exists === false ? ' is-missing' : ''}`}>
-            <span className="vault-mark" aria-hidden="true">{vault.name.slice(0, 1).toUpperCase()}</span>
+            <VaultIcon seed={vault.id} size={32} className="vault-mark" />
             <div className="vault-item-text">
               <div className="vault-item-name">
                 {vault.name}

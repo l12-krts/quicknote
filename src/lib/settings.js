@@ -5,6 +5,8 @@ import { backend } from './backend.js';
 export const UI_FONT = '"Allo", system-ui, -apple-system, "Segoe UI", sans-serif';
 export const MONO_FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace';
 
+export const BLOCK_TRIGGERS = [':', '/'];
+
 export const DEFAULT_SETTINGS = {
   onboarded: false,
   // Appearance
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS = {
   autoPair: true,
   convertPaste: true,
   vimKeys: false,
+  blockTrigger: ':', // the character that opens the block menu: ':' or '/'
   newNoteLocation: 'current', // 'current' folder or 'root'
   // Layout
   sidebarOpen: true,
@@ -50,6 +53,7 @@ export async function loadSettings() {
       if (!['dark', 'light', 'nightsky', 'soulless', 'hacker'].includes(settings.theme)) settings.theme = 'dark';
     }
     if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
+    if (!BLOCK_TRIGGERS.includes(settings.blockTrigger)) settings.blockTrigger = DEFAULT_SETTINGS.blockTrigger;
     return settings;
   } catch (error) {
     console.error('[Settings] Could not read settings:', error);

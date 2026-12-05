@@ -36,6 +36,17 @@ export function fuzzyMatch(query, text) {
   return { score: score - t.length * 0.1, indices };
 }
 
+// Whether a fuzzy match's letters come in runs that each begin a word
+// ("gview" in "Graph view"), rather than scattered through words ("road" in
+// "Reload notes from disk").
+export function isWordAnchored(text, indices) {
+  const t = String(text ?? '');
+  const lower = t.toLowerCase();
+  const wordStart = (at) => at === 0 || /[\s\-_/.]/.test(t[at - 1]) || (t[at] !== lower[at] && t[at - 1] === lower[at - 1]);
+  const separator = (at) => /[\s\-_/.]/.test(t[at]);
+  return indices.every((at, i) => (i > 0 && indices[i - 1] === at - 1) || wordStart(at) || separator(at));
+}
+
 // Text with markup removed, for snippets.
 export function plainText(content) {
   return String(content ?? '')

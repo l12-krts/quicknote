@@ -5,9 +5,12 @@ theme file yourself and load it.
 
 ## How to load
 
-1. Open Settings (`Ctrl+,`, or `s` in the notes menu)
-2. In the **Theme** section, press **Load custom**
+1. Open Settings (`Ctrl+,`) → **Appearance**
+2. Under **Theme**, press **Import…**
 3. Select a `.json` or `.md` file
+
+The theme is selected right away and listed with the others (in Settings and in the command
+palette's "Change theme…" page). While it is selected, **Remove** below the theme list deletes it.
 
 ## Supported file types
 
@@ -41,9 +44,25 @@ A custom theme must include at least:
 }
 ```
 
-`danger` (optional) is the color for destructive actions and errors: the "Delete all" button,
-a note armed for deletion in the menu, error toasts and table formula errors. Without it the
-default red (`#f87171`) is used.
+| Key | Used for |
+| --- | --- |
+| `bg` | The note page and the editor |
+| `surface` | The sidebar, title bar, menus and dialogs |
+| `surface2` | Raised surfaces (menus, the palette) and button hover |
+| `text` | Body text and headings; hover and selected rows are mixed from it |
+| `textSoft` | Secondary text and code punctuation |
+| `muted` | Hints, placeholders, Markdown markers, icons |
+| `border` | Dividers and outlines |
+| `accent` | Links, the caret, selection, buttons, the active note |
+| `accentSoft` | Links under the pointer |
+| `danger` | Delete actions, error toasts and table formula errors |
+
+Hover and pressed states, selection, shadows and subtle borders are mixed from these colors.
+The theme counts as light or dark from the brightness of `bg`. That decides the defaults for
+missing keys and the syntax colors in code blocks.
+
+The **Accent color** setting in Appearance overrides `accent` while a color other than "Theme"
+is picked there.
 
 ## Markdown file format example
 
@@ -65,4 +84,5 @@ default red (`#f87171`) is used.
 ## Notes
 
 - Missing optional fields fall back to defaults.
-- Loaded custom themes are saved and available in the theme list under their `name` (or `Custom`).
+- Loaded custom themes are saved with your settings, under their `name` (or the file name).
+- A theme may also put the colors in a `colors` object: `{ "name": "…", "colors": { "bg": "…" } }`.

@@ -8,6 +8,7 @@ import { searchNotes } from '../lib/search.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
 import { showMenu } from './Menu.jsx';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
+import VaultIcon, { vaultIconComponent } from './VaultIcon.jsx';
 import {
   IconChevronRight,
   IconChevrons,
@@ -250,6 +251,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
       { heading: 'Vaults' },
       ...vaults.map((item) => ({
         label: item.name,
+        icon: vaultIconComponent(item.id),
         checked: item.id === vault.id,
         disabled: item.exists === false,
         run: () => item.id !== vault.id && actions.switchVault(item.id)
@@ -525,7 +527,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
     <aside className="sidebar" aria-label="Notes">
       <div className="sidebar-header">
         <button type="button" className="vault-switcher" onClick={vaultMenu} data-tip={vault.path} data-tip-side="bottom">
-          <span className="vault-mark" aria-hidden="true">{(vault.name || 'V').slice(0, 1).toUpperCase()}</span>
+          <VaultIcon seed={vault.id} size={22} className="vault-mark" />
           <span className="vault-name">{vault.name}</span>
           <IconChevrons className="vault-chevrons" aria-hidden="true" />
         </button>

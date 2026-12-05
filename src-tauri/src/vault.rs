@@ -535,7 +535,7 @@ pub fn is_openable(path: &Path) -> bool {
         && path
             .extension()
             .and_then(|extension| extension.to_str())
-            .map_or(false, |extension| OPENABLE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+            .is_some_and(|extension| OPENABLE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 // Open a vault file with its default app when its type is safe to open, else

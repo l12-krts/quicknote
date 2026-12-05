@@ -1,6 +1,6 @@
 # Example: Oceanic Custom Theme
 
-Save this file as `.md` and load it from Settings → Theme → **Load custom**.
+Save this file as `.md` and load it from Settings → Appearance → Theme → **Import…**.
 
 ```json
 {

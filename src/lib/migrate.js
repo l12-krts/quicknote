@@ -3,8 +3,8 @@
 // (lib/legacyConvert.js) and its attachments move to the vault's attachments
 // folder. The old folder is then renamed (kept as a backup), so this runs once.
 import { backend } from './backend.js';
-import { convertLegacyContent, legacyAssetPaths, legacyAssetRelative } from './legacyConvert.js';
-import { ATTACHMENTS_DIR, encodeNoteFile, isNotePath, joinPath, newNoteId, parseNoteFile, pathKey } from './noteFile.js';
+import { convertLegacyContent, dropDerivedTitle, legacyAssetPaths, legacyAssetRelative } from './legacyConvert.js';
+import { ATTACHMENTS_DIR, encodeNoteFile, isNotePath, joinPath, newNoteId, noteLocation, parseNoteFile, pathKey } from './noteFile.js';
 
 const isAssetPath = (path) => path.split('/').slice(0, -1).some((part) => part.toLowerCase().endsWith('.assets'));
 
@@ -38,9 +38,9 @@ export async function migrateLegacyNotes(vaultId, onProgress = () => {}) {
       copied.set(pathKey(legacy), await backend.legacyCopy(legacy, vaultId, joinPath(ATTACHMENTS_DIR, name)));
     }
 
-    const converted = convertLegacyContent(content, {
+    const converted = dropDerivedTitle(meta, convertLegacyContent(content, {
       mapAsset: (stored) => copied.get(pathKey(legacyAssetRelative(stored))) || null
-    });
+    }), noteLocation(file.path).title);
 
     let target = file.path;
     for (let n = 1; existing.has(pathKey(target)); n += 1) target = file.path.replace(/\.md$/i, ` ${n}.md`);

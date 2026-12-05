@@ -1,208 +1,241 @@
 # QuickNote
 
-QuickNote is a minimal Tauri desktop notes app tailored for programmers with an inline command workflow and rich inline block chips.
+QuickNote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes are plain Markdown files in folders you choose, so they read well in any editor and sync with any tool.
 
 ## Features
 
-- Single-surface writing editor (distraction-free)
-- Inline block chips (atomic/selectable/deletable as one unit)
-- Block types: `code`, `math` (`latex`), `graph`, `pie`, `table` (with formulas), `checklist`, `spoiler`, `link`, `image`, `video`, `file`, `doc`, `embed`, `separator`, `md`
-- Command palette with autocomplete (`Ctrl + Space`), plus an inline `:` block autocomplete
-- Multi-note menu with a `/` filter
-- `[[Note links]]` between notes, with suggestions as you type `[[` (see Note Links below)
-- Markdown import/export
-- Paste and drag-and-drop: a link or file turns into the matching block automatically (toggle in Settings)
-- `--scratchpad`: a temporary note that's never saved to the vault unless you `keep` it
-- Fluid, Apple-style motion: springs, surfaces that sharpen out of a blur, notes that grow out of what opened them (all of it off with the reduced-motion setting)
-- Five built-in themes plus custom themes loaded from a JSON/Markdown file (Settings → Theme → "Load custom", see [docs/custom-themes.md](docs/custom-themes.md)), adjustable UI/notes fonts, and a reduced-motion setting
+- **Live Markdown editor.** Formatting marks fade out once the caret leaves them and come back when it returns, as in Obsidian. Headings, lists, task lists, quotes, callouts, code, math, tables, images and embeds all render in place.
+- **Blocks with `:`.** Type `:` at the start of a line, or after a space, for a small menu of blocks at the caret. It lists headings, lists, tasks, callouts, code, tables, math, dividers, links, attachments, web pages, pie charts, function graphs and spoilers. Keep typing to filter (`:tab` → Table), then press `Enter` to insert. You can switch the key to `/` in Settings → Editor.
+- **Tables you edit in place.** Excel-style formulas, stored as standard GFM pipe tables.
+- **Vaults.** Each vault is a folder of notes and subfolders. Switch between vaults from the sidebar or the command palette.
+- **Sidebar.**
+  - Nested folders with drag and drop.
+  - Pinned notes and sorting.
+  - Search across all notes, with snippets.
+  - Context menus for notes and folders.
+- **Command palette.**
+  - Fuzzy note search with a preview.
+  - Commands grouped and shown with their shortcuts.
+  - Insert blocks, switch vault or theme, and move notes.
+- **Note links.**
+  - `[[Note links]]` with suggestions as you type.
+  - Backlinks under each note.
+  - A graph view of how notes link.
+- **Navigation.** Back and forward like a browser (`Alt + ←/→`, `Esc`, mouse side buttons).
+- **Themes.** Dark and light (or follow the system), more built-in themes, accent colors and custom theme files.
+- **Settings page.** Sections for Appearance, Editor, Vaults, Shortcuts and About.
+- **Scratchpad.** `--scratchpad` opens a note that is only saved if you keep it.
 
-## Keyboard Shortcuts
+## Vaults
 
-Arrow keys and vim keys (`h j k l`, `j`/`k` for down/up) work throughout the app; every menu, dialog and editor is fully operable without a mouse.
+The first time QuickNote starts, it asks where to keep your notes (a `QuickNote` folder in Documents by default) and which theme you like. Add more vaults later from the vault menu at the top of the sidebar, the palette ("Switch vault…"), or Settings → Vaults. There you can also rename a vault, show it in its folder, locate it after it moved, or remove it from the list (its files stay where they are).
 
-**Global**
+Notes from QuickNote 3.0 (the app-data `vault/notes` folder) are moved into your first vault during onboarding:
 
-- `Ctrl + Space` — Open the command palette
-- `Ctrl + ,` — Open settings
-- `Ctrl + Shift + W` — Go to the notes menu
-- `Ctrl + W` — Close the window (pending saves are flushed first)
+- Blocks become Markdown.
+- Attachments go to the vault's `attachments/` folder.
+- The old folder is kept as a backup.
 
-**Notes menu**
+## File format
 
-- `j` / `k` or `↓` / `↑` — Move the selection
-- `Enter` — Open the selected note
-- `/` — Filter notes by folder/title and the start of their content
-- `d` or `Delete` (press twice) — Delete the selected note: the first press arms it, the second confirms
-- `n` — New note
-- `s` — Open settings
-- `Esc` — Close the filter, then disarm a pending delete, then close the app (saves are flushed first)
+Each note is one `.md` file named after its title, inside its folder. The first line is a small metadata comment, and everything after it is plain Markdown:
 
-**Editor**
+```
+<!-- quicknote: {"id":"n-lx2k9a01ab3c","createdAt":"2026-11-30T09:12:00.000Z","updatedAt":"2026-12-01T17:40:00.000Z"} -->
+Regular **Markdown** from here on — lists, tables, code, [[links]] …
+```
 
-- `Ctrl + R` or `F2` — Rename the current note (in the dialog: `Enter` saves, `Esc` cancels from anywhere in it, `Tab` cycles the field and the buttons, `←` / `→` or `h` / `l` move between the buttons; afterwards the caret is back where it was)
-- `Esc` — Back to the notes menu
-- `:` — Open the block autocomplete (see Block Commands below): arrows / `Ctrl+J` / `Ctrl+K` move the selection, `Tab` inserts the highlighted suggestion, `Enter` inserts only once you've picked one or typed an exact name, `Esc` closes it
-- `Space` or `Enter` right after a complete `:keyword` — Open that block's editor directly
-- `Tab` — Insert/commit the open block; `Esc` cancels it
-- `←` / `→` — Step over one block at a time, like a character (`Shift` extends the selection block by block)
-- `Backspace` / `Delete` next to a block — Select it first; press again to delete it (`Ctrl + Z` brings it back). Clicking a block selects it too
-- On a selected block: `Enter` edits it, `←` / `→` step off it, `Esc` lets go, and typing goes after it instead of replacing it
-- `[[` — Note suggestions: arrows / `Ctrl+J` / `Ctrl+K` move, `Tab` or `Enter` inserts the link, `Esc` closes them. Typing inside an existing link suggests notes too
-- `Ctrl + Enter` — Edit the block chip next to the caret, or open the `[[note link]]` the caret is in
-- `Ctrl + O` — Open a chip's link in the browser, or its attached file with its default app — only for document and media types; any other file is shown in its folder instead (see "Opening attachments" below)
-- `Ctrl + Shift + O` — Always show the chip's file in its folder
-- `Ctrl + Shift + V` — Paste as plain text, skipping link/file auto-conversion
+Renaming or moving a note renames or moves its file, and links to it are updated. Attachments you drop, paste or attach are copied into the vault's `attachments/` folder and linked with a relative path (`![photo.png](attachments/photo.png)`).
 
-**Settings**
+QuickNote's own blocks are fenced code blocks that other editors show as code:
 
-- `j` / `k` or `↓` / `↑` (or `Ctrl+J` / `Ctrl+K` from inside a text field) — Move between controls
-- `h` / `l` or `←` / `→` — Toggle a switch, or step to the previous/next theme
-- `Enter` / `Space` — Activate a button
-- `Esc` — Back
+| Block | Markdown |
+| --- | --- |
+| Pie chart | ```` ```qn-pie ```` with `Label: amount` lines |
+| Function graph | ```` ```qn-graph ```` with one expression per line, such as `sin(x)` |
+| Web page | ```` ```qn-embed ```` with a URL |
+| Spoiler | ```` ```qn-spoiler Title ```` with Markdown inside |
+| Math | `$$ … $$` |
+| Callout | `> [!note] Title` |
 
-## Block Commands
+Notes are saved a moment after you stop typing, and right away when you switch notes or close the window. Changes made to the files by other apps are picked up when the window regains focus.
 
-Type `:` to open the block autocomplete, or type a full keyword and press `Enter` or `Space`:
+Settings, custom themes and the vault list are stored in the app's config folder:
 
-- `:code` — Code block, syntax-highlighted in any of 130+ languages (colors follow the theme). The language is detected from the code and shown bottom right in the code editor; click it or press `Ctrl+L` for a menu of every language — type to filter, `↑`/`↓` or `Ctrl+J`/`Ctrl+K` to move, `Enter`/`Tab` to pick ("Auto-detect" goes back to detecting), `Esc` to close
-- `:math` (`:latex`) — LaTeX math
-- `:graph` — Plot y=f(x)
-- `:pie` — Pie chart (see below)
-- `:table` — Spreadsheet with Excel-style formulas (see below)
-- `:checklist` — Checklist
-- `:spoiler` (`:spoler`) — Collapsible section (its body is Markdown; raw HTML is shown as text)
-- `:link` — Link
-- `:image` (`:img`) — Image (a picked file or a URL)
-- `:video` — Video (a picked file, a direct URL, or a YouTube link — rendered as a privacy-friendly embed)
-- `:file` — Attach a file
-- `:doc` (`:document`) — PDF / Word document (PDFs preview inline)
-- `:embed` — Embed a webpage (sandboxed iframe)
-- `:md` (`:markdown`) — Markdown block (raw HTML is shown as text, and links only keep `http(s)`, `mailto` and `#` targets)
-- `:separator` (`:sep`, `:seperator`) — Horizontal separator
+| OS | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\com.l12.quicknote` |
+| Linux | `~/.config/com.l12.quicknote` |
+| macOS | `~/Library/Application Support/com.l12.quicknote` |
 
-Once the block editor opens, enter content and press `Tab` to insert it (`Esc` cancels). Image / video / file / doc blocks add a "Pick…" button (`Ctrl+O`) to attach a local file instead of typing a URL; `Backspace`/`Delete` clears a picked file.
+## Keyboard shortcuts
 
-### Opening attachments
+`Ctrl` is `⌘` on macOS. Every shortcut is also listed in Settings → Shortcuts.
 
-A chip's "open" action (or `Ctrl + O`) opens an attached file with its default app only for these types: `pdf`, images (`png jpg jpeg gif webp svg bmp avif ico`), audio (`mp3 wav flac ogg m4a aac`), video (`mp4 webm mov m4v ogv mkv avi`), text (`txt md csv json log`) and office documents (`docx xlsx pptx odt ods odp odf`). Any other file — programs, scripts, shortcuts, older Office formats like `doc` or `rtf`, unknown types — is shown selected in its folder instead, so nothing in a note can ever run a program. Only files inside the vault's `.assets` folders can be opened this way; "show in folder" (`Ctrl + Shift + O`) works for any attachment.
+**General**
 
-### Tables
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + P` | Search notes and commands |
+| `Ctrl + Shift + P` | Commands |
+| `Ctrl + N` / `Ctrl + Shift + N` | New note / new folder |
+| `Ctrl + Shift + F` | Search in all notes |
+| `Ctrl + \` | Toggle the sidebar |
+| `Ctrl + G` | Graph view |
+| `Ctrl + ,` | Settings |
 
-`:table` opens a spreadsheet: a grid with column letters and row numbers, and a formula bar above it that edits the cell you're in (its name on the left). Cells show what they come to; the one you're in shows what you wrote.
+**Navigation**
 
-- **Moving:** arrows (`←`/`→` at the edge of a cell's text), `Enter` / `Shift+Enter` down / up (`Enter` on the last row adds one), `Ctrl+J` / `Ctrl+K`, and `j` / `k` from an empty cell.
-- **Rows and columns:** `Alt+↑` / `Alt+↓` insert a row above / below, `Alt+←` / `Alt+→` a column left / right, `Alt+Delete` deletes the row (`Alt+Shift+Delete` the column), and `Backspace` in an empty row removes it. Right-click a cell, or press `Ctrl+.` / `Shift+F10`, for the same plus sorting by that column and the header row switch. References in formulas move with inserted and deleted rows and columns, as in Excel.
-- **Pasting** cells copied from Excel, Google Sheets or another table fills the grid from the cell you're in, growing it as needed.
-- `Tab` inserts the table, `Esc` cancels (in the formula bar, `Esc` goes back to the cell).
+| Shortcut | Action |
+| --- | --- |
+| `Alt + ←` / `Alt + →` | Back / forward |
+| `Esc` | Back. With no history, it moves focus to the sidebar. |
+| `Ctrl + Enter` | Follow the link at the caret, or toggle the task |
+| `F2` | Rename the note |
+| `Ctrl + Shift + S` | Pin or unpin the note |
+
+**Formatting**
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + B` / `Ctrl + I` / `Ctrl + E` | Bold / italic / inline code |
+| `Ctrl + Shift + X` / `Ctrl + Shift + H` | Strikethrough / highlight |
+| `Ctrl + K` | Link |
+| `Ctrl + Alt + 1`–`3` / `Ctrl + Alt + 0` | Heading 1–3 / plain text |
+| `Tab` / `Shift + Tab` | Indent / outdent a list item |
+| `:` (or `/`, see Settings → Editor) | Insert a block |
+| `[[` | Link to a note |
+| `Ctrl + F` | Find in the note |
+
+Selecting text shows a toolbar with the same formatting actions. Lists continue when you press `Enter`, and an empty item ends the list.
+
+**Command palette**
+
+| Shortcut | Action |
+| --- | --- |
+| `↑` / `↓` | Move the selection |
+| `Enter` | Run the selected command |
+| `Tab` | Open a page, such as "Insert block…" or "Move to…" |
+| `Backspace` | In an empty field, go back to the previous page |
+| `Esc` | Close the palette |
+
+**Sidebar**
+
+| Shortcut | Action |
+| --- | --- |
+| `↑` / `↓` | Move |
+| `←` / `→` | Close or open a folder |
+| `Enter` | Open |
+| `F2` | Rename |
+| `Delete` | Delete. A toast lets you undo it. |
+| `/` | Search |
+| `Shift + F10` / Menu key | Context menu |
+
+### Vim-style keys
+
+Vim-style keys are off by default; turn them on in Settings → Editor → "Vim-style navigation". Once on:
+
+- `j`/`k` move through the sidebar, menus and lists.
+- `h`/`l` close and open folders.
+- `g`/`G` jump to the top and bottom.
+- `Ctrl + J`/`Ctrl + K` move in the command palette.
+
+## Tables
+
+Insert a table with `:table`, or write a GFM pipe table. The table becomes a grid you type into directly.
+
+| Key or action | What it does |
+| --- | --- |
+| `Tab` / `Shift + Tab` | Move to the next or previous cell (the cell's text is selected) |
+| `Enter` / `Shift + Enter` | Move down or up |
+| Arrow keys | Move between cells. `←`/`→` move only at the edge of the text. |
+| `Esc` or `Ctrl + Enter` | Leave the table |
+| `Alt + ↑` / `Alt + ↓` | Insert a row above / below |
+| `Alt + ←` / `Alt + →` | Insert a column left / right |
+| `Alt + Delete` | Delete the row |
+| `Alt + Shift + Delete` | Delete the column |
+| `Backspace` in an empty row | Remove the row |
+| Paste | Cells copied from a spreadsheet fill the grid from the current cell |
+| Toolbar above the table | Add or delete rows and columns, align or sort a column, or show the Markdown source |
 
 Cells starting with `=` are formulas, written like Excel's:
 
-- references `A1`, `$A$1` and ranges `A1:B3`; numbers, `"text"`, `TRUE` / `FALSE`
-- `+ - * / ^`, `50%`, `&` to join text, comparisons `= <> < > <= >=`
-- functions: `SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK COUNTIF SUMIF AVERAGEIF PRODUCT MEDIAN ROUND ROUNDUP ROUNDDOWN INT TRUNC FLOOR CEILING ABS SIGN MOD POWER SQRT EXP LN LOG LOG10 PI IF IFERROR AND OR NOT CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM VALUE` (older names like `AVG`, `POW`, `CEIL` still work)
+- **Values:** references `A1`, `$A$1` and ranges `A1:B3`; numbers, `"text"`, `TRUE` / `FALSE`.
+- **Operators:**
+  - `+ - * / ^` and percentages like `50%`.
+  - `&` joins text.
+  - Comparisons: `= <> < > <= >=`.
+- **Functions:** `SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK COUNTIF SUMIF AVERAGEIF PRODUCT MEDIAN ROUND ROUNDUP ROUNDDOWN INT TRUNC FLOOR CEILING ABS SIGN MOD POWER SQRT EXP LN LOG LOG10 PI IF IFERROR AND OR NOT CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM VALUE`.
+- **Errors:** `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#CIRC!` (a formula that refers to itself) or `#ERR!`.
 
-While you write a formula it's colored — functions, text, numbers, and each reference in its own color, with the cells it refers to outlined in that color. Typing a function name lists the functions that match (`↑`/`↓` to choose, `Tab` or `Enter` to insert), and the status line shows the arguments of the function you're in, the current one highlighted. Click a cell to put its reference in, `Shift+click` another to make it a range. Errors show as `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#CIRC!` (a formula that refers back to itself) or `#ERR!` (a formula that can't be read).
+## Attachments
 
-### Pie charts
+Drop or paste files into a note, or use `:` → "Image or file…". Each file is copied into the vault's `attachments/` folder:
 
-`:pie` shows the chart as it will look next to its slices: a name and an amount each (any numbers; the shares are worked out and shown). `Enter` goes from a name to its amount to the next slice (adding one at the end), `↑`/`↓` move between slices, and `Backspace` on an empty slice or `Alt+Backspace` removes one. Chart colors come from the theme.
+- Images, video and audio play in place.
+- PDFs and other files show as a card.
 
-## Command Palette Commands
+Clicking a card opens the file with its default app only for these types:
 
-Editor (`Ctrl + Space`):
+- documents: `pdf`
+- images: `png jpg jpeg gif webp svg bmp avif ico`
+- audio: `mp3 wav flac ogg m4a aac`
+- video: `mp4 webm mov m4v ogv mkv avi`
+- text: `txt md csv json log`
+- Office: `docx xlsx pptx odt ods odp odf`
 
-- `exit` — Go to the notes menu
-- `settings` — Open settings
-- `rename` — Rename the current note
-- `copyall` — Copy the entire note content
-- `exportmd` — Export the current note as Markdown
-- `importmd` — Import a Markdown file as a new note (the open note is left as it is)
-- `help` — Keybindings, cheats and credits
-- `keep` — Save the scratchpad to the vault (listed last, only while a scratchpad is open)
-
-Notes menu (`Ctrl + Space`):
-
-- `newnote` — Create a new note
-- `settings` — Open settings
-- `quit` — Close QuickNote
-- `deleteall` — Delete all notes (asks for confirmation; `h`/`l`/arrows/`Tab` move between Cancel and Delete, `Enter` confirms, `Esc` cancels)
-
-## Note Links
-
-Write `[[Note title]]` to link to another note, or `[[Note title|other text]]` to show other text; use `[[folder/Note title]]` when two notes share a title. Typing `[[` lists your notes (most recent first) and narrows them as you type.
-
-A link shows in a faded accent color with its brackets hidden; put the caret in it and the brackets show again (gray) so you can edit it, like `**bold**`. Click a link — or press `Ctrl + Enter` with the caret in it — to open its note; once you are editing a link a click places the caret instead, and `Ctrl + click` always opens. A link to a note that doesn't exist yet is fainter and dotted: following it creates that note.
-
-## Paste & Drag-and-Drop
-
-Pasting or dropping a single link, or one or more files, turns it into a block. Turn this off in Settings ("Convert pasted links and files into blocks"); `Ctrl+Shift+V` always pastes as plain text regardless of the setting.
-
-- A YouTube link (or a direct video URL) becomes a `video` block; an image URL becomes an `image` block; a PDF URL becomes a `doc` block; any other link becomes a `link` block.
-- A dropped/pasted file becomes an `image` or `video` block only if the webview can render it directly (`png jpg jpeg gif webp svg bmp avif ico` / `mp4 webm mov m4v ogv`); a PDF/DOC/DOCX/ODT/ODF/RTF becomes a `doc` block; everything else becomes a `file` block. Files over 100 MB are skipped.
+Any other file is shown in its folder instead, so nothing in a note can run a program.
 
 ## Scratchpad
 
-Launch QuickNote with `--scratchpad` to open a temporary note that is never written to the vault:
+Launch QuickNote with `--scratchpad` (`quicknote.exe --scratchpad` on Windows, `quicknote --scratchpad` on Linux) for a temporary note that is never written to disk. It appears at the top of the sidebar until QuickNote quits. To save it as a regular note, run "Keep scratchpad as a note" from the palette or the sidebar.
 
-- Windows: `quicknote.exe --scratchpad`
-- Linux: `quicknote --scratchpad`
+Only one QuickNote runs at a time. Launching it again brings the window to the front, and `--scratchpad` then opens a new scratchpad there.
 
-The editor shows `Scratchpad · not saved`, and the notes menu tags it `scratch`. It stays in the menu for the rest of the session (unless it is empty) and is gone once QuickNote quits. Run `keep` from the command palette (`Ctrl + Space`) to turn it into a regular note, titled from its first line, and save it to the vault.
+## Custom themes
 
-Only one QuickNote runs at a time: launching it again (with or without `--scratchpad`) brings the running window to the front instead of opening a second one, and `--scratchpad` then opens a new scratchpad there.
+See [docs/custom-themes.md](docs/custom-themes.md).
 
-## Vault & File Format
+## Releases
 
-Notes live as Markdown files under:
+Every push to `main` builds QuickNote on GitHub Actions and publishes a release tagged `v3.1.0-build.<n>`. The release has three downloads:
 
-- Windows: `%APPDATA%\com.l12.quicknote\vault\notes`
-- Linux: `~/.local/share/com.l12.quicknote/vault/notes`
-- macOS: `~/Library/Application Support/com.l12.quicknote/vault/notes`
-
-Each note is one `.md` file (named after its title, nested under its folder if it has one), starting with a metadata comment followed by its plain Markdown content:
-
-```
-<!-- quicknote: {"id":"note-123","title":"My note","folder":"","manuallyRenamed":false,"createdAt":"2024-01-01T00:00:00.000Z","updatedAt":"2024-01-01T00:00:00.000Z"} -->
-# My note
-Regular Markdown from here on — headings, lists, blocks, ...
-```
-
-Blocks are stored inline as `type+block{…}`; inside the braces `}` is written as `\}`, a line break as `__QN_BLOCK_NL__`, and backslashes at the very end of a block as `__QN_BLOCK_BS__` (so a block ending in `\`, like a Windows folder path, can't swallow the text after it).
-
-A note's attachments live beside it in a `<title>.assets` folder.
-
-Notes are saved a moment after you stop typing (at least every 2 seconds while you keep typing), and right away when the window closes, is hidden or loses focus. A copy of all notes is also kept in the app's local storage: if the vault folder can't be read when QuickNote starts, you get that copy and a warning, and nothing is written to the vault until the next start (your edits stay in the local copy and are merged back in then). Settings and custom themes are stored as JSON in the same vault folder (`vault/settings.json`, `vault/themes.json`).
+- the Windows installer (NSIS);
+- a portable Windows `.exe`;
+- a Linux `.AppImage`.
 
 ## Development
-
-Install dependencies:
 
 ```bash
 npm install
 ```
 
-Run web dev server:
+Run the interface in a browser. It uses an in-memory mock backend; add `?demo` for sample notes, or `?legacy` to try the 3.0 migration:
 
 ```bash
 npm run dev
 ```
 
-Run desktop app (Tauri):
+Run the desktop app:
 
 ```bash
 npm run tauri dev
 ```
 
-Build production frontend:
+Build the frontend:
 
 ```bash
 npm run build
 ```
 
-Syntax highlighting loads its grammars from `public/shiki/`, copied from the installed `shiki` package by `scripts/copy-shiki-assets.mjs` — it runs by itself before `npm run dev` and `npm run build`.
-
-Run the unit tests (pure modules only, no Tauri/DOM):
+Run the unit tests (pure modules, no Tauri or DOM):
 
 ```bash
 npm test
+```
+
+Run the Rust tests:
+
+```bash
+cd src-tauri && cargo test --lib
 ```

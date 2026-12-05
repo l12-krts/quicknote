@@ -144,11 +144,12 @@
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   cursor: pointer;
-  transition: text-decoration-color var(--dur-fast) ease;
+  transition: color var(--dur-fast) ease, text-decoration-color var(--dur-fast) ease;
 }
 .cm-link:hover,
 .cm-wikilink:hover {
-  text-decoration-color: var(--accent);
+  color: var(--accent-soft);
+  text-decoration-color: var(--accent-soft);
 }
 .cm-wikilink {
   text-decoration: none;
@@ -999,63 +1000,77 @@
   background: var(--border);
 }
 
-.cm-tooltip.cm-tooltip-autocomplete {
+/* Autocomplete (the block menu and `[[` notes): a small list at the caret,
+   like QuickNote 3.0's. Names only, faded, on a soft surface with no border;
+   the highlighted one takes a wash of the accent. Keyboard-driven and used
+   constantly, so it opens and moves without animation. */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete {
   padding: 4px;
   overflow: hidden;
-}
-.cm-tooltip.cm-tooltip-autocomplete > ul {
-  max-height: 320px;
-  min-width: 240px;
-  font-family: var(--font-ui);
-}
-.cm-tooltip.cm-tooltip-autocomplete > ul > li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: 30px;
-  padding: 0 var(--sp-2) !important;
+  border: 0 !important;
   border-radius: var(--r-md);
-  color: var(--text-soft);
-  font-size: var(--fs-base);
-  line-height: 30px;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow-md), 0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent);
 }
-.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
-  background: var(--active) !important;
-  color: var(--text) !important;
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: 132px;
+  max-width: 240px;
+  max-height: 280px;
+  font-family: var(--font-editor);
+  font-size: 0.82em;
+  line-height: 1.35;
 }
-.cm-completionLabel {
-  flex: 1;
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete:has(.cm-completion-note) > ul {
+  max-width: 320px;
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px !important;
+  border-radius: var(--r-sm);
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent-bg) !important;
+  color: color-mix(in srgb, var(--accent-soft) 80%, var(--text)) !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li:hover:not([aria-selected]) {
+    color: var(--text-soft);
+  }
+}
+.cm-editor .cm-completionLabel {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.cm-completionMatchedText {
+.cm-editor .cm-completionMatchedText {
   text-decoration: none;
-  color: var(--accent);
+  color: inherit;
+  font-weight: 600;
 }
-.cm-completionDetail {
-  margin-left: auto;
-  color: var(--faint);
-  font-style: normal;
-  font-size: var(--fs-xs);
-}
-.cm-completion-icon-block {
-  display: grid;
-  place-items: center;
+.cm-editor .cm-completionDetail {
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-sm);
-  background: var(--active);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  max-width: 45%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  font-style: normal;
+  font-size: 0.85em;
+  opacity: 0.55;
 }
-.cm-completion-block .cm-completionDetail {
+.cm-editor .cm-completion-block .cm-completionDetail {
   display: none;
 }
-.cm-completion-create .cm-completionLabel {
+.cm-editor .cm-completion-create .cm-completionLabel {
   color: var(--accent);
+}
+.cm-editor .cm-completionInfo {
+  display: none;
 }
 
 .cm-panels {

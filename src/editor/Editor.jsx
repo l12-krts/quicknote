@@ -13,12 +13,17 @@ import { indentUnit } from '@codemirror/language';
 import { editorContext } from './context.js';
 import { codeHighlighting } from './theme.js';
 import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
-import { completions } from './completions.js';
+import { blockTrigger, completions } from './completions.js';
 import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, trailingLine } from './interactions.js';
 
 const states = new Map(); // note id -> { state, scroll }
 
 const markdownSupport = markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: false });
+
+// The block trigger and the placeholder that names it.
+function triggerExtensions(trigger) {
+  return [blockTrigger.of(trigger), placeholder(`Start writing, or type ${trigger} for blocks…`)];
+}
 
 function createExtensions(ctx, compartments, onDocChange) {
   return [
@@ -38,7 +43,7 @@ function createExtensions(ctx, compartments, onDocChange) {
     search({ top: true }),
     compartments.autoPair.of(closeBrackets()),
     compartments.attributes.of(EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' })),
-    placeholder('Start writing, or type / for blocks…'),
+    compartments.trigger.of(triggerExtensions(':')),
     livePreview,
     completions,
     selectionToolbar,
@@ -64,7 +69,7 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const noteIdRef = useRef(null);
-  const compartments = useRef({ autoPair: new Compartment(), attributes: new Compartment() }).current;
+  const compartments = useRef({ autoPair: new Compartment(), attributes: new Compartment(), trigger: new Compartment() }).current;
   const changeRef = useRef(onDocChange);
   changeRef.current = onDocChange;
   const extensionsRef = useRef(null);
@@ -88,6 +93,7 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
           autocorrect: s.spellcheck ? 'on' : 'off',
           autocapitalize: 'off'
         })),
+        compartments.trigger.reconfigure(triggerExtensions(s.blockTrigger || ':')),
         setLivePreview.of(s.livePreview)
       ]
     });
@@ -136,7 +142,7 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
 
   useEffect(() => {
     if (viewRef.current) reconfigure(viewRef.current);
-  }, [settings.autoPair, settings.spellcheck, settings.livePreview]);
+  }, [settings.autoPair, settings.spellcheck, settings.livePreview, settings.blockTrigger]);
 
   useImperativeHandle(ref, () => ({
     get view() {

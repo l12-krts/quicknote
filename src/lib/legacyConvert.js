@@ -207,3 +207,20 @@ export function convertLegacyContent(content, { mapAsset = () => null } = {}) {
   }
   return out + source.slice(last);
 }
+
+// Before 3.1 a note's title was its first line, unless renamed by hand; in
+// 3.1 the file name is the title, shown above the text. A 3.0 header (it has
+// a `title` key, which 3.1 never writes) whose first line repeats the title
+// has that line dropped, with the blank lines after it, so the title does
+// not show twice.
+export function dropDerivedTitle(meta, content, fileTitle) {
+  const text = String(content ?? '');
+  if (!meta || typeof meta.title !== 'string' || meta.manuallyRenamed) return text;
+  const match = /^[ \t]*\n*([^\n]*)(\n|$)/.exec(text);
+  if (!match) return text;
+  const line = match[1].replace(/^#{1,6}\s+/, '').trim();
+  if (!line) return text;
+  const same = (title) => typeof title === 'string' && title.trim() !== '' && title.trim().toLowerCase() === line.toLowerCase();
+  if (!same(meta.title) && !same(fileTitle)) return text;
+  return text.slice(match[0].length).replace(/^\s*\n/, '');
+}

@@ -19,7 +19,7 @@ import {
   pathKey,
   safePathSegment
 } from '../lib/noteFile.js';
-import { convertLegacyContent, hasLegacyBlocks, legacyAssetRelative } from '../lib/legacyConvert.js';
+import { convertLegacyContent, dropDerivedTitle, hasLegacyBlocks, legacyAssetRelative } from '../lib/legacyConvert.js';
 import { createLinkResolver, linkTextFor } from '../lib/noteLinks.js';
 import { extractLinks, retargetLinks } from '../lib/wikiLinks.js';
 
@@ -167,6 +167,11 @@ export class VaultStore {
       converted = true;
     }
     const { title, folder } = noteLocation(path);
+    const untitled = dropDerivedTitle(meta, content, title);
+    if (untitled !== content) {
+      content = untitled;
+      converted = true;
+    }
     let id = typeof meta.id === 'string' && meta.id ? meta.id : `p:${pathKey(path)}`;
     if (seen.has(id)) id = newNoteId();
     seen.add(id);
