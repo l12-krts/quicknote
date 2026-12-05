@@ -4,6 +4,7 @@
 // keyboard shortcuts on top of CodeMirror's.
 import { StateEffect, StateField, EditorState, Prec } from '@codemirror/state';
 import { EditorView, keymap, showTooltip, ViewPlugin } from '@codemirror/view';
+import { completionStatus } from '@codemirror/autocomplete';
 import { contextOf } from './context.js';
 import { ICONS } from './icons.js';
 import { livePreviewField } from './livePreview.js';
@@ -36,9 +37,16 @@ function spanShown(view, pos) {
 
 export const linkClicks = EditorView.domEventHandlers({
   mousedown(event, view) {
-    if (event.button !== 0) return false;
     const ctx = contextOf(view);
-    const wiki = event.target.closest?.('.cm-wikilink');
+    // Middle-click (or Ctrl/⌘+Shift+click) opens a note link in a new tab.
+    const wikiTarget = event.target.closest?.('.cm-wikilink');
+    if (wikiTarget && (event.button === 1 || (event.button === 0 && (event.ctrlKey || event.metaKey) && event.shiftKey))) {
+      event.preventDefault();
+      ctx.openLink?.(wikiTarget.dataset.target, { newTab: true });
+      return true;
+    }
+    if (event.button !== 0) return false;
+    const wiki = wikiTarget;
     const link = event.target.closest?.('.cm-link');
     const tag = event.target.closest?.('.cm-tag');
     const node = wiki || link || tag;
@@ -300,6 +308,49 @@ function inList(state) {
   return /^\s*([-*+]|\d+[.)])\s/.test(line.text);
 }
 
+// Quotes are one line by default: Enter at the end of a quote line starts a
+// plain line, Shift+Enter (or Enter mid-line) continues the quote. Callouts
+// (`> [!note]`) hold several lines, so Enter continues them. Enter on an
+// empty quote line drops its `>`, like an empty list item.
+const QUOTE_LINE = /^(\s{0,3}>\s?)(.*)$/;
+const CALLOUT_LINE = /^\s{0,3}>\s?\[!\w+\]/;
+
+function quoteEnter(continueQuote) {
+  return (view) => {
+    const { state } = view;
+    if (completionStatus(state) === 'active') return false;
+    if (state.selection.ranges.length > 1 || !state.selection.main.empty) return false;
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    const match = QUOTE_LINE.exec(line.text);
+    if (!match || head < line.from + match[1].length) return false;
+    const prefix = match[1].endsWith(' ') ? match[1] : `${match[1]} `;
+    if (!match[2].trim()) {
+      view.dispatch({ changes: { from: line.from, to: line.to, insert: '' }, userEvent: 'delete' });
+      return true;
+    }
+    // In a callout when a `> [!type]` line is above, within this quote.
+    let callout = false;
+    for (let n = line.number; n >= 1; n -= 1) {
+      const text = state.doc.line(n).text;
+      if (!QUOTE_LINE.test(text)) break;
+      if (CALLOUT_LINE.test(text)) {
+        callout = true;
+        break;
+      }
+    }
+    const atEnd = !line.text.slice(head - line.from).trim();
+    const insert = continueQuote || callout || !atEnd ? `\n${prefix}` : '\n';
+    view.dispatch(state.update({
+      changes: { from: head, to: atEnd ? line.to : head, insert },
+      selection: { anchor: head + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input'
+    }));
+    return true;
+  };
+}
+
 // Arrowing into a table puts the caret in its nearest cell.
 function arrowIntoTable(dir) {
   return (view) => {
@@ -326,6 +377,8 @@ export function editorKeymap() {
       { key: 'Mod-Shift-h', run: toggleHighlight },
       { key: 'Mod-k', run: insertLink },
       { key: 'Mod-Enter', run: followLinkOrToggleTask },
+      { key: 'Enter', run: quoteEnter(false) },
+      { key: 'Shift-Enter', run: quoteEnter(true) },
       { key: 'Mod-Alt-1', run: (view) => setHeading(view, 1) },
       { key: 'Mod-Alt-2', run: (view) => setHeading(view, 2) },
       { key: 'Mod-Alt-3', run: (view) => setHeading(view, 3) },

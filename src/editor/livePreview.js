@@ -180,7 +180,11 @@ function build(state, previous, tr) {
 
       if (name === 'Table') {
         const [start, end] = lineRange(from, to);
-        if (enabled && !sourceTables.some((pos) => pos >= start && pos <= end)) {
+        // A table being typed stays text until the caret leaves it (a grid
+        // is atomic, so the caret is only ever inside a table's source when
+        // it's being written, or its source was asked for).
+        const typing = focused && ranges.some((r) => r.head >= start && r.head <= end);
+        if (enabled && !typing && !sourceTables.some((pos) => pos >= start && pos <= end)) {
           blockWidget(start, end, new TableWidget(doc.sliceString(start, end)), 'table');
         } else {
           skip.push([start, end]);

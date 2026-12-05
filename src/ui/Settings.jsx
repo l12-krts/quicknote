@@ -7,6 +7,8 @@ import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
 import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
+import { showMenu } from './Menu.jsx';
+import { iconChoice, isIconFile } from '../lib/vaultIcon.js';
 import { confirmDialog, promptDialog } from './Dialog.jsx';
 import {
   IconClose,
@@ -236,7 +238,51 @@ function EditorSettings({ settings, update }) {
   );
 }
 
-function Vaults({ vaults, currentId, actions }) {
+// The icon menu of a vault: generated, letter, an image in its root folder,
+// or a new image (copied into the root as vault-icon.<ext>).
+async function openIconMenu(anchor, vault, settings, update) {
+  const current = iconChoice(settings.vaultIcons, vault.id);
+  const set = (choice) => update({ vaultIcons: { ...settings.vaultIcons, [vault.id]: choice } });
+  const preview = (choice) => function Preview() {
+    return <VaultIcon vault={vault} size={16} choice={choice} />;
+  };
+  let images = [];
+  if (vault.exists !== false) {
+    try {
+      images = (await backend.scan(vault.id)).filter((entry) => !entry.dir && isIconFile(entry.path)).map((entry) => entry.path).sort();
+    } catch {
+      images = [];
+    }
+  }
+  const items = [
+    { heading: 'Icon' },
+    { label: 'Generated', icon: preview({ kind: 'generated' }), checked: current.kind === 'generated', run: () => set({ kind: 'generated' }) },
+    { label: 'Letter', icon: preview({ kind: 'letter' }), checked: current.kind === 'letter', run: () => set({ kind: 'letter' }) },
+    'separator',
+    ...images.map((file) => ({
+      label: file,
+      icon: preview({ kind: 'custom', file }),
+      checked: current.kind === 'custom' && current.file === file,
+      run: () => set({ kind: 'custom', file, rev: Date.now() })
+    })),
+    {
+      label: 'Choose image…',
+      icon: IconImport,
+      disabled: vault.exists === false,
+      run: async () => {
+        try {
+          const file = await backend.pickVaultIcon(vault.id);
+          if (file) set({ kind: 'custom', file, rev: Date.now() });
+        } catch (error) {
+          toast(`Couldn’t use that image: ${error?.message || error}`, { tone: 'error' });
+        }
+      }
+    }
+  ];
+  showMenu(anchor, items);
+}
+
+function Vaults({ vaults, currentId, actions, settings, update }) {
   return (
     <>
       <div className="settings-heading-row">
@@ -249,7 +295,15 @@ function Vaults({ vaults, currentId, actions }) {
       <ul className="vault-list">
         {vaults.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.id === currentId ? ' is-current' : ''}${vault.exists === false ? ' is-missing' : ''}`}>
-            <VaultIcon seed={vault.id} size={32} className="vault-mark" />
+            <button
+              type="button"
+              className="vault-icon-button"
+              aria-label={`Icon of ${vault.name}`}
+              data-tip="Change icon"
+              onClick={(event) => openIconMenu(event.currentTarget.getBoundingClientRect(), vault, settings, update)}
+            >
+              <VaultIcon vault={vault} size={32} className="vault-mark" />
+            </button>
             <div className="vault-item-text">
               <div className="vault-item-name">
                 {vault.name}
@@ -425,7 +479,7 @@ export default function Settings({ initialSection = 'appearance', settings, upda
           <div className="settings-scroll">
             {section === 'appearance' && <Appearance settings={settings} update={update} />}
             {section === 'editor' && <EditorSettings settings={settings} update={update} />}
-            {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} />}
+            {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={settings} update={update} />}
             {section === 'shortcuts' && <Shortcuts settings={settings} />}
             {section === 'about' && <About />}
           </div>

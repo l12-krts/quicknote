@@ -4,7 +4,6 @@
 // note" shows only what is within two links of the open note.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
-import { IconClose } from './icons.js';
 
 function cssVar(name, fallback) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -53,24 +52,14 @@ function buildGraph(store, mode, activeId, showOrphans) {
   return { nodes, links: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
 }
 
-export default function GraphView({ store, activeId, onOpen, onClose }) {
+export default function GraphView({ store, activeId, onOpen }) {
   const [mode, setMode] = useState('all');
   const [showOrphans, setShowOrphans] = useState(true);
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
   const graph = useMemo(() => buildGraph(store, mode, activeId, showOrphans), [store.version, mode, activeId, showOrphans]);
-
-  useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -177,7 +166,7 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
       }
       // Labels: everything once zoomed in, else only what's lit.
       const labelAlpha = Math.max(0, Math.min(1, (view.k - 0.75) / 0.5));
-      ctx.font = `500 ${12 / view.k}px ${font}`;
+      ctx.font = `500 ${10 / view.k}px ${font}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (const node of nodes) {
@@ -186,8 +175,8 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
         if (alpha <= 0.02) continue;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = node === hover ? colors.text : cssVarSoft;
-        const label = node.title.length > 32 ? `${node.title.slice(0, 31)}…` : node.title;
-        ctx.fillText(label, node.x, node.y + radius(node) + 4 / view.k);
+        const label = node.title.length > 28 ? `${node.title.slice(0, 27)}…` : node.title;
+        ctx.fillText(label, node.x, node.y + radius(node) + 3 / view.k);
       }
       ctx.restore();
       if (focus !== target) request();
@@ -282,7 +271,7 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
         dragging.node.fy = null;
         simulation.alphaTarget(0);
       }
-      if (down && !down.moved && down.node) onOpen(down.node.id);
+      if (down && !down.moved && down.node) openRef.current(down.node.id, event.ctrlKey || event.metaKey || event.button === 1 ? { where: 'tab' } : {});
       dragging = null;
       down = null;
       canvas.releasePointerCapture?.(event.pointerId);
@@ -324,9 +313,8 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
   }, [graph]);
 
   return (
-    <div className="graph-view" role="dialog" aria-label="Graph view">
+    <div className="graph-view" aria-label="Graph">
       <div className="graph-toolbar">
-        <h2 className="graph-title">Graph</h2>
         <div className="segmented" role="group" aria-label="Show">
           <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>All notes</button>
           <button type="button" aria-pressed={mode === 'local'} disabled={!activeId} onClick={() => setMode('local')}>Current note</button>
@@ -338,9 +326,6 @@ export default function GraphView({ store, activeId, onOpen, onClose }) {
           </label>
         )}
         <span className="graph-stats">{graph.nodes.length} notes · {graph.links.length} links</span>
-        <button type="button" className="icon-button" aria-label="Close graph" data-tip="Close" data-tip-key="Esc" onClick={onClose}>
-          <IconClose />
-        </button>
       </div>
       <div className="graph-canvas" ref={wrapRef}>
         <canvas ref={canvasRef} />

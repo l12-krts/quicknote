@@ -283,9 +283,8 @@ export class EmbedWidget extends WidgetType {
     };
 
     if (kind === 'image') {
-      const img = el('img', 'cm-embed-image', { alt: name, draggable: 'false', loading: 'lazy' });
+      const img = el('img', 'cm-embed-image', { alt: name, draggable: 'false' });
       if (this.width) img.style.width = `${this.width}px`;
-      img.addEventListener('load', () => wrap.classList.add('is-loaded'));
       img.addEventListener('error', () => {
         wrap.replaceChildren(this.fileCard(view, name, resolved, 'Image could not be loaded'));
       });
@@ -309,13 +308,12 @@ export class EmbedWidget extends WidgetType {
         allow: 'encrypted-media; picture-in-picture; fullscreen',
         allowfullscreen: '',
         sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups',
-        referrerpolicy: 'strict-origin-when-cross-origin',
-        loading: 'lazy'
+        referrerpolicy: 'strict-origin-when-cross-origin'
       });
       wrap.append(frame);
     } else if (kind === 'pdf') {
       wrap.append(this.fileCard(view, name, resolved, 'PDF'));
-      const frame = el('iframe', 'cm-embed-pdf', { title: name, loading: 'lazy' });
+      const frame = el('iframe', 'cm-embed-pdf-frame', { title: name });
       withSrc((url) => { frame.src = url; });
       wrap.append(frame);
     } else {
@@ -395,8 +393,7 @@ export class QnBlockWidget extends WidgetType {
           src: href,
           title: url,
           sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups',
-          referrerpolicy: 'no-referrer',
-          loading: 'lazy'
+          referrerpolicy: 'no-referrer'
         });
         wrap.append(bar, frame);
       } else {

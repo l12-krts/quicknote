@@ -601,6 +601,44 @@ pub async fn vault_import_files(app: AppHandle, state: State<'_, VaultState>, id
     Ok(out)
 }
 
+pub const ICON_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"];
+
+// Pick an image to be the vault's icon. It's copied into the vault's root as
+// `vault-icon.<ext>` (replacing an earlier one), so the icon travels with
+// the vault. Returns that path, or None if nothing was picked.
+#[tauri::command]
+pub async fn vault_pick_icon(app: AppHandle, state: State<'_, VaultState>, id: String) -> Result<Option<String>, String> {
+    let root = vault_root(&state, &id)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose a vault icon")
+        .add_filter("Images", ICON_EXTENSIONS);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(err)?;
+    let Some(source) = picked else { return Ok(None) };
+    let extension = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| ICON_EXTENSIONS.contains(&e.as_str()))
+        .ok_or_else(|| "That file isn't an image".to_string())?;
+    for old in ICON_EXTENSIONS {
+        let _ = fs::remove_file(root.join(format!("vault-icon.{old}")));
+    }
+    let target = root.join(format!("vault-icon.{extension}"));
+    fs::copy(&source, &target).map_err(err)?;
+    Ok(Some(rel_string(&root, &target)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -95,7 +95,7 @@ function Backlinks({ note, store, onOpen }) {
         <IconChevronRight className="backlinks-chevron" aria-hidden="true" />
         {links.length} linked {links.length === 1 ? 'mention' : 'mentions'}
       </button>
-      {open && (
+      <div className="backlinks-body">
         <ul className="backlinks-list">
           {links.map((source) => (
             <li key={source.id}>
@@ -106,7 +106,7 @@ function Backlinks({ note, store, onOpen }) {
             </li>
           ))}
         </ul>
-      )}
+      </div>
     </section>
   );
 }
@@ -165,7 +165,7 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
           {note.scratch ? (
             <div className="note-title is-static">{note.title}</div>
           ) : (
-            <TitleField note={note} onRename={onRename} titleRef={titleRef} onFocusEditor={(where) => editorRef.current?.focus(where)} />
+            <TitleField key={note.id} note={note} onRename={onRename} titleRef={titleRef} onFocusEditor={(where) => editorRef.current?.focus(where)} />
           )}
           <Editor ref={editorRef} note={note} settings={settings} context={context} onDocChange={onDocChange} />
           <Backlinks note={note} store={store} onOpen={onOpen} />

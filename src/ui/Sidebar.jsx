@@ -29,7 +29,10 @@ import {
   IconTrash,
   IconUnpin,
   IconExternal,
-  IconScratch
+  IconScratch,
+  IconNewTab,
+  IconSplit,
+  IconSplitDown
 } from './icons.js';
 
 const SORTS = [
@@ -50,6 +53,11 @@ function sortNotes(notes, sort) {
 
 const DRAG_TYPE = 'application/x-quicknote-item';
 let dragItem = null; // what is being dragged (dataTransfer can't be read during dragover)
+// For the dock: a note dragged out of the tree opens where it's dropped.
+export const draggedItem = () => dragItem;
+
+// Ctrl/⌘-click opens a note in a new tab.
+const newTabClick = (event) => (event.ctrlKey || event.metaKey ? 'tab' : undefined);
 
 function InlineRename({ value, onDone, className = '' }) {
   const ref = useRef(null);
@@ -204,6 +212,9 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const noteMenu = (note) => [
     { label: 'Open', icon: IconExternal, run: () => actions.open(note.id) },
+    { label: 'Open in new tab', icon: IconNewTab, shortcut: 'Mod-Click', run: () => actions.open(note.id, { where: 'tab' }) },
+    { label: 'Open to the right', icon: IconSplit, run: () => actions.open(note.id, { where: 'right' }) },
+    { label: 'Open below', icon: IconSplitDown, run: () => actions.open(note.id, { where: 'below' }) },
     'separator',
     note.scratch
       ? { label: 'Keep as a note', icon: IconScratch, run: () => actions.keepScratch(note.id) }
@@ -239,7 +250,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const sortMenu = (event) => {
     showMenu(event.currentTarget.getBoundingClientRect(), [
-      { heading: 'Sort notes by' },
+      { heading: 'Sort Notes By' },
       ...SORTS.map((sort) => ({ label: sort.label, checked: settings.sort === sort.id, run: () => updateSettings({ sort: sort.id }) })),
       'separator',
       { label: 'Collapse all folders', run: () => setExpanded(new Set()) }
@@ -251,7 +262,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
       { heading: 'Vaults' },
       ...vaults.map((item) => ({
         label: item.name,
-        icon: vaultIconComponent(item.id),
+        icon: vaultIconComponent(item),
         checked: item.id === vault.id,
         disabled: item.exists === false,
         run: () => item.id !== vault.id && actions.switchVault(item.id)
@@ -360,7 +371,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const dragStart = (event, item) => {
     dragItem = item;
-    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.effectAllowed = 'copyMove';
     event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item));
     if (item.kind === 'note') {
       const note = store.get(item.id);
@@ -471,7 +482,8 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         <div
           {...common}
           className={`search-result${focused ? ' is-focused' : ''}${note.id === activeId ? ' is-active' : ''}`}
-          onClick={() => actions.open(note.id)}
+          onClick={(event) => actions.open(note.id, { where: newTabClick(event) })}
+          onAuxClick={(event) => event.button === 1 && actions.open(note.id, { where: 'tab' })}
           onContextMenu={(event) => {
             event.preventDefault();
             showMenu({ x: event.clientX, y: event.clientY }, noteMenu(note));
@@ -502,7 +514,8 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         onDragEnd={dragEnd}
         onDragOver={(event) => !row.section && dragOver(event, note.folder)}
         onDrop={(event) => !row.section && drop(event, note.folder)}
-        onClick={() => actions.open(note.id)}
+        onClick={(event) => actions.open(note.id, { where: newTabClick(event) })}
+        onAuxClick={(event) => event.button === 1 && actions.open(note.id, { where: 'tab' })}
         onContextMenu={(event) => {
           event.preventDefault();
           setFocusKey(row.key);
@@ -527,7 +540,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
     <aside className="sidebar" aria-label="Notes">
       <div className="sidebar-header">
         <button type="button" className="vault-switcher" onClick={vaultMenu} data-tip={vault.path} data-tip-side="bottom">
-          <VaultIcon seed={vault.id} size={22} className="vault-mark" />
+          <VaultIcon vault={vault} size={22} className="vault-mark" />
           <span className="vault-name">{vault.name}</span>
           <IconChevrons className="vault-chevrons" aria-hidden="true" />
         </button>
@@ -604,7 +617,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         }}
       >
         {searching && (
-          <div className="tree-section">{results.length ? `${results.length} ${results.length === 1 ? 'note' : 'notes'}` : 'No notes found'}</div>
+          <div className="tree-section">{results.length ? `${results.length} ${results.length === 1 ? 'Note' : 'Notes'}` : 'No Notes Found'}</div>
         )}
         {rows.map((row, index) => (
           <React.Fragment key={row.key}>

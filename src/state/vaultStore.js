@@ -628,7 +628,11 @@ export class VaultStore {
         return nodes.get(path);
       };
       node('');
-      const allFolders = new Set(this.folders);
+      // The attachments folder is managed by the app: hidden unless notes
+      // were put in it.
+      const attachments = pathKey(ATTACHMENTS_DIR);
+      const managed = (path) => pathKey(path) === attachments || pathKey(path).startsWith(`${attachments}/`);
+      const allFolders = new Set([...this.folders].filter((folder) => !managed(folder)));
       for (const note of this.list) {
         if (!note.scratch && note.folder) {
           const parts = note.folder.split('/');

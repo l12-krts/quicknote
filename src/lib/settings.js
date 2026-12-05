@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS = {
   autoPair: true,
   convertPaste: true,
   vimKeys: false,
+  vaultIcons: {}, // vault id -> { kind: 'generated' | 'letter' | 'custom', file?, rev? }
   blockTrigger: ':', // the character that opens the block menu: ':' or '/'
   newNoteLocation: 'current', // 'current' folder or 'root'
   // Layout
@@ -53,6 +54,7 @@ export async function loadSettings() {
       if (!['dark', 'light', 'nightsky', 'soulless', 'hacker'].includes(settings.theme)) settings.theme = 'dark';
     }
     if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
+    if (!settings.vaultIcons || typeof settings.vaultIcons !== 'object' || Array.isArray(settings.vaultIcons)) settings.vaultIcons = {};
     if (!BLOCK_TRIGGERS.includes(settings.blockTrigger)) settings.blockTrigger = DEFAULT_SETTINGS.blockTrigger;
     return settings;
   } catch (error) {

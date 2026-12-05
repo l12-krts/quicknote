@@ -1,0 +1,311 @@
+/* The dock (ui/Dock.jsx): dockview themed with the app's own tokens, so
+   tabs, splits and floating panels follow every theme. */
+
+.dock {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.dockview-theme-qn {
+  color-scheme: inherit;
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-tabs-and-actions-container-font-size: var(--fs-sm);
+  --dv-tabs-and-actions-container-height: var(--titlebar-h);
+  --dv-tabs-and-actions-container-background-color: var(--surface);
+  --dv-group-view-background-color: var(--bg);
+  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-border-color: var(--accent-line);
+  --dv-drag-over-border: 1px solid var(--accent-line);
+  --dv-edge-dock-indicator-color: var(--accent);
+  --dv-edge-drop-strip-size: 8px;
+  --dv-tabs-container-scrollbar-color: var(--border);
+  --dv-scrollbar-background-color: var(--border);
+  --dv-icon-hover-background-color: var(--hover);
+  --dv-floating-box-shadow: var(--shadow-lg);
+  --dv-floating-border: 1px solid var(--line);
+  --dv-floating-group-border: 1px solid var(--line);
+  --dv-floating-group-dragging-opacity: 0.85;
+  --dv-floating-titlebar-height: 10px;
+  --dv-floating-titlebar-background-color: var(--surface);
+  --dv-floating-titlebar-border-bottom: none;
+  --dv-overlay-z-index: 30;
+  --dv-tab-font-size: inherit;
+  --dv-border-radius: var(--r-md);
+  --dv-tab-margin: 0;
+  --dv-tab-margin-inline: 0;
+  --dv-tab-margin-block: 0;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent-line);
+  --dv-active-sash-transition-duration: 0.12s;
+  --dv-active-sash-transition-delay: 0.3s;
+  --dv-spacing-padding: 0px;
+  --dv-tab-border-radius: 0px;
+  --dv-sash-border-radius: 0px;
+  --dv-dropdown-border-radius: var(--r-md);
+  --dv-tab-close-icon-size: 14px;
+  --dv-separator-border: var(--line);
+  --dv-paneview-header-border-color: var(--line);
+  --dv-tab-divider-color: transparent;
+  --dv-transition-duration: 180ms;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-soft);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--faint);
+  --dv-tab-group-line-height: 2px;
+  --dv-tab-group-line-opacity: 0.6;
+  --dv-tab-group-chip-padding: 4px 8px;
+  --dv-tab-group-chip-border-radius: 6px;
+  --dv-tab-group-chip-font-size: 11px;
+  font-family: var(--font-ui);
+}
+
+/* Tab bars sit on the surface color; the visible tab opens onto its page.
+   The bar's bottom line is an inset shadow, which the visible tab's
+   background covers (a negative margin would make the strip overflow). */
+.dockview-theme-qn .dv-tabs-and-actions-container {
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.dockview-theme-qn .dv-tab {
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  border-right: 1px solid var(--line);
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.dockview-theme-qn .dv-tab.dv-inactive-tab:hover {
+  background: var(--hover);
+  color: var(--text-soft);
+}
+/* The active group's visible tab carries a short accent line. */
+.dockview-theme-qn .dv-groupview.dv-active-group .dv-tab.dv-active-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.dock-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  height: 100%;
+  padding: 0 6px 0 10px;
+}
+.dock-tab-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.75;
+}
+.dock-tab-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dock-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+.dock-tab-close svg {
+  width: 13px;
+  height: 13px;
+}
+.dv-tab:hover .dock-tab-close,
+.dv-active-tab .dock-tab-close,
+.dock-tab-close:focus-visible {
+  opacity: 0.7;
+}
+.dock-tab-close:hover {
+  opacity: 1;
+  background: var(--hover);
+}
+@media (hover: none) {
+  .dock-tab-close {
+    opacity: 0.7;
+  }
+}
+
+/* A group's buttons: split, float or dock, maximize. Quiet until the bar is
+   hovered or the group is active. */
+.dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 var(--sp-1);
+  opacity: 0;
+  transition: opacity var(--dur) ease;
+}
+.dv-tabs-and-actions-container:hover .dock-actions,
+.dv-active-group .dock-actions,
+.dock-actions:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .dock-actions {
+    opacity: 1;
+  }
+}
+.dock-actions .icon-button.is-small {
+  width: 24px;
+  height: 24px;
+}
+.dock-actions .icon-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Splits: a hairline between groups, the accent while dragged. */
+.dockview-theme-qn .dv-split-view-container > .dv-view-container > .dv-view:not(:first-child)::before {
+  background-color: var(--line);
+}
+
+/* Floating groups: a card over the window. */
+.dockview-theme-qn .dv-resize-container {
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  animation: qn-float-in 180ms var(--ease-out);
+}
+@keyframes qn-float-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.dockview-theme-qn .dv-floating-titlebar {
+  cursor: grab;
+}
+
+/* Drop targets: the accent, softly. */
+.dockview-theme-qn .dv-drop-target-container .dv-drop-target-anchor {
+  border-radius: var(--r-md);
+}
+
+/* The overflow dropdown and dockview's own menus, in the app's style. */
+.dockview-theme-qn .dv-tabs-overflow-container,
+.dockview-theme-qn .dv-context-menu {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--elevated);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+}
+
+/* Panel content. */
+.dockview-theme-qn .dv-groupview {
+  background: var(--bg);
+}
+.dockview-theme-qn .dv-groupview:has(.sidebar) {
+  background: var(--surface);
+}
+
+.dock-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: var(--sp-6);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.dock-empty p {
+  margin: 0;
+}
+
+.tool-panel {
+  height: 100%;
+  overflow: auto;
+  margin: 0;
+  padding: var(--sp-2);
+  list-style: none;
+}
+.outline-item {
+  display: block;
+  width: 100%;
+  padding: 5px var(--sp-2) 5px calc(var(--sp-2) + var(--depth, 0) * 14px);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.outline-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.backlinks-panel .backlink {
+  padding: var(--sp-2);
+}
+
+/* ---- The window's top bar, carried by the top tab bars --------------------------- */
+
+.window-start {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 100%;
+  padding: 0 var(--sp-2);
+  border-right: 1px solid var(--line);
+}
+.window-end {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 100%;
+  padding-left: var(--sp-1);
+}
+.window-end .search-trigger {
+  width: 200px;
+}
+.window-end .window-controls {
+  margin-left: var(--sp-1);
+}
+.dock-header-end {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+/* With nothing open, a bar of its own carries them. */
+.empty-state.is-dock-empty {
+  position: relative;
+  height: 100%;
+}
+.dock-bare-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: var(--titlebar-h);
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.dock-bare-bar .window-start {
+  border-right: 0;
+}

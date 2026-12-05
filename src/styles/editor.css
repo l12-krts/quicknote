@@ -9,6 +9,15 @@
   --qn-ref-3: #d29922;
   --qn-ref-4: #a371f7;
   --qn-ref-5: #2fbfb0;
+  /* Pie slices and graph lines: the accent first, then the reference hues. */
+  --qn-chart-0: var(--accent);
+  --qn-chart-1: var(--qn-ref-1);
+  --qn-chart-2: var(--qn-ref-2);
+  --qn-chart-3: var(--qn-ref-3);
+  --qn-chart-4: var(--qn-ref-4);
+  --qn-chart-5: var(--qn-ref-5);
+  --qn-chart-6: #e7709c;
+  --qn-chart-7: #8b949e;
 }
 
 .editor-host {
@@ -218,8 +227,6 @@
   font-size: 0.9em;
   padding-top: 0.4em;
   color: var(--text-soft);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .cm-line.cm-setext-line {
   color: var(--faint);
@@ -518,6 +525,54 @@
   margin: var(--sp-2) 0;
   cursor: text;
 }
+/* Charts (pie and graph blocks). Every shape gets a fill or stroke here:
+   an SVG shape with none is drawn solid black. */
+.qn-chart-fill-0 { fill: var(--qn-chart-0); }
+.qn-chart-fill-1 { fill: var(--qn-chart-1); }
+.qn-chart-fill-2 { fill: var(--qn-chart-2); }
+.qn-chart-fill-3 { fill: var(--qn-chart-3); }
+.qn-chart-fill-4 { fill: var(--qn-chart-4); }
+.qn-chart-fill-5 { fill: var(--qn-chart-5); }
+.qn-chart-fill-6 { fill: var(--qn-chart-6); }
+.qn-chart-fill-7 { fill: var(--qn-chart-7); }
+.qn-chart-bg {
+  fill: color-mix(in srgb, var(--text) 3%, var(--bg));
+  stroke: color-mix(in srgb, var(--border) 70%, transparent);
+  stroke-width: 1;
+}
+.qn-chart-hole {
+  fill: color-mix(in srgb, var(--text) 3%, var(--bg));
+}
+.qn-chart-empty {
+  fill: var(--surface-2);
+}
+.qn-chart-svg text {
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.qn-chart-label {
+  fill: var(--text-soft);
+}
+.qn-chart-muted {
+  fill: var(--muted);
+}
+.qn-chart-big {
+  fill: var(--text);
+  font-size: 22px !important;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.qn-chart-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.qn-chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
 .cm-qn-pie svg,
 .cm-qn-graph svg {
   display: block;
@@ -616,11 +671,6 @@
   max-width: 100%;
   max-height: 70vh;
   border-radius: var(--r-lg);
-  opacity: 0;
-  transition: opacity 240ms ease;
-}
-.cm-embed.is-loaded .cm-embed-image {
-  opacity: 1;
 }
 .cm-embed-tools {
   position: absolute;
@@ -663,7 +713,7 @@
   border-radius: var(--r-lg);
   background: #000;
 }
-.cm-embed-pdf {
+.cm-embed-pdf-frame {
   display: block;
   width: 100%;
   height: 560px;
@@ -744,6 +794,11 @@
 
 .cm-table-wrap {
   position: relative;
+  /* As wide as the table (at least half the page), so the add-row and
+     add-column buttons sit on its edges; room is left for the column one. */
+  width: fit-content;
+  min-width: 50%;
+  max-width: calc(100% - 20px);
   margin: var(--sp-2) 0 var(--sp-3);
   font-family: var(--font-ui);
 }
@@ -753,7 +808,7 @@
 }
 .cm-table {
   border-collapse: collapse;
-  min-width: 50%;
+  width: 100%;
   font-size: 0.92em;
   line-height: 1.5;
 }

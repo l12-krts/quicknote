@@ -162,28 +162,20 @@ export function toggleTask(view) {
   return true;
 }
 
-// Insert `text` as lines of their own at the caret (a blank line around it
-// when it lands next to text). `caret`: offset inside `text` for the caret.
+// Insert `text` as lines of its own at the caret: on the caret's line when
+// it's empty, else on a new line after it. No blank lines are added around
+// it: the editor reads a block that starts on the next line (lineBlocks.js).
+// `caret`: offset inside `text` for the caret.
 export function insertBlock(view, text, caret = text.length) {
   const { state } = view;
   const range = state.selection.main;
   const line = state.doc.lineAt(range.from);
   const lineEmpty = !line.text.trim();
-  let from = range.from;
-  let to = range.to;
-  let before = '';
-  if (lineEmpty) {
-    from = line.from;
-    to = Math.max(range.to, line.to);
-  } else {
-    from = line.to;
-    to = line.to;
-    before = '\n\n';
-  }
-  const prev = from > 0 ? state.doc.lineAt(Math.max(0, from - 1)) : null;
-  if (lineEmpty && prev && prev.number !== line.number && prev.text.trim()) before = '\n';
-  const nextLine = to < state.doc.length ? state.doc.lineAt(to + 1) : null;
-  const after = nextLine && nextLine.text.trim() ? '\n\n' : (to >= state.doc.length ? '\n' : '');
+  const from = lineEmpty ? line.from : line.to;
+  const to = lineEmpty ? Math.max(range.to, line.to) : line.to;
+  const before = lineEmpty ? '' : '\n';
+  // At the end of the note, a line after the block to keep writing on.
+  const after = to >= state.doc.length ? '\n' : '';
   const insert = before + text + after;
   view.dispatch({
     changes: { from, to, insert },

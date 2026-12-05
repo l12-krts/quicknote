@@ -12,6 +12,7 @@ import Tooltip from './ui/Tooltip.jsx';
 import { MenuHost } from './ui/Menu.jsx';
 import { DialogHost } from './ui/Dialog.jsx';
 import { ResizeEdges } from './ui/TitleBar.jsx';
+import { setVaultIconChoices } from './ui/VaultIcon.jsx';
 
 const errorText = (error) => String(error?.message || error);
 
@@ -109,6 +110,7 @@ export default function App() {
     applyTheme(resolveTheme(settings.theme, settings.customThemes, systemDark), settings.accent);
     applySettings(settings);
     document.documentElement.dataset.vim = settings.vimKeys ? 'on' : 'off';
+    setVaultIconChoices(settings.vaultIcons);
   }, [settings, systemDark]);
 
   // More scratch notes, from later launches.

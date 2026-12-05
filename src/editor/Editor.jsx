@@ -11,6 +11,7 @@ import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirro
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { indentUnit } from '@codemirror/language';
 import { editorContext } from './context.js';
+import { lineBlocks } from './lineBlocks.js';
 import { codeHighlighting } from './theme.js';
 import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
 import { blockTrigger, completions } from './completions.js';
@@ -18,7 +19,7 @@ import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, trailingLine 
 
 const states = new Map(); // note id -> { state, scroll }
 
-const markdownSupport = markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: false });
+const markdownSupport = markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: false, extensions: [lineBlocks] });
 
 // The block trigger and the placeholder that names it.
 function triggerExtensions(trigger) {

@@ -2,7 +2,7 @@
    (palette, menus, tooltips, toasts, dialogs, settings, onboarding, graph). */
 
 :root {
-  --sidebar-w: 264px;
+  --panel-dur: 220ms;
 }
 
 .boot {
@@ -12,16 +12,14 @@
 
 .app {
   display: grid;
-  grid-template-rows: var(--titlebar-h) 1fr;
+  grid-template-rows: 1fr;
   height: 100%;
   background: var(--bg);
 }
-.app.is-resizing,
-.app.is-resizing * {
-  cursor: col-resize !important;
-  user-select: none !important;
-}
 
+.app.has-titlebar {
+  grid-template-rows: var(--titlebar-h) 1fr;
+}
 .main {
   display: flex;
   min-height: 0;
@@ -47,9 +45,6 @@
   min-width: 112px;
   height: 100%;
   padding-right: var(--sp-2);
-}
-.sidebar-hidden .titlebar-left {
-  width: auto !important;
 }
 .titlebar-spacer {
   flex: 1;
@@ -201,33 +196,16 @@ button.crumb:hover {
 
 /* ---- Sidebar -------------------------------------------------------------------- */
 
+/* The files panel. It keeps a minimum width so its rows don't reflow while
+   the panel slides open or closed (the dock clips it). */
 .sidebar {
   display: flex;
   flex-direction: column;
-  flex: none;
-  width: var(--sidebar-w);
-  min-width: 0;
+  width: 100%;
+  min-width: 200px;
+  height: 100%;
   background: var(--surface);
 }
-.sidebar-resizer {
-  position: relative;
-  flex: none;
-  width: 1px;
-  background: var(--line);
-  cursor: col-resize;
-  z-index: 5;
-}
-.sidebar-resizer::after {
-  content: "";
-  position: absolute;
-  inset: 0 -4px;
-}
-.sidebar-resizer:hover,
-.is-resizing .sidebar-resizer {
-  background: var(--accent-line);
-  transition: background-color var(--dur) ease 120ms;
-}
-
 .sidebar-header {
   display: flex;
   align-items: center;
@@ -254,6 +232,38 @@ button.crumb:hover {
 .vault-mark {
   display: block;
   flex: none;
+}
+/* Vault icons: generated and letter ones draw in the text color; an image
+   is cropped to the same rounded square. */
+.vault-icon {
+  color: var(--text-soft);
+}
+.vault-icon.is-custom {
+  display: block;
+  flex: none;
+  border-radius: 25%;
+  object-fit: cover;
+}
+.vault-icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) ease, transform 160ms var(--ease-out);
+}
+.vault-icon-button:hover {
+  box-shadow: 0 0 0 3px var(--hover);
+}
+.vault-icon-button:active {
+  transform: scale(0.96);
+}
+.vault-icon-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .vault-name {
   flex: 1;
@@ -339,10 +349,8 @@ button.crumb:hover {
 .tree-section {
   padding: var(--sp-3) var(--sp-2) var(--sp-1);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .tree-section:first-child {
   padding-top: var(--sp-1);
@@ -595,11 +603,27 @@ mark {
 .backlinks.is-open .backlinks-chevron {
   transform: rotate(90deg);
 }
+/* Folds with the toggle: the row grows from 0fr to 1fr. */
+.backlinks-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--panel-dur) var(--ease-out), opacity var(--panel-dur) ease, visibility 0s var(--panel-dur);
+}
+.backlinks.is-open .backlinks-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition: grid-template-rows var(--panel-dur) var(--ease-out), opacity var(--panel-dur) ease, visibility 0s;
+}
 .backlinks-list {
   display: grid;
   gap: 2px;
-  margin: var(--sp-2) 0 0;
-  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: var(--sp-2) 0 0;
   list-style: none;
 }
 .backlink {
@@ -785,10 +809,8 @@ mark {
 .palette-group [cmdk-group-heading] {
   padding: var(--sp-2) var(--sp-2) var(--sp-1);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .palette-group + .palette-group {
   margin-top: var(--sp-1);
@@ -1029,10 +1051,8 @@ mark {
 .menu-heading {
   padding: var(--sp-1) var(--sp-2);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* ---- Tooltip -------------------------------------------------------------------- */
@@ -1253,10 +1273,8 @@ mark {
 .settings-nav-title {
   padding: 0 var(--sp-2) var(--sp-3);
   color: var(--faint);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .settings-nav-item {
   display: flex;
@@ -1315,10 +1333,8 @@ mark {
 .settings-heading {
   margin: var(--sp-6) 0 var(--sp-2);
   color: var(--muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .settings-heading-row {
   display: flex;
@@ -1914,25 +1930,18 @@ mark {
 /* ---- Graph ---------------------------------------------------------------------- */
 
 .graph-view {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
   display: flex;
   flex-direction: column;
+  height: 100%;
   background: var(--bg);
-  animation: qn-fade 160ms ease;
 }
 .graph-toolbar {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-5);
+  padding: var(--sp-2) var(--sp-4);
   border-bottom: 1px solid var(--line);
-}
-.graph-title {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: 650;
+  flex-wrap: wrap;
 }
 .graph-option {
   display: inline-flex;

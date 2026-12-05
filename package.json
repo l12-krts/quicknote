@@ -26,6 +26,7 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "cmdk": "*",
     "d3-force": "^3.0.1",
+    "dockview-react": "^8.11.1",
     "katex": "^0.16.8",
     "marked": "^17.0.3",
     "react": "^18.2.0",
