@@ -19,6 +19,8 @@ export function keyParts(spec) {
     if (part === 'Escape') return 'Esc';
     if (part === 'Backslash') return '\\';
     if (part === 'Comma') return ',';
+    if (part === 'PageDown') return 'PgDn';
+    if (part === 'PageUp') return 'PgUp';
     return part.length === 1 ? part.toUpperCase() : part;
   });
 }
@@ -62,7 +64,12 @@ export const SHORTCUTS = {
   rename: 'F2',
   pin: 'Mod-Shift-s',
   find: 'Mod-f',
-  closeScratch: 'Mod-w'
+  newTab: 'Mod-t',
+  closeTab: 'Mod-w',
+  splitRight: 'Mod-Shift-Backslash',
+  nextTab: 'Mod-PageDown',
+  previousTab: 'Mod-PageUp',
+  outline: 'Mod-Shift-o'
 };
 
 // Stands for the block menu key, which is a setting (`:` or `/`).
@@ -77,9 +84,21 @@ export const SHORTCUT_REFERENCE = [
       ['New note', SHORTCUTS.newNote],
       ['New folder', SHORTCUTS.newFolder],
       ['Search in all notes', SHORTCUTS.search],
-      ['Toggle sidebar', SHORTCUTS.toggleSidebar],
-      ['Graph view', SHORTCUTS.graph],
+      ['Show or hide files', SHORTCUTS.toggleSidebar],
+      ['Graph', SHORTCUTS.graph],
+      ['Outline', SHORTCUTS.outline],
       ['Settings', SHORTCUTS.settings]
+    ]
+  },
+  {
+    group: 'Tabs And Panels',
+    items: [
+      ['New note in a new tab', SHORTCUTS.newTab],
+      ['Close tab', SHORTCUTS.closeTab],
+      ['Split right', SHORTCUTS.splitRight],
+      ['Next tab', SHORTCUTS.nextTab],
+      ['Previous tab', SHORTCUTS.previousTab],
+      ['Open a note in a new tab', 'Mod-Click']
     ]
   },
   {

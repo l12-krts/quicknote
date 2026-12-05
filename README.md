@@ -19,9 +19,16 @@ QuickNote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes a
   - Insert blocks, switch vault or theme, and move notes.
 - **Note links.**
   - `[[Note links]]` with suggestions as you type.
-  - Backlinks under each note.
-  - A graph view of how notes link.
-- **Navigation.** Back and forward like a browser (`Alt + ←/→`, `Esc`, mouse side buttons).
+  - Backlinks under each note, or in their own Linked mentions panel.
+  - A graph of how notes link, opened as a tab.
+  - An outline of the note's headings.
+- **Tabs, splits and floating panels.**
+  - Every part of the window is a panel you can drag: notes, Files, Outline, Linked mentions and Graph.
+  - Drop a tab on another tab bar to join that group, or on an edge to split the view to the right, left, above or below.
+  - Float a group over the window and dock it back with the buttons at the end of its tab bar. Maximize a group to focus on it.
+  - Drag a note from Files onto a tab bar or an edge to open it there. `Ctrl`-click or middle-click opens a note or link in a new tab.
+  - The tabs share the top bar with the window buttons, so there is only one bar. The layout is saved per vault; "Reset layout" in the palette puts it back.
+- **Navigation.** Each tab has its own back and forward, like a browser (`Alt + ←/→`, `Esc`, mouse side buttons).
 - **Themes.** Dark and light (or follow the system), more built-in themes, accent colors and custom theme files.
 - **Settings page.** Sections for Appearance, Editor, Vaults, Shortcuts and About.
 - **Scratchpad.** `--scratchpad` opens a note that is only saved if you keep it.
@@ -80,9 +87,19 @@ Settings, custom themes and the vault list are stored in the app's config folder
 | `Ctrl + Shift + P` | Commands |
 | `Ctrl + N` / `Ctrl + Shift + N` | New note / new folder |
 | `Ctrl + Shift + F` | Search in all notes |
-| `Ctrl + \` | Toggle the sidebar |
-| `Ctrl + G` | Graph view |
+| `Ctrl + \` | Show or hide files |
+| `Ctrl + G` | Graph |
+| `Ctrl + Shift + O` | Outline |
 | `Ctrl + ,` | Settings |
+
+**Tabs and panels**
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + T` | New note in a new tab |
+| `Ctrl + W` | Close the tab |
+| `Ctrl + Shift + \` | Split right |
+| `Ctrl + PgDn` / `Ctrl + PgUp` | Next / previous tab (also `Ctrl + Tab` / `Ctrl + Shift + Tab`) |
 
 **Navigation**
 

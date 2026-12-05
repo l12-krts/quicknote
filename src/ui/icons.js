@@ -70,5 +70,13 @@ export {
   TbArrowBackUp as IconUndo,
   TbInfoSquareRounded as IconCallout,
   TbEyeOff as IconSpoiler,
-  TbPaperclip as IconAttach
+  TbPaperclip as IconAttach,
+  TbLayoutColumns as IconSplit,
+  TbLayoutRows as IconSplitDown,
+  TbPictureInPictureOn as IconFloat,
+  TbPictureInPictureOff as IconDock,
+  TbArrowsMaximize as IconMaximizePanel,
+  TbArrowsMinimize as IconRestore,
+  TbListTree as IconOutline,
+  TbAppWindow as IconNewTab
 } from 'react-icons/tb';

@@ -9,6 +9,13 @@ import { filterItems } from './CommandPalette.jsx';
 import { vaultIconComponent } from './VaultIcon.jsx';
 import {
   IconBack,
+  IconClose,
+  IconDock,
+  IconFloat,
+  IconNewTab,
+  IconOutline,
+  IconSplit,
+  IconSplitDown,
   IconCallout,
   IconChart,
   IconCode,
@@ -114,11 +121,25 @@ function commandList(env) {
     {
       heading: 'Go To',
       items: [
-        { id: 'cmd:graph', label: 'Graph view', icon: IconGraph, shortcut: SHORTCUTS.graph, keywords: 'links network map', run: () => env.actions.openGraph() },
+        { id: 'cmd:graph', label: 'Graph', icon: IconGraph, shortcut: SHORTCUTS.graph, keywords: 'links network map view', run: () => env.actions.openGraph() },
         { id: 'cmd:search', label: 'Search in all notes', icon: IconSearch, shortcut: SHORTCUTS.search, keywords: 'find text', run: () => env.actions.focusSearch() },
         env.canBack && { id: 'cmd:back', label: 'Back', icon: IconBack, shortcut: SHORTCUTS.back, keywords: 'previous history', run: () => env.actions.back() },
         env.canForward && { id: 'cmd:forward', label: 'Forward', icon: IconForward, shortcut: SHORTCUTS.forward, keywords: 'next history', run: () => env.actions.forward() },
-        { id: 'cmd:sidebar-focus', label: 'Focus the sidebar', icon: IconSidebar, keywords: 'tree files', run: () => env.actions.focusSidebar() }
+        { id: 'cmd:sidebar-focus', label: 'Focus files', icon: IconSidebar, keywords: 'tree sidebar', run: () => env.actions.focusSidebar() }
+      ]
+    },
+    {
+      heading: 'Tabs And Panels',
+      items: [
+        has && { id: 'cmd:new-tab', label: 'Open note in a new tab…', icon: IconNewTab, keywords: 'tab open', page: { id: 'open-in', title: 'Open in a new tab', placeholder: 'Find a note…', data: 'tab' } },
+        has && { id: 'cmd:split-right', label: 'Split right', icon: IconSplit, shortcut: SHORTCUTS.splitRight, keywords: 'side by side pane column', run: () => env.actions.split(null, 'right') },
+        has && { id: 'cmd:split-down', label: 'Split down', icon: IconSplitDown, keywords: 'pane row below', run: () => env.actions.split(null, 'below') },
+        { id: 'cmd:close-tab', label: 'Close tab', icon: IconClose, shortcut: SHORTCUTS.closeTab, keywords: 'panel', run: () => env.actions.closeActive() },
+        { id: 'cmd:float', label: env.actions.activeIsFloating() ? 'Dock panel' : 'Float panel', icon: env.actions.activeIsFloating() ? IconDock : IconFloat, keywords: 'undock window detach pop out attach', run: () => env.actions.floatActive() },
+        { id: 'cmd:files', label: env.actions.panelOpen('files') ? 'Hide files' : 'Show files', icon: IconSidebar, shortcut: SHORTCUTS.toggleSidebar, keywords: 'sidebar tree toggle panel', run: () => env.actions.toggleFiles() },
+        { id: 'cmd:outline', label: env.actions.panelOpen('outline') ? 'Hide outline' : 'Show outline', icon: IconOutline, shortcut: SHORTCUTS.outline, keywords: 'headings toc table of contents panel', run: () => env.actions.togglePanel('outline') },
+        { id: 'cmd:backlinks', label: env.actions.panelOpen('backlinks') ? 'Hide linked mentions' : 'Show linked mentions', icon: IconLink, keywords: 'backlinks references panel', run: () => env.actions.togglePanel('backlinks') },
+        { id: 'cmd:reset-layout', label: 'Reset layout', icon: IconRefresh, keywords: 'panels tabs default restore', run: () => env.actions.resetLayout() }
       ]
     },
     has && {
@@ -138,7 +159,6 @@ function commandList(env) {
       heading: 'Appearance',
       items: [
         { id: 'cmd:theme', label: 'Change theme…', icon: IconPalette, keywords: 'dark light color', page: { id: 'theme', title: 'Theme', placeholder: 'Choose a theme…' } },
-        { id: 'cmd:toggle-sidebar', label: settings.sidebarOpen ? 'Hide sidebar' : 'Show sidebar', icon: IconSidebar, shortcut: SHORTCUTS.toggleSidebar, keywords: 'toggle panel', run: () => env.update({ sidebarOpen: !settings.sidebarOpen }) },
         { id: 'cmd:live-preview', label: settings.livePreview ? 'Show Markdown source' : 'Turn on live preview', icon: IconEye, keywords: 'source raw markdown toggle', run: () => env.update({ livePreview: !settings.livePreview }) },
         { id: 'cmd:width', label: settings.readableWidth ? 'Use full width' : 'Use readable line width', icon: IconType, keywords: 'wide line length', run: () => env.update({ readableWidth: !settings.readableWidth }) }
       ]
@@ -212,6 +232,13 @@ export function createPaletteSource(env) {
     }
 
     if (page.id === 'commands') return rankGroups(commandList(env), q);
+
+    if (page.id === 'open-in') {
+      const notes = q
+        ? searchNotes(env.store.list, q, { limit: 20 }).map((result) => noteItem(result.note, { indices: result.titleIndices, snippet: result.snippet }))
+        : env.store.list.filter((note) => !note.scratch).slice(0, 20).map((note) => noteItem(note));
+      return [{ heading: 'Notes', items: notes.map((item) => ({ ...item, run: () => env.actions.open(item.note.id, { focus: true, where: page.data }) })) }];
+    }
 
     if (page.id === 'insert') return [{ heading: 'Blocks', items: filterItems(blockItems(env), q) }];
 

@@ -37,9 +37,16 @@ function spanShown(view, pos) {
 
 export const linkClicks = EditorView.domEventHandlers({
   mousedown(event, view) {
-    if (event.button !== 0) return false;
     const ctx = contextOf(view);
-    const wiki = event.target.closest?.('.cm-wikilink');
+    // Middle-click (or Ctrl/⌘+Shift+click) opens a note link in a new tab.
+    const wikiTarget = event.target.closest?.('.cm-wikilink');
+    if (wikiTarget && (event.button === 1 || (event.button === 0 && (event.ctrlKey || event.metaKey) && event.shiftKey))) {
+      event.preventDefault();
+      ctx.openLink?.(wikiTarget.dataset.target, { newTab: true });
+      return true;
+    }
+    if (event.button !== 0) return false;
+    const wiki = wikiTarget;
     const link = event.target.closest?.('.cm-link');
     const tag = event.target.closest?.('.cm-tag');
     const node = wiki || link || tag;

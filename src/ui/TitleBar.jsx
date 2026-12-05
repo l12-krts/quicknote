@@ -1,12 +1,12 @@
-// The window's title bar (the window has no system frame): sidebar toggle,
-// back/forward, where you are (folder › note), the search button and the
-// window controls. Empty parts drag the window; a double click maximizes.
+// The window's chrome (the window has no system frame): the files toggle,
+// back/forward, the search button and the window controls. They live in the
+// dock's top tab bars, whose empty parts drag the window (a double click
+// maximizes); TitleBar is the same on a bar of its own.
 import React, { useEffect, useState } from 'react';
 import { backend, isTauri } from '../lib/backend.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
 import {
   IconBack,
-  IconChevronRight,
   IconClose,
   IconForward,
   IconMaximize,
@@ -79,68 +79,62 @@ export function ResizeEdges({ platform }) {
   );
 }
 
-export default function TitleBar({
-  sidebarOpen,
-  sidebarWidth,
-  onToggleSidebar,
-  canBack,
-  canForward,
-  onBack,
-  onForward,
-  crumbs,
-  onCrumb,
-  onSearch
-}) {
+// The left end of the top bar: the files toggle and back/forward. In the
+// workspace it sits at the start of the top-left tab bar (see Dock.jsx).
+export function WindowStart({ sidebarOpen, onToggleSidebar, canBack, canForward, onBack, onForward }) {
   return (
-    <header className="titlebar" data-tauri-drag-region>
-      <div className="titlebar-left" data-tauri-drag-region style={{ width: sidebarOpen ? sidebarWidth : undefined }}>
-        <button
-          type="button"
-          className={`icon-button ${sidebarOpen ? '' : 'is-on'}`}
-          aria-label="Toggle sidebar"
-          data-tip={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-          data-tip-key={keyLabel(SHORTCUTS.toggleSidebar)}
-          data-tip-side="bottom"
-          onClick={onToggleSidebar}
-        >
-          <IconSidebar />
+    <div className="window-start" data-tauri-drag-region>
+      <button
+        type="button"
+        className={`icon-button ${sidebarOpen ? '' : 'is-on'}`}
+        aria-label="Show or hide files"
+        data-tip={sidebarOpen ? 'Hide files' : 'Show files'}
+        data-tip-key={keyLabel(SHORTCUTS.toggleSidebar)}
+        data-tip-side="bottom"
+        onClick={onToggleSidebar}
+      >
+        <IconSidebar />
+      </button>
+      <div className="nav-buttons">
+        <button type="button" className="icon-button" aria-label="Back" data-tip="Back" data-tip-key={keyLabel(SHORTCUTS.back)} data-tip-side="bottom" disabled={!canBack} onClick={onBack}>
+          <IconBack />
         </button>
-        <div className="titlebar-spacer" data-tauri-drag-region />
-        <div className="nav-buttons">
-          <button type="button" className="icon-button" aria-label="Back" data-tip="Back" data-tip-key={keyLabel(SHORTCUTS.back)} data-tip-side="bottom" disabled={!canBack} onClick={onBack}>
-            <IconBack />
-          </button>
-          <button type="button" className="icon-button" aria-label="Forward" data-tip="Forward" data-tip-key={keyLabel(SHORTCUTS.forward)} data-tip-side="bottom" disabled={!canForward} onClick={onForward}>
-            <IconForward />
-          </button>
-        </div>
+        <button type="button" className="icon-button" aria-label="Forward" data-tip="Forward" data-tip-key={keyLabel(SHORTCUTS.forward)} data-tip-side="bottom" disabled={!canForward} onClick={onForward}>
+          <IconForward />
+        </button>
       </div>
+    </div>
+  );
+}
 
-      <div className="titlebar-center" data-tauri-drag-region>
-        {crumbs && (
-          <nav className="crumbs" aria-label="Location">
-            {crumbs.folders.map((folder) => (
-              <React.Fragment key={folder.path}>
-                <button type="button" className="crumb" onClick={() => onCrumb(folder.path)}>
-                  {folder.name}
-                </button>
-                <IconChevronRight className="crumb-sep" aria-hidden="true" />
-              </React.Fragment>
-            ))}
-            <span className="crumb is-current">{crumbs.title}</span>
-            {crumbs.badge && <span className="crumb-badge">{crumbs.badge}</span>}
-          </nav>
-        )}
-      </div>
-
-      <div className="titlebar-right" data-tauri-drag-region>
+// The right end: search and the window controls (at the end of the
+// top-right tab bar). `compact` shows search as an icon, for narrow panels.
+export function WindowEnd({ onSearch, compact = false }) {
+  return (
+    <div className="window-end">
+      {onSearch && (compact ? (
+        <button type="button" className="icon-button" aria-label="Search" data-tip="Search" data-tip-key={keyLabel(SHORTCUTS.palette)} data-tip-side="bottom" onClick={onSearch}>
+          <IconSearch />
+        </button>
+      ) : (
         <button type="button" className="search-trigger" onClick={onSearch}>
           <IconSearch />
           <span>Search</span>
           <span className="keys">{keyLabel(SHORTCUTS.palette)}</span>
         </button>
-        <WindowControls />
-      </div>
+      ))}
+      <WindowControls />
+    </div>
+  );
+}
+
+// A bar on its own, for when there is no dock to carry these (loading).
+export default function TitleBar({ onSearch, ...start }) {
+  return (
+    <header className="titlebar" data-tauri-drag-region>
+      <WindowStart {...start} />
+      <div className="titlebar-spacer" data-tauri-drag-region />
+      <WindowEnd onSearch={onSearch} />
     </header>
   );
 }

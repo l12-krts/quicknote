@@ -29,7 +29,10 @@ import {
   IconTrash,
   IconUnpin,
   IconExternal,
-  IconScratch
+  IconScratch,
+  IconNewTab,
+  IconSplit,
+  IconSplitDown
 } from './icons.js';
 
 const SORTS = [
@@ -50,6 +53,11 @@ function sortNotes(notes, sort) {
 
 const DRAG_TYPE = 'application/x-quicknote-item';
 let dragItem = null; // what is being dragged (dataTransfer can't be read during dragover)
+// For the dock: a note dragged out of the tree opens where it's dropped.
+export const draggedItem = () => dragItem;
+
+// Ctrl/⌘-click opens a note in a new tab.
+const newTabClick = (event) => (event.ctrlKey || event.metaKey ? 'tab' : undefined);
 
 function InlineRename({ value, onDone, className = '' }) {
   const ref = useRef(null);
@@ -204,6 +212,9 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const noteMenu = (note) => [
     { label: 'Open', icon: IconExternal, run: () => actions.open(note.id) },
+    { label: 'Open in new tab', icon: IconNewTab, shortcut: 'Mod-Click', run: () => actions.open(note.id, { where: 'tab' }) },
+    { label: 'Open to the right', icon: IconSplit, run: () => actions.open(note.id, { where: 'right' }) },
+    { label: 'Open below', icon: IconSplitDown, run: () => actions.open(note.id, { where: 'below' }) },
     'separator',
     note.scratch
       ? { label: 'Keep as a note', icon: IconScratch, run: () => actions.keepScratch(note.id) }
@@ -360,7 +371,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
 
   const dragStart = (event, item) => {
     dragItem = item;
-    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.effectAllowed = 'copyMove';
     event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item));
     if (item.kind === 'note') {
       const note = store.get(item.id);
@@ -471,7 +482,8 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         <div
           {...common}
           className={`search-result${focused ? ' is-focused' : ''}${note.id === activeId ? ' is-active' : ''}`}
-          onClick={() => actions.open(note.id)}
+          onClick={(event) => actions.open(note.id, { where: newTabClick(event) })}
+          onAuxClick={(event) => event.button === 1 && actions.open(note.id, { where: 'tab' })}
           onContextMenu={(event) => {
             event.preventDefault();
             showMenu({ x: event.clientX, y: event.clientY }, noteMenu(note));
@@ -502,7 +514,8 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
         onDragEnd={dragEnd}
         onDragOver={(event) => !row.section && dragOver(event, note.folder)}
         onDrop={(event) => !row.section && drop(event, note.folder)}
-        onClick={() => actions.open(note.id)}
+        onClick={(event) => actions.open(note.id, { where: newTabClick(event) })}
+        onAuxClick={(event) => event.button === 1 && actions.open(note.id, { where: 'tab' })}
         onContextMenu={(event) => {
           event.preventDefault();
           setFocusKey(row.key);
