@@ -110,6 +110,13 @@ jobs:
           appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)
           cp "$appimage" "out/QuickNote_${FULL_VERSION}_amd64.AppImage"
           chmod +x out/*.AppImage
+          # A bundled libwayland-client breaks EGL on newer Mesa (gray window,
+          # WebKitWebProcess abort on Arch and Fedora): the host's must be used.
+          (cd out && ./*.AppImage --appimage-extract >/dev/null)
+          if ls out/squashfs-root/usr/lib/libwayland-client.so* >/dev/null 2>&1; then
+            echo "::error::The AppImage bundles libwayland-client; update @tauri-apps/cli"; exit 1
+          fi
+          rm -rf out/squashfs-root
           ls -la out
 
       - uses: actions/upload-artifact@v4
