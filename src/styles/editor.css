@@ -144,11 +144,12 @@
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   cursor: pointer;
-  transition: text-decoration-color var(--dur-fast) ease;
+  transition: color var(--dur-fast) ease, text-decoration-color var(--dur-fast) ease;
 }
 .cm-link:hover,
 .cm-wikilink:hover {
-  text-decoration-color: var(--accent);
+  color: var(--accent-soft);
+  text-decoration-color: var(--accent-soft);
 }
 .cm-wikilink {
   text-decoration: none;
