@@ -2,7 +2,7 @@
 // change applies (and saves) at once.
 import React, { useEffect, useRef, useState } from 'react';
 import { ACCENTS, BUILTIN_THEMES, parseThemeFile, resolveTheme } from '../lib/themes.js';
-import { SHORTCUT_REFERENCE, keyParts } from '../lib/shortcuts.js';
+import { BLOCK_TRIGGER_KEY, SHORTCUT_REFERENCE, keyParts } from '../lib/shortcuts.js';
 import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
 import { toast } from '../lib/toast.js';
@@ -221,6 +221,14 @@ function EditorSettings({ settings, update }) {
         />
       </Row>
       <h3 className="settings-heading">Keyboard</h3>
+      <Row label="Block menu key" description={`Type it at the start of a line or after a space to insert a block, like ${settings.blockTrigger}table.`}>
+        <Segmented
+          label="Block menu key"
+          value={settings.blockTrigger}
+          onChange={(value) => update({ blockTrigger: value })}
+          options={[{ value: ':', label: ': Colon' }, { value: '/', label: '/ Slash' }]}
+        />
+      </Row>
       <Row label="Vim-style navigation" description="j and k move through the sidebar, menus and lists; h and l close and open folders; Ctrl+J/K in the command palette.">
         <Switch label="Vim-style navigation" checked={settings.vimKeys} onChange={(value) => update({ vimKeys: value })} />
       </Row>
@@ -278,14 +286,14 @@ function Vaults({ vaults, currentId, actions }) {
   );
 }
 
-function Shortcuts() {
+function Shortcuts({ settings }) {
   return (
     <div className="shortcut-groups">
       {SHORTCUT_REFERENCE.map((group) => (
         <section key={group.group}>
           <h3 className="settings-heading">{group.group}</h3>
           <dl className="shortcut-list">
-            {group.items.map(([label, spec]) => (
+            {group.items.map(([label, key]) => [label, key === BLOCK_TRIGGER_KEY ? settings.blockTrigger : key]).map(([label, spec]) => (
               <div key={label} className="shortcut-row">
                 <dt>{label}</dt>
                 <dd className="keys">{keyParts(spec).map((part, index) => <kbd key={index}>{part}</kbd>)}</dd>
@@ -418,7 +426,7 @@ export default function Settings({ initialSection = 'appearance', settings, upda
             {section === 'appearance' && <Appearance settings={settings} update={update} />}
             {section === 'editor' && <EditorSettings settings={settings} update={update} />}
             {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} />}
-            {section === 'shortcuts' && <Shortcuts />}
+            {section === 'shortcuts' && <Shortcuts settings={settings} />}
             {section === 'about' && <About />}
           </div>
         </div>

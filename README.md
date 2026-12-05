@@ -5,7 +5,7 @@ QuickNote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes a
 ## Features
 
 - **Live Markdown editor.** Formatting marks fade out once the caret leaves them and come back when it returns, as in Obsidian. Headings, lists, task lists, quotes, callouts, code, math, tables, images and embeds all render in place.
-- **Blocks with `/`.** Headings, lists, tasks, callouts, code, tables, math, dividers, links, attachments, web pages, pie charts, function graphs and spoilers.
+- **Blocks with `:`.** Type `:` at the start of a line, or after a space, for a small menu of blocks at the caret. It lists headings, lists, tasks, callouts, code, tables, math, dividers, links, attachments, web pages, pie charts, function graphs and spoilers. Keep typing to filter (`:tab` → Table), then press `Enter` to insert. You can switch the key to `/` in Settings → Editor.
 - **Tables you edit in place.** Excel-style formulas, stored as standard GFM pipe tables.
 - **Vaults.** Each vault is a folder of notes and subfolders. Switch between vaults from the sidebar or the command palette.
 - **Sidebar.**
@@ -103,7 +103,7 @@ Settings, custom themes and the vault list are stored in the app's config folder
 | `Ctrl + K` | Link |
 | `Ctrl + Alt + 1`–`3` / `Ctrl + Alt + 0` | Heading 1–3 / plain text |
 | `Tab` / `Shift + Tab` | Indent / outdent a list item |
-| `/` | Insert a block |
+| `:` (or `/`, see Settings → Editor) | Insert a block |
 | `[[` | Link to a note |
 | `Ctrl + F` | Find in the note |
 
@@ -142,7 +142,7 @@ Vim-style keys are off by default; turn them on in Settings → Editor → "Vim-
 
 ## Tables
 
-Insert a table with `/table`, or write a GFM pipe table. The table becomes a grid you type into directly.
+Insert a table with `:table`, or write a GFM pipe table. The table becomes a grid you type into directly.
 
 | Key or action | What it does |
 | --- | --- |
@@ -170,7 +170,7 @@ Cells starting with `=` are formulas, written like Excel's:
 
 ## Attachments
 
-Drop or paste files into a note, or use `/` → "Image or file…". Each file is copied into the vault's `attachments/` folder:
+Drop or paste files into a note, or use `:` → "Image or file…". Each file is copied into the vault's `attachments/` folder:
 
 - Images, video and audio play in place.
 - PDFs and other files show as a card.

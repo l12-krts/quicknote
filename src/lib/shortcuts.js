@@ -65,6 +65,9 @@ export const SHORTCUTS = {
   closeScratch: 'Mod-w'
 };
 
+// Stands for the block menu key, which is a setting (`:` or `/`).
+export const BLOCK_TRIGGER_KEY = 'BlockTrigger';
+
 export const SHORTCUT_REFERENCE = [
   {
     group: 'General',
@@ -108,7 +111,7 @@ export const SHORTCUT_REFERENCE = [
   {
     group: 'Editing',
     items: [
-      ['Insert a block', '/'],
+      ['Insert a block', BLOCK_TRIGGER_KEY],
       ['Link to a note', '[['],
       ['Find in note', SHORTCUTS.find],
       ['Undo', 'Mod-z'],
