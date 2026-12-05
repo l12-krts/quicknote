@@ -406,10 +406,11 @@ a {
 
 /* Key caps: every shortcut hint (palette, menus, tooltips, search fields,
    Settings) is a row of these (<Keys> in ui/controls.jsx). A hint that is still plain text
-   ("Ctrl+N") gets the same look as one cap. */
+   ("Ctrl+N") gets the same look as one cap (inside :is(), so an engine
+   without :has() drops only that selector, not the rule). */
 kbd,
 .kbd,
-.keys:not(:has(kbd)) {
+:is(.keys:not(:has(kbd))) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
