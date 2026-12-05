@@ -1,9 +1,19 @@
 // The graph: every note, and a line for each [[link]] between two notes.
-// Drag the background to pan, scroll to zoom, drag a note to move it, click
-// one to open it. Hovering a note lights it and its neighbours. "Current
-// note" shows only what is within two links of the open note.
+// Drag the background to pan (it glides on after a flick), scroll or pinch
+// to zoom (eased toward the target, around the pointer), drag a note to move
+// it, click one to open it. Hovering a note lights it and its neighbours.
+// "Current note" shows only what is within two links of the open note.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
+import { Segmented, Switch } from './controls.jsx';
+import { IconFit, IconZoomIn, IconZoomOut } from './icons.js';
+
+const MIN_K = 0.15;
+const MAX_K = 4;
+const ZOOM_TAU = 55; // ms: time constant of the eased zoom (≈95% there in 165ms)
+const MOVE_TAU = 70; // ms: of animated moves (fit, zoom buttons)
+const FRICTION = 0.0042; // per ms: how fast a flicked pan slows down
+const clampK = (k) => Math.min(MAX_K, Math.max(MIN_K, k));
 
 function cssVar(name, fallback) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -59,6 +69,7 @@ export default function GraphView({ store, activeId, onOpen }) {
   const wrapRef = useRef(null);
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
+  const controls = useRef(null); // { zoomBy, fit }, from the canvas effect
   const graph = useMemo(() => buildGraph(store, mode, activeId, showOrphans), [store.version, mode, activeId, showOrphans]);
 
   useEffect(() => {
@@ -94,6 +105,12 @@ export default function GraphView({ store, activeId, onOpen }) {
     let dragging = null; // { node } or { pan: true }
     let down = null;
     let fitted = false;
+    // Motion: `goal` is where an animated zoom or move is heading; `glide`
+    // is the velocity (px/ms) a released pan keeps, slowed by friction.
+    let goal = null; // { k, x, y } with an anchor { ax, ay, wx, wy } for zooms
+    let glide = null; // { vx, vy }
+    let samples = []; // recent pan positions, for the release velocity
+    let lastTime = 0;
 
     const simulation = forceSimulation(nodes)
       .force('link', forceLink(links).distance(56).strength(0.5))
@@ -105,8 +122,7 @@ export default function GraphView({ store, activeId, onOpen }) {
       .stop();
     simulation.tick(reduced ? 300 : 120);
 
-    const fit = () => {
-      if (!nodes.length || !width) return;
+    const fitView = () => {
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -118,11 +134,76 @@ export default function GraphView({ store, activeId, onOpen }) {
         maxY = Math.max(maxY, node.y);
       }
       const k = Math.min(1.6, Math.max(0.25, Math.min((width - 120) / (maxX - minX || 1), (height - 120) / (maxY - minY || 1))));
-      view = { k, x: width / 2 - ((minX + maxX) / 2) * k, y: height / 2 - ((minY + maxY) / 2) * k };
+      return { k, x: width / 2 - ((minX + maxX) / 2) * k, y: height / 2 - ((minY + maxY) / 2) * k };
+    };
+    const fit = (animated = false) => {
+      if (!nodes.length || !width) return;
+      glide = null;
+      if (animated && !reduced) {
+        goal = fitView();
+        request();
+      } else {
+        goal = null;
+        view = fitView();
+      }
     };
 
-    const draw = () => {
+    // Zoom by `factor` around a screen point, eased (or at once for pinches,
+    // which arrive as a smooth stream already).
+    const zoomAt = (factor, ax, ay, immediate = false) => {
+      glide = null;
+      const fromK = goal?.anchor && !immediate ? goal.k : view.k;
+      const k = clampK(fromK * factor);
+      // The world point under the anchor stays under it.
+      const wx = (ax - view.x) / view.k;
+      const wy = (ay - view.y) / view.k;
+      if (immediate || reduced) {
+        goal = null;
+        view = { k, x: ax - wx * k, y: ay - wy * k };
+      } else {
+        goal = { k, anchor: { ax, ay, wx, wy } };
+      }
+      request();
+    };
+
+    // One step of the zoom, move and glide animations; true while moving.
+    const step = (now) => {
+      const dt = Math.min(48, lastTime ? now - lastTime : 16);
+      lastTime = now;
+      let moving = false;
+      if (goal?.anchor) {
+        const { ax, ay, wx, wy } = goal.anchor;
+        const t = 1 - Math.exp(-dt / ZOOM_TAU);
+        let k = view.k + (goal.k - view.k) * t;
+        if (Math.abs(goal.k - k) < 0.002 * goal.k) k = goal.k;
+        view = { k, x: ax - wx * k, y: ay - wy * k };
+        if (k === goal.k) goal = null;
+        else moving = true;
+      } else if (goal) {
+        const t = 1 - Math.exp(-dt / MOVE_TAU);
+        const next = { k: view.k + (goal.k - view.k) * t, x: view.x + (goal.x - view.x) * t, y: view.y + (goal.y - view.y) * t };
+        if (Math.abs(next.x - goal.x) < 0.3 && Math.abs(next.y - goal.y) < 0.3 && Math.abs(next.k - goal.k) < 0.001) {
+          view = { k: goal.k, x: goal.x, y: goal.y };
+          goal = null;
+        } else {
+          view = next;
+          moving = true;
+        }
+      }
+      if (glide) {
+        view = { ...view, x: view.x + glide.vx * dt, y: view.y + glide.vy * dt };
+        const decay = Math.exp(-FRICTION * dt);
+        glide = { vx: glide.vx * decay, vy: glide.vy * decay };
+        if (Math.hypot(glide.vx, glide.vy) < 0.01) glide = null;
+        else moving = true;
+      }
+      if (!moving) lastTime = 0;
+      return moving;
+    };
+
+    const draw = (now = performance.now()) => {
       frame = 0;
+      const moving = step(now);
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
@@ -179,7 +260,7 @@ export default function GraphView({ store, activeId, onOpen }) {
         ctx.fillText(label, node.x, node.y + radius(node) + 3 / view.k);
       }
       ctx.restore();
-      if (focus !== target) request();
+      if (focus !== target || moving) request();
     };
     const cssVarSoft = cssVar('--text-soft', '#c9c9cf');
     const request = () => {
@@ -231,6 +312,10 @@ export default function GraphView({ store, activeId, onOpen }) {
       const point = toWorld(event);
       const node = nodeAt(point);
       down = { x: event.clientX, y: event.clientY, node, moved: false };
+      // Grabbing stops a glide or a move where it is.
+      glide = null;
+      if (goal && !goal.anchor) goal = null;
+      samples = [{ t: event.timeStamp, x: event.clientX, y: event.clientY }];
       if (node) {
         dragging = { node };
         node.fx = node.x;
@@ -254,7 +339,14 @@ export default function GraphView({ store, activeId, onOpen }) {
         return;
       }
       if (dragging?.pan) {
+        if (goal?.anchor) {
+          // Panning during an eased zoom: settle the zoom where it is.
+          goal = null;
+          dragging = { pan: true, x: event.clientX - view.x, y: event.clientY - view.y };
+        }
         view = { ...view, x: event.clientX - dragging.x, y: event.clientY - dragging.y };
+        samples.push({ t: event.timeStamp, x: event.clientX, y: event.clientY });
+        while (samples.length > 2 && event.timeStamp - samples[0].t > 80) samples.shift();
         request();
         return;
       }
@@ -272,6 +364,23 @@ export default function GraphView({ store, activeId, onOpen }) {
         simulation.alphaTarget(0);
       }
       if (down && !down.moved && down.node) openRef.current(down.node.id, event.ctrlKey || event.metaKey || event.button === 1 ? { where: 'tab' } : {});
+      // A pan let go while moving keeps going and slows down.
+      if (dragging?.pan && down?.moved && !reduced && samples.length > 1) {
+        const last = samples[samples.length - 1];
+        const first = samples[0];
+        const dt = last.t - first.t;
+        if (dt > 0 && event.timeStamp - last.t < 60) {
+          const vx = (last.x - first.x) / dt;
+          const vy = (last.y - first.y) / dt;
+          const speed = Math.hypot(vx, vy);
+          if (speed > 0.15) {
+            const cap = Math.min(1, 4 / speed); // at most 4 px/ms
+            glide = { vx: vx * cap, vy: vy * cap };
+            request();
+          }
+        }
+      }
+      samples = [];
       dragging = null;
       down = null;
       canvas.releasePointerCapture?.(event.pointerId);
@@ -281,10 +390,17 @@ export default function GraphView({ store, activeId, onOpen }) {
       const rect = canvas.getBoundingClientRect();
       const mx = event.clientX - rect.left;
       const my = event.clientY - rect.top;
-      const factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0018));
-      const k = Math.min(4, Math.max(0.15, view.k * factor));
-      view = { k, x: mx - ((mx - view.x) / view.k) * k, y: my - ((my - view.y) / view.k) * k };
-      request();
+      // Lines (deltaMode 1) are about 33px each.
+      const delta = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 400 : 1);
+      // A pinch (ctrlKey) is already a smooth stream: follow it directly.
+      // A wheel notch eases toward its target.
+      const factor = Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0018));
+      zoomAt(factor, mx, my, event.ctrlKey && Math.abs(delta) < 40);
+    };
+
+    controls.current = {
+      zoomBy: (factor) => zoomAt(factor, width / 2, height / 2),
+      fit: () => fit(true)
     };
     const onLeave = () => {
       if (!dragging && hover) {
@@ -301,6 +417,7 @@ export default function GraphView({ store, activeId, onOpen }) {
     canvas.style.cursor = 'grab';
 
     return () => {
+      controls.current = null;
       simulation.stop();
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -315,13 +432,15 @@ export default function GraphView({ store, activeId, onOpen }) {
   return (
     <div className="graph-view" aria-label="Graph">
       <div className="graph-toolbar">
-        <div className="segmented" role="group" aria-label="Show">
-          <button type="button" aria-pressed={mode === 'all'} onClick={() => setMode('all')}>All notes</button>
-          <button type="button" aria-pressed={mode === 'local'} disabled={!activeId} onClick={() => setMode('local')}>Current note</button>
-        </div>
+        <Segmented
+          label="Show"
+          value={mode}
+          onChange={setMode}
+          options={[{ value: 'all', label: 'All notes' }, { value: 'local', label: 'Current note', disabled: !activeId }]}
+        />
         {mode === 'all' && (
           <label className="graph-option">
-            <button type="button" role="switch" className="switch" aria-checked={showOrphans} onClick={() => setShowOrphans(!showOrphans)} />
+            <Switch label="Unlinked notes" checked={showOrphans} onChange={setShowOrphans} />
             Unlinked notes
           </label>
         )}
@@ -329,6 +448,19 @@ export default function GraphView({ store, activeId, onOpen }) {
       </div>
       <div className="graph-canvas" ref={wrapRef}>
         <canvas ref={canvasRef} />
+        {graph.nodes.length > 0 && (
+          <div className="graph-zoom" role="group" aria-label="Zoom">
+            <button type="button" className="icon-button is-small" aria-label="Zoom in" data-tip="Zoom in" data-tip-side="right" onClick={() => controls.current?.zoomBy(1.4)}>
+              <IconZoomIn />
+            </button>
+            <button type="button" className="icon-button is-small" aria-label="Zoom out" data-tip="Zoom out" data-tip-side="right" onClick={() => controls.current?.zoomBy(1 / 1.4)}>
+              <IconZoomOut />
+            </button>
+            <button type="button" className="icon-button is-small" aria-label="Fit to view" data-tip="Fit to view" data-tip-side="right" onClick={() => controls.current?.fit()}>
+              <IconFit />
+            </button>
+          </div>
+        )}
         {!graph.nodes.length && <div className="graph-empty">No linked notes yet. Link notes with [[Note name]].</div>}
       </div>
     </div>

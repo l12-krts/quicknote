@@ -11,7 +11,7 @@ import { joinPath, baseName, parentPath } from '../lib/noteFile.js';
 import { linkTextFor, noteLinkSuggestions } from '../lib/noteLinks.js';
 import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
-import { matches, SHORTCUTS } from '../lib/shortcuts.js';
+import { isBound, matches, SHORTCUTS } from '../lib/shortcuts.js';
 import { toast } from '../lib/toast.js';
 import { attachFiles } from '../editor/interactions.js';
 import TitleBar from './TitleBar.jsx';
@@ -1018,7 +1018,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         event.stopPropagation();
         fn();
       };
-      if (matches(event, SHORTCUTS.palette) || matches(event, 'Mod-o')) run(() => setPalette({ pages: [] }));
+      // SHORTCUTS is live: it holds the user's bindings from Settings.
+      if (matches(event, SHORTCUTS.palette) || (matches(event, 'Mod-o') && !isBound('Mod-o'))) run(() => setPalette({ pages: [] }));
       else if (matches(event, SHORTCUTS.commands)) run(() => setPalette({ pages: [{ id: 'commands', title: 'Commands', placeholder: 'Run a command…' }] }));
       else if (matches(event, SHORTCUTS.newNote)) run(() => a.newNote(null));
       else if (matches(event, SHORTCUTS.newTab)) run(() => a.newNote(null, 'Untitled', 'tab'));
@@ -1037,7 +1038,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       else if (matches(event, SHORTCUTS.pin) && latest.current.activeId) {
         const note = latest.current.store.get(latest.current.activeId);
         if (note && !note.scratch) run(() => a.pin(note.id, !note.pinned));
-      } else if (event.key === 'F2' && !event.target.closest?.('.tree') && latest.current.activeId) run(() => a.focusTitle(true));
+      } else if (matches(event, SHORTCUTS.rename) && !event.target.closest?.('.tree') && latest.current.activeId) run(() => a.focusTitle(true));
     };
     // Escape outside the editor and sidebar (which handle their own): back,
     // or to the sidebar when there's nowhere to go back to.

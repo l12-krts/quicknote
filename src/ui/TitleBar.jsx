@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { backend, isTauri } from '../lib/backend.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
+import Keys from './Keys.jsx';
 import {
   IconBack,
   IconClose,
@@ -120,7 +121,7 @@ export function WindowEnd({ onSearch, compact = false }) {
         <button type="button" className="search-trigger" onClick={onSearch}>
           <IconSearch />
           <span>Search</span>
-          <span className="keys">{keyLabel(SHORTCUTS.palette)}</span>
+          <Keys spec={SHORTCUTS.palette} small />
         </button>
       ))}
       <WindowControls />

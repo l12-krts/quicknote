@@ -7,6 +7,7 @@ import { noteTimestamp, parentPath, pathKey } from '../lib/noteFile.js';
 import { searchNotes } from '../lib/search.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
 import { showMenu } from './Menu.jsx';
+import Keys from './Keys.jsx';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
 import VaultIcon, { vaultIconComponent } from './VaultIcon.jsx';
 import {
@@ -271,7 +272,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
       { label: 'Add vault…', icon: IconPlus, run: () => actions.addVault() },
       { label: 'Manage vaults…', icon: IconSettings, run: () => actions.openSettings('vaults') },
       { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }
-    ]);
+    ], { trigger: event.currentTarget, minWidth: event.currentTarget.getBoundingClientRect().width });
   };
 
   const newFolder = async (parent) => {
@@ -593,7 +594,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
             <IconClose />
           </button>
         ) : (
-          <span className="keys sidebar-search-keys">{keyLabel(SHORTCUTS.search)}</span>
+          <Keys spec={SHORTCUTS.search} small className="sidebar-search-keys" />
         )}
       </div>
 

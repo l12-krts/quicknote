@@ -5,9 +5,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
 import { fuzzyMatch, isWordAnchored, plainText } from '../lib/search.js';
-import { keyParts } from '../lib/shortcuts.js';
+import Keys from './Keys.jsx';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
 import { IconChevronRight, IconNote } from './icons.js';
+
+// The footer's key hints show until the palette has been used once.
+const USED_KEY = 'quicknote:palette-used';
+const paletteUsed = () => {
+  try {
+    return localStorage.getItem(USED_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const markPaletteUsed = () => {
+  try {
+    localStorage.setItem(USED_KEY, '1');
+  } catch {
+    // No storage: the hints keep showing.
+  }
+};
 
 // Items matching `query` (label, then keywords), best first. A label matches
 // as a substring or by letters that each continue a run or start a word.
@@ -28,15 +45,6 @@ export function filterItems(items, query, limit = Infinity) {
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit);
-}
-
-function Keys({ spec }) {
-  if (!spec) return null;
-  return (
-    <span className="keys">
-      {keyParts(spec).map((part, index) => <kbd key={index}>{part}</kbd>)}
-    </span>
-  );
 }
 
 function Preview({ item }) {
@@ -66,6 +74,7 @@ export default function CommandPalette({ initialPages, buildGroups, onClose, vim
   const [pages, setPages] = useState(initialPages || []);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
+  const [showHints] = useState(() => !paletteUsed());
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const page = pages[pages.length - 1] || null;
@@ -88,6 +97,7 @@ export default function CommandPalette({ initialPages, buildGroups, onClose, vim
 
   const choose = (item) => {
     if (!item || item.disabled) return;
+    if (showHints) markPaletteUsed();
     if (item.page) {
       setPages((stack) => [...stack, item.page]);
       setQuery('');
@@ -180,12 +190,14 @@ export default function CommandPalette({ initialPages, buildGroups, onClose, vim
           </Command.List>
           {showPreview && <Preview item={current} />}
         </div>
-        <div className="palette-footer">
-          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-          <span><kbd>↵</kbd> {current?.page ? 'open' : current?.note ? 'open note' : 'run'}</span>
-          {pages.length > 0 && <span><kbd>⌫</kbd> back</span>}
-          <span><kbd>Esc</kbd> close</span>
-        </div>
+        {showHints && (
+          <div className="palette-footer">
+            <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+            <span><kbd>↵</kbd> {current?.page ? 'open' : current?.note ? 'open note' : 'run'}</span>
+            {pages.length > 0 && <span><kbd>⌫</kbd> back</span>}
+            <span><kbd>Esc</kbd> close</span>
+          </div>
+        )}
       </Command>
     </div>
   );
