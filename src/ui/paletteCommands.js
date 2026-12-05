@@ -164,7 +164,7 @@ function commandList(env) {
       ]
     },
     {
-      heading: 'QuickNote',
+      heading: 'Quicknote',
       items: [
         { id: 'cmd:settings', label: 'Settings', icon: IconSettings, shortcut: SHORTCUTS.settings, keywords: 'preferences options', run: () => env.actions.openSettings() },
         { id: 'cmd:shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard, keywords: 'keys help hotkeys', run: () => env.actions.openSettings('shortcuts') }

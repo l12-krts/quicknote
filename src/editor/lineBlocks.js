@@ -15,7 +15,7 @@
 //   3. Item
 //
 // The file stays standard Markdown; other editors may join some of these
-// lines, QuickNote shows them as written.
+// lines, Quicknote shows them as written.
 
 const hasPipe = (text) => /(^|[^\\])\|/.test(text);
 

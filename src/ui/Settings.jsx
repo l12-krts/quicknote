@@ -58,7 +58,7 @@ const SECTIONS = [
   { id: 'about', label: 'About', icon: IconInfo }
 ];
 
-const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.1.0';
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-beta.1';
 
 function Row({ label, description, children, stacked = false }) {
   return (
@@ -588,7 +588,7 @@ function About() {
   return (
     <div className="about">
       <img className="about-logo" src={logoUrl} alt="" width="64" height="64" />
-      <div className="about-name">QuickNote</div>
+      <div className="about-name">Quicknote</div>
       <div className="about-version">Version {VERSION}</div>
       <p className="about-text">Fast notes in plain Markdown files, in folders you choose.</p>
       <div className="about-links">

@@ -1,6 +1,6 @@
-# QuickNote
+# Quicknote
 
-QuickNote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes are plain Markdown files in folders you choose, so they read well in any editor and sync with any tool.
+Quicknote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes are plain Markdown files in folders you choose, so they read well in any editor and sync with any tool.
 
 ## Features
 
@@ -35,9 +35,9 @@ QuickNote is a fast, keyboard-first desktop notes app (Tauri 2 + React). Notes a
 
 ## Vaults
 
-The first time QuickNote starts, it asks where to keep your notes (a `QuickNote` folder in Documents by default) and which theme you like. Add more vaults later from the vault menu at the top of the sidebar, the palette ("Switch vault…"), or Settings → Vaults. There you can also rename a vault, show it in its folder, locate it after it moved, or remove it from the list (its files stay where they are).
+The first time Quicknote starts, it asks where to keep your notes (a `Quicknote` folder in Documents by default) and which theme you like. Add more vaults later from the vault menu at the top of the sidebar, the palette ("Switch vault…"), or Settings → Vaults. There you can also rename a vault, show it in its folder, locate it after it moved, or remove it from the list (its files stay where they are).
 
-Notes from QuickNote 3.0 (the app-data `vault/notes` folder) are moved into your first vault during onboarding:
+Notes from Quicknote 3.0 (the app-data `vault/notes` folder) are moved into your first vault during onboarding:
 
 - Blocks become Markdown.
 - Attachments go to the vault's `attachments/` folder.
@@ -54,7 +54,7 @@ Regular **Markdown** from here on — lists, tables, code, [[links]] …
 
 Renaming or moving a note renames or moves its file, and links to it are updated. Attachments you drop, paste or attach are copied into the vault's `attachments/` folder and linked with a relative path (`![photo.png](attachments/photo.png)`).
 
-QuickNote's own blocks are fenced code blocks that other editors show as code:
+Quicknote's own blocks are fenced code blocks that other editors show as code:
 
 | Block | Markdown |
 | --- | --- |
@@ -205,9 +205,9 @@ Any other file is shown in its folder instead, so nothing in a note can run a pr
 
 ## Scratchpad
 
-Launch QuickNote with `--scratchpad` (`quicknote.exe --scratchpad` on Windows, `quicknote --scratchpad` on Linux) for a temporary note that is never written to disk. It appears at the top of the sidebar until QuickNote quits. To save it as a regular note, run "Keep scratchpad as a note" from the palette or the sidebar.
+Launch Quicknote with `--scratchpad` (`quicknote.exe --scratchpad` on Windows, `quicknote --scratchpad` on Linux) for a temporary note that is never written to disk. It appears at the top of the sidebar until Quicknote quits. To save it as a regular note, run "Keep scratchpad as a note" from the palette or the sidebar.
 
-Only one QuickNote runs at a time. Launching it again brings the window to the front, and `--scratchpad` then opens a new scratchpad there.
+Only one Quicknote runs at a time. Launching it again brings the window to the front, and `--scratchpad` then opens a new scratchpad there.
 
 ## Custom themes
 
@@ -215,7 +215,7 @@ See [docs/custom-themes.md](docs/custom-themes.md).
 
 ## Releases
 
-Every push to `main` builds QuickNote on GitHub Actions and publishes a release tagged `v3.1.0-build.<n>`. The release has three downloads:
+Every push to `main` builds Quicknote on GitHub Actions and publishes a release tagged `v4.0.0-beta.1-build.<n>`. The release has three downloads:
 
 - the Windows installer (NSIS);
 - a portable Windows `.exe`;

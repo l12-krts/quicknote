@@ -2,7 +2,7 @@
 // where the caret is. Markers (`**`, `[[`, `- [ ]`, …) collapse when the caret
 // leaves their span and open up again when it comes back, animated (their
 // width eases to 0 and back) instead of jumping. Heading marks hang in the
-// margin and only fade. Tables, code, math, media and the QuickNote blocks are
+// margin and only fade. Tables, code, math, media and the Quicknote blocks are
 // drawn as widgets; the source of a block shows while the caret is inside it.
 //
 // Marker animations are driven from script, one transaction per frame (see

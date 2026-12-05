@@ -1,6 +1,6 @@
-# Custom Themes for QuickNote
+# Custom Themes for Quicknote
 
-QuickNote can load a custom theme from a file. There is no in-app theme editor: you write the
+Quicknote can load a custom theme from a file. There is no in-app theme editor: you write the
 theme file yourself and load it.
 
 ## How to load

@@ -105,7 +105,7 @@ fn default_vault_path(app: &AppHandle) -> Option<PathBuf> {
         .document_dir()
         .or_else(|_| app.path().home_dir())
         .ok()
-        .map(|dir| dir.join("QuickNote"))
+        .map(|dir| dir.join("Quicknote"))
 }
 
 fn vault_root(state: &State<'_, VaultState>, id: &str) -> Result<PathBuf, String> {
@@ -306,7 +306,7 @@ fn add_vault(app: &AppHandle, state: &State<'_, VaultState>, name: String, path:
     Ok(vault)
 }
 
-// Register the folder picked last (or, with `use_default`, Documents/QuickNote)
+// Register the folder picked last (or, with `use_default`, Documents/Quicknote)
 // as a vault and make it the current one.
 #[tauri::command]
 pub fn vault_add(app: AppHandle, state: State<'_, VaultState>, name: String, use_default: bool) -> Result<Vault, String> {

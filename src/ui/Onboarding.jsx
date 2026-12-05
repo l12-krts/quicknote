@@ -1,5 +1,5 @@
 // First run: where notes live (a vault), a theme, and moving notes from
-// QuickNote 3.0 if there are any. Also shown when no vault can be opened
+// Quicknote 3.0 if there are any. Also shown when no vault can be opened
 // (every vault's folder is gone), to locate one or start another.
 import React, { useEffect, useState } from 'react';
 import { backend } from '../lib/backend.js';
@@ -25,7 +25,7 @@ function Welcome({ onNext }) {
   return (
     <div className="onboarding-panel is-centered">
       <Logo className="onboarding-logo" size={72} />
-      <h1 className="onboarding-title">Welcome to QuickNote</h1>
+      <h1 className="onboarding-title">Welcome to Quicknote</h1>
       <p className="onboarding-lead">Fast notes in plain Markdown files, kept in a folder you choose.</p>
       <button type="button" className="button button-primary button-large" onClick={onNext} autoFocus>
         Get started
@@ -180,8 +180,8 @@ function Migrate({ vault, count, onDone }) {
       <h1 className="onboarding-title">{state === 'done' ? 'Your notes are here' : 'Moving your notes'}</h1>
       <p className="onboarding-lead">
         {state === 'done'
-          ? `${progress} ${progress === 1 ? 'note' : 'notes'} from QuickNote 3.0 moved to “${vault.name}”. The old folder was kept as a backup.`
-          : `QuickNote 3.0 kept ${count} ${count === 1 ? 'note' : 'notes'} in its own folder. They’re moving to “${vault.name}”, as Markdown.`}
+          ? `${progress} ${progress === 1 ? 'note' : 'notes'} from Quicknote 3.0 moved to “${vault.name}”. The old folder was kept as a backup.`
+          : `Quicknote 3.0 kept ${count} ${count === 1 ? 'note' : 'notes'} in its own folder. They’re moving to “${vault.name}”, as Markdown.`}
       </p>
       <div className="progress" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
         <span className="progress-bar" style={{ transform: `scaleX(${percent / 100})` }} />

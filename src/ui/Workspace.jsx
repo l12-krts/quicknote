@@ -288,7 +288,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     };
   }, [store]);
 
-  // Changes made outside QuickNote, picked up when the window comes back.
+  // Changes made outside Quicknote, picked up when the window comes back.
   useEffect(() => {
     const onFocus = () => {
       flushPending();

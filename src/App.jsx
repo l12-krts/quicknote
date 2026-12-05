@@ -1,4 +1,4 @@
-// QuickNote: loads settings and the vault list, then shows onboarding (first
+// Quicknote: loads settings and the vault list, then shows onboarding (first
 // run, or when no vault can be opened) or the workspace of the open vault.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './lib/backend.js';

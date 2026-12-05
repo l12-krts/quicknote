@@ -1,4 +1,4 @@
-# Builds QuickNote for Windows (NSIS installer + portable exe) and Linux
+# Builds Quicknote for Windows (NSIS installer + portable exe) and Linux
 # (AppImage) on every push to main, and publishes them as a new release tagged
 # v<package.json version>-build.<run number>.
 name: Release
@@ -32,7 +32,7 @@ jobs:
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "tag=v$full" >> "$GITHUB_OUTPUT"
-          echo "Building QuickNote v$full"
+          echo "Building Quicknote v$full"
 
   build:
     name: Build (${{ matrix.name }})
@@ -97,10 +97,10 @@ jobs:
         run: |
           mkdir -p out
           setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
-          cp "$setup" "out/QuickNote_${FULL_VERSION}_x64-setup.exe"
+          cp "$setup" "out/Quicknote_${FULL_VERSION}_x64-setup.exe"
           # The app binary itself runs without installing (WebView2 ships with Windows 10/11).
           exe=$(ls src-tauri/target/release/*.exe | grep -iv -e 'build-script' -e 'uninstall' | head -n 1)
-          cp "$exe" "out/QuickNote_${FULL_VERSION}_x64-portable.exe"
+          cp "$exe" "out/Quicknote_${FULL_VERSION}_x64-portable.exe"
           ls -la out
 
       - name: Collect artifacts (Linux)
@@ -108,7 +108,7 @@ jobs:
         run: |
           mkdir -p out
           appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)
-          cp "$appimage" "out/QuickNote_${FULL_VERSION}_amd64.AppImage"
+          cp "$appimage" "out/Quicknote_${FULL_VERSION}_amd64.AppImage"
           chmod +x out/*.AppImage
           # A bundled libwayland-client breaks EGL on newer Mesa (gray window,
           # WebKitWebProcess abort on Arch and Fedora): the host's must be used.
@@ -146,5 +146,5 @@ jobs:
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "QuickNote ${TAG#v}" \
+            --title "Quicknote ${TAG#v}" \
             --generate-notes

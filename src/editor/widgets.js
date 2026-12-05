@@ -1,6 +1,6 @@
 // The things live preview draws in place of Markdown source: list bullets,
 // task checkboxes, rules, code block headers, math, media embeds and the
-// QuickNote blocks (```qn-pie, ```qn-graph, ```qn-embed, ```qn-spoiler).
+// Quicknote blocks (```qn-pie, ```qn-graph, ```qn-embed, ```qn-spoiler).
 import { WidgetType } from '@codemirror/view';
 import katex from 'katex';
 import { contextOf } from './context.js';
@@ -429,7 +429,7 @@ export class EmbedWidget extends WidgetType {
   }
 }
 
-// ---- QuickNote blocks -------------------------------------------------------------
+// ---- Quicknote blocks -------------------------------------------------------------
 
 export const QN_BLOCKS = new Set(['qn-pie', 'qn-graph', 'qn-embed', 'qn-spoiler', 'math']);
 

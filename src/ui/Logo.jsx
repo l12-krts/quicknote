@@ -4,7 +4,7 @@ import React from 'react';
 
 export default function Logo({ size = 72, className = '' }) {
   return (
-    <span className={`app-logo ${className}`} style={{ '--logo-size': `${size}px` }} role="img" aria-label="QuickNote">
+    <span className={`app-logo ${className}`} style={{ '--logo-size': `${size}px` }} role="img" aria-label="Quicknote">
       <span className="app-logo-mark" aria-hidden="true">
         <span className="app-logo-colon">:</span>qn
       </span>

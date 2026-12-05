@@ -579,7 +579,7 @@
 
 /* ---- Block widgets -------------------------------------------------------------- */
 
-/* Every block widget (math, embeds, QuickNote blocks) sits in one of these.
+/* Every block widget (math, embeds, Quicknote blocks) sits in one of these.
    Its flow root keeps the widget's margins inside its height, which is what
    CodeMirror measures. blockMorph.js animates its height between a block's
    rendered and source forms. */
@@ -591,7 +591,7 @@
   transition: height var(--dur) var(--ease-out);
 }
 
-/* ---- QuickNote blocks ----------------------------------------------------------- */
+/* ---- Quicknote blocks ----------------------------------------------------------- */
 
 .cm-qn-block {
   margin: var(--sp-2) 0;
@@ -1140,7 +1140,7 @@
 }
 
 /* Autocomplete (the block menu and `[[` notes): a small list at the caret,
-   like QuickNote 3.0's. Names only, faded, on a soft surface with no border;
+   like Quicknote 3.0's. Names only, faded, on a soft surface with no border;
    the highlighted one takes a wash of the accent. Keyboard-driven and used
    constantly, so it opens and moves without animation. */
 .cm-editor .cm-tooltip.cm-tooltip-autocomplete {
