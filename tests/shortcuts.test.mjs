@@ -108,12 +108,13 @@ test('conflicts list the commands that share a key', () => {
   assert.equal(findConflicts(DEFAULT_SHORTCUTS).size, 0);
   const conflicts = findConflicts(effectiveShortcuts({ graph: 'Mod-n' }));
   assert.deepEqual(conflicts.get('Mod-n').sort(), ['graph', 'newNote']);
-  const uses = usesOf('Mod-b', DEFAULT_SHORTCUTS);
-  assert.deepEqual(uses.commands, []);
-  assert.deepEqual(uses.editor, ['Bold']);
+  // Editor formatting keys are commands too, so they can be changed.
+  assert.deepEqual(usesOf('Mod-b', DEFAULT_SHORTCUTS).commands, ['bold']);
+  assert.deepEqual(usesOf('Mod-f', DEFAULT_SHORTCUTS).editor, ['Find in note']);
   assert.deepEqual(usesOf('Mod-n', DEFAULT_SHORTCUTS, 'newNote').commands, []);
   assert.deepEqual(usesOf('Mod-n', DEFAULT_SHORTCUTS, 'graph').commands, ['newNote']);
-  assert.deepEqual(usesOf('Mod-Alt-2', DEFAULT_SHORTCUTS).editor, ['Heading 1–3']);
+  assert.deepEqual(usesOf('Mod-Alt-2', DEFAULT_SHORTCUTS).commands, ['heading2']);
+  assert.deepEqual(effectiveShortcuts({ bold: 'Mod-Shift-b' }).bold, 'Mod-Shift-b');
 });
 
 test('the live bindings follow the overrides', () => {

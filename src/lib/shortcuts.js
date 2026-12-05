@@ -180,24 +180,27 @@ export const COMMANDS = [
   { id: 'back', label: 'Back', group: 'Navigation', key: 'Alt-ArrowLeft' },
   { id: 'forward', label: 'Forward', group: 'Navigation', key: 'Alt-ArrowRight' },
   { id: 'rename', label: 'Rename note', group: 'Navigation', key: 'F2' },
-  { id: 'pin', label: 'Pin note', group: 'Navigation', key: 'Mod-Shift-s' }
+  { id: 'pin', label: 'Pin note', group: 'Navigation', key: 'Mod-Shift-s' },
+  // Run by the editor while a note has focus (editor: true).
+  { id: 'followLink', label: 'Follow link / toggle task', group: 'Navigation', key: 'Mod-Enter', editor: true },
+  { id: 'bold', label: 'Bold', group: 'Formatting', key: 'Mod-b', editor: true },
+  { id: 'italic', label: 'Italic', group: 'Formatting', key: 'Mod-i', editor: true },
+  { id: 'inlineCode', label: 'Inline code', group: 'Formatting', key: 'Mod-e', editor: true },
+  { id: 'strikethrough', label: 'Strikethrough', group: 'Formatting', key: 'Mod-Shift-x', editor: true },
+  { id: 'highlight', label: 'Highlight', group: 'Formatting', key: 'Mod-Shift-h', editor: true },
+  { id: 'link', label: 'Link', group: 'Formatting', key: 'Mod-k', editor: true },
+  { id: 'heading1', label: 'Heading 1', group: 'Formatting', key: 'Mod-Alt-1', editor: true },
+  { id: 'heading2', label: 'Heading 2', group: 'Formatting', key: 'Mod-Alt-2', editor: true },
+  { id: 'heading3', label: 'Heading 3', group: 'Formatting', key: 'Mod-Alt-3', editor: true },
+  { id: 'plainText', label: 'Plain text', group: 'Formatting', key: 'Mod-Alt-0', editor: true }
 ];
 
 export const DEFAULT_SHORTCUTS = Object.freeze(Object.fromEntries(COMMANDS.map((command) => [command.id, command.key])));
 
-// Set by the editor (CodeMirror keymaps in src/editor), so fixed here.
+// Fixed keys: standard editing keys, and what the editor does with typing.
 export const FIXED_SHORTCUTS = [
   { group: 'Tabs And Panels', label: 'Open a note in a new tab', key: 'Mod-Click' },
   { group: 'Navigation', label: 'Back (or to the sidebar)', key: 'Escape' },
-  { group: 'Navigation', label: 'Follow link / toggle task', key: 'Mod-Enter', editor: true },
-  { group: 'Formatting', label: 'Bold', key: 'Mod-b', editor: true },
-  { group: 'Formatting', label: 'Italic', key: 'Mod-i', editor: true },
-  { group: 'Formatting', label: 'Inline code', key: 'Mod-e', editor: true },
-  { group: 'Formatting', label: 'Strikethrough', key: 'Mod-Shift-x', editor: true },
-  { group: 'Formatting', label: 'Highlight', key: 'Mod-Shift-h', editor: true },
-  { group: 'Formatting', label: 'Link', key: 'Mod-k', editor: true },
-  { group: 'Formatting', label: 'Heading 1–3', key: 'Mod-Alt-1', also: ['Mod-Alt-2', 'Mod-Alt-3'], editor: true },
-  { group: 'Formatting', label: 'Plain text', key: 'Mod-Alt-0', editor: true },
   { group: 'Formatting', label: 'Indent list item', key: 'Tab', editor: true },
   { group: 'Formatting', label: 'Outdent list item', key: 'Shift-Tab', editor: true },
   { group: 'Editing', label: 'Insert a block', key: 'BlockTrigger', editor: true },

@@ -29,6 +29,7 @@ import { classifyUrl, MAX_ASSET_BYTES } from '../lib/contentConvert.js';
 import { markdownDestination } from '../lib/noteFile.js';
 import { symbolTagBefore } from '../lib/symbols.js';
 import { taskPrefixToDelete } from '../lib/taskLine.js';
+import { keyLabel, matches, SHORTCUTS } from '../lib/shortcuts.js';
 
 // ---- Links ---------------------------------------------------------------------
 
@@ -224,13 +225,13 @@ export const trailingLine = EditorState.transactionFilter.of((tr) => {
 const setToolbar = StateEffect.define();
 
 const TOOLBAR_ITEMS = [
-  { label: 'Bold', key: 'Ctrl+B', html: '<b>B</b>', run: toggleBold },
-  { label: 'Italic', key: 'Ctrl+I', html: '<i>I</i>', run: toggleItalic },
-  { label: 'Strikethrough', key: 'Ctrl+Shift+X', html: '<s>S</s>', run: toggleStrike },
-  { label: 'Highlight', key: 'Ctrl+Shift+H', html: '<span class="cm-toolbar-mark">H</span>', run: toggleHighlight },
-  { label: 'Code', key: 'Ctrl+E', html: '<span class="cm-toolbar-code">&lt;/&gt;</span>', run: toggleCode },
+  { label: 'Bold', command: 'bold', html: '<b>B</b>', run: toggleBold },
+  { label: 'Italic', command: 'italic', html: '<i>I</i>', run: toggleItalic },
+  { label: 'Strikethrough', command: 'strikethrough', html: '<s>S</s>', run: toggleStrike },
+  { label: 'Highlight', command: 'highlight', html: '<span class="cm-toolbar-mark">H</span>', run: toggleHighlight },
+  { label: 'Code', command: 'inlineCode', html: '<span class="cm-toolbar-code">&lt;/&gt;</span>', run: toggleCode },
   null,
-  { label: 'Link', key: 'Ctrl+K', html: ICONS.link, run: insertLink },
+  { label: 'Link', command: 'link', html: ICONS.link, run: insertLink },
   { label: 'Link to note', key: '[[', html: '<span class="cm-toolbar-code">[[ ]]</span>', run: insertWikiLink },
   { label: 'Heading', key: '', html: '<span class="cm-toolbar-h">H</span>', run: (view) => setHeading(view, 2) }
 ];
@@ -255,7 +256,8 @@ function toolbarTooltip(state) {
         button.type = 'button';
         button.className = 'cm-format-button';
         button.innerHTML = item.html;
-        button.title = item.key ? `${item.label} (${item.key})` : item.label;
+        const keys = item.command ? keyLabel(SHORTCUTS[item.command]) : item.key;
+        button.title = keys ? `${item.label} (${keys})` : item.label;
         button.setAttribute('aria-label', item.label);
         button.addEventListener('mousedown', (event) => {
           event.preventDefault();
@@ -442,22 +444,36 @@ function inCode(state, pos) {
   return false;
 }
 
+const EDITOR_COMMANDS = {
+  bold: toggleBold,
+  italic: toggleItalic,
+  inlineCode: toggleCode,
+  strikethrough: toggleStrike,
+  highlight: toggleHighlight,
+  link: insertLink,
+  followLink: followLinkOrToggleTask,
+  heading1: (view) => setHeading(view, 1),
+  heading2: (view) => setHeading(view, 2),
+  heading3: (view) => setHeading(view, 3),
+  plainText: (view) => setHeading(view, 0)
+};
+
+function runEditorShortcut(view, event) {
+  if (event.type !== 'keydown' || !(event.ctrlKey || event.metaKey || event.altKey)) return false;
+  for (const [id, run] of Object.entries(EDITOR_COMMANDS)) {
+    if (matches(event, SHORTCUTS[id]) && run(view)) return true;
+  }
+  return false;
+}
+
 export function editorKeymap() {
   return [
     Prec.high(keymap.of([
-      { key: 'Mod-b', run: toggleBold },
-      { key: 'Mod-i', run: toggleItalic },
-      { key: 'Mod-e', run: toggleCode },
-      { key: 'Mod-Shift-x', run: toggleStrike },
-      { key: 'Mod-Shift-h', run: toggleHighlight },
-      { key: 'Mod-k', run: insertLink },
-      { key: 'Mod-Enter', run: followLinkOrToggleTask },
+      // Formatting keys come from Settings (SHORTCUTS is live), so they're
+      // matched per key press rather than fixed when the editor is made.
+      { any: (view, event) => runEditorShortcut(view, event) },
       { key: 'Enter', run: quoteEnter(false) },
       { key: 'Shift-Enter', run: quoteEnter(true) },
-      { key: 'Mod-Alt-1', run: (view) => setHeading(view, 1) },
-      { key: 'Mod-Alt-2', run: (view) => setHeading(view, 2) },
-      { key: 'Mod-Alt-3', run: (view) => setHeading(view, 3) },
-      { key: 'Mod-Alt-0', run: (view) => setHeading(view, 0) },
       { key: 'ArrowDown', run: arrowIntoBlock(1) },
       { key: 'ArrowUp', run: arrowIntoBlock(-1) },
       { key: 'Backspace', run: deleteTaskToken },
