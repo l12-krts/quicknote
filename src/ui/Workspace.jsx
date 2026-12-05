@@ -153,6 +153,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   // ---- Navigation -------------------------------------------------------------------
 
+  const pendingFocus = useRef(null);
+  const [focusTick, setFocusTick] = useState(0);
   const open = useCallback((id, { focus = false, push = true, select = false } = {}) => {
     const { store: s, activeId: current } = latest.current;
     if (!s.get(id)) return;
@@ -169,12 +171,23 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       setRecent((list) => [id, ...list.filter((other) => other !== id)].slice(0, 20));
     }
     if (focus || select) {
-      requestAnimationFrame(() => {
-        if (select) noteViewRef.current?.focusTitle(true);
-        else noteViewRef.current?.focusEditor();
-      });
+      // Carried out once the note has rendered (see the effect below): a
+      // frame isn't always enough, and a title selected before React puts
+      // the new title in loses its selection.
+      pendingFocus.current = { id, select };
+      if (id === current) setFocusTick((n) => n + 1);
     }
   }, [flushPending]);
+
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || pending.id !== activeId) return;
+    pendingFocus.current = null;
+    requestAnimationFrame(() => {
+      if (pending.select) noteViewRef.current?.focusTitle(true);
+      else noteViewRef.current?.focusEditor();
+    });
+  }, [activeId, focusTick]);
 
   const go = useCallback((dir) => {
     const { history: h, store: s } = latest.current;

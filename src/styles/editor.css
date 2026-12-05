@@ -796,6 +796,11 @@
 
 .cm-table-wrap {
   position: relative;
+  /* As wide as the table (at least half the page), so the add-row and
+     add-column buttons sit on its edges; room is left for the column one. */
+  width: fit-content;
+  min-width: 50%;
+  max-width: calc(100% - 20px);
   margin: var(--sp-2) 0 var(--sp-3);
   font-family: var(--font-ui);
 }
@@ -805,7 +810,7 @@
 }
 .cm-table {
   border-collapse: collapse;
-  min-width: 50%;
+  width: 100%;
   font-size: 0.92em;
   line-height: 1.5;
 }
