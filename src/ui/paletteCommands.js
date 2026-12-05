@@ -6,6 +6,7 @@ import { BUILTIN_THEMES } from '../lib/themes.js';
 import { SHORTCUTS } from '../lib/shortcuts.js';
 import { baseName, parentPath, pathKey } from '../lib/noteFile.js';
 import { filterItems } from './CommandPalette.jsx';
+import { vaultIconComponent } from './VaultIcon.jsx';
 import {
   IconBack,
   IconCallout,
@@ -170,13 +171,21 @@ function folderTargets(env, exclude = null) {
   return folders.sort((a, b) => a.localeCompare(b));
 }
 
+// With a query, the groups whose best match is better come first.
+function rankGroups(groups, query) {
+  const filtered = groups.map((group) => ({ ...group, items: filterItems(group.items, query) }));
+  if (!query.trim()) return filtered;
+  const best = (group) => Math.max(-Infinity, ...group.items.map((item) => item.score ?? 0));
+  return filtered.sort((a, b) => best(b) - best(a));
+}
+
 export function createPaletteSource(env) {
   return (page, query) => {
     const q = query.trim();
 
     if (!page) {
       if (q.startsWith('>')) {
-        return commandList(env).map((group) => ({ ...group, items: filterItems(group.items, q.slice(1)) }));
+        return rankGroups(commandList(env), q.slice(1));
       }
       if (!q) {
         const recent = env.recent.map((id) => env.store.get(id)).filter((note) => note && note.id !== env.active?.id).slice(0, 6);
@@ -188,18 +197,21 @@ export function createPaletteSource(env) {
         run: () => env.actions.open(result.note.id, { focus: true })
       }));
       const exact = env.store.list.some((note) => note.title.toLowerCase() === q.toLowerCase());
-      if (!exact && !/[\\/:*?"<>|]/.test(q)) {
-        notes.push({ id: 'create-note', label: `Create “${q}”`, icon: IconPlus, keywords: q, run: () => env.actions.newNote(null, q) });
+      const create = !exact && !/[\\/:*?"<>|]/.test(q)
+        ? [{ id: 'create-note', label: `Create note “${q}”`, icon: IconPlus, run: () => env.actions.newNote(null, q) }]
+        : [];
+      const commands = filterItems(commandList(env).flatMap((group) => group.items), q, 6);
+      const blocks = env.active ? filterItems(blockItems(env), q, 4) : [];
+      const noteGroup = { heading: 'Notes', items: notes.map((item) => ({ ...item, run: item.run || (() => env.actions.open(item.note.id, { focus: true })) })) };
+      // Notes first when any match; otherwise the commands, and creating a
+      // note last, so Enter on a command's name runs it.
+      if (notes.length) {
+        return [{ ...noteGroup, items: [...noteGroup.items, ...create] }, { heading: 'Commands', items: commands }, { heading: 'Insert', items: blocks }];
       }
-      const commands = commandList(env).flatMap((group) => group.items);
-      return [
-        { heading: 'Notes', items: notes.map((item) => ({ ...item, run: item.run || (() => env.actions.open(item.note.id, { focus: true })) })) },
-        { heading: 'Commands', items: filterItems(commands, q, 6) },
-        env.active ? { heading: 'Insert', items: filterItems(blockItems(env), q, 4) } : null
-      ].filter(Boolean);
+      return [{ heading: 'Commands', items: commands }, { heading: 'Insert', items: blocks }, { heading: 'New', items: create }];
     }
 
-    if (page.id === 'commands') return commandList(env).map((group) => ({ ...group, items: filterItems(group.items, q) }));
+    if (page.id === 'commands') return rankGroups(commandList(env), q);
 
     if (page.id === 'insert') return [{ heading: 'Blocks', items: filterItems(blockItems(env), q) }];
 
@@ -208,7 +220,7 @@ export function createPaletteSource(env) {
         id: `vault:${vault.id}`,
         label: vault.name,
         detail: vault.exists === false ? 'Folder not found' : vault.path,
-        icon: IconVault,
+        icon: vaultIconComponent(vault.id),
         checked: vault.id === env.vault.id,
         disabled: vault.exists === false,
         run: () => vault.id !== env.vault.id && env.actions.switchVault(vault.id)

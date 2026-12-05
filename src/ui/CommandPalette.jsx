@@ -16,9 +16,13 @@ export function filterItems(items, query, limit = Infinity) {
   const scored = [];
   for (const item of items) {
     const label = fuzzyMatch(q, item.label);
-    const keywords = !label && item.keywords ? fuzzyMatch(q, item.keywords) : null;
-    if (!label && !keywords) continue;
-    scored.push({ ...item, indices: label?.indices, score: label ? label.score + 10 : keywords.score - 20 });
+    // Keywords count only as whole-word prefixes ("tab" finds Table via
+    // "table"), not as scattered letters.
+    const words = q.toLowerCase().split(/\s+/);
+    const keywordHit = !label && item.keywords
+      && words.every((word) => String(item.keywords).toLowerCase().split(/\s+/).some((key) => key.startsWith(word)));
+    if (!label && !keywordHit) continue;
+    scored.push({ ...item, indices: label?.indices, score: label ? label.score + 10 : 5 });
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit);

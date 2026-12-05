@@ -6,6 +6,7 @@ import { SHORTCUT_REFERENCE, keyParts } from '../lib/shortcuts.js';
 import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
 import { toast } from '../lib/toast.js';
+import VaultIcon from './VaultIcon.jsx';
 import { confirmDialog, promptDialog } from './Dialog.jsx';
 import {
   IconClose,
@@ -240,7 +241,7 @@ function Vaults({ vaults, currentId, actions }) {
       <ul className="vault-list">
         {vaults.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.id === currentId ? ' is-current' : ''}${vault.exists === false ? ' is-missing' : ''}`}>
-            <span className="vault-mark" aria-hidden="true">{vault.name.slice(0, 1).toUpperCase()}</span>
+            <VaultIcon seed={vault.id} size={32} className="vault-mark" />
             <div className="vault-item-text">
               <div className="vault-item-name">
                 {vault.name}

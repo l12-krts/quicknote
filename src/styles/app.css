@@ -252,16 +252,8 @@ button.crumb:hover {
   background: var(--hover);
 }
 .vault-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  color: color-mix(in srgb, var(--bg) 90%, black);
-  font-size: var(--fs-sm);
-  font-weight: 700;
 }
 .vault-name {
   flex: 1;
@@ -383,7 +375,7 @@ button.crumb:hover {
   color: var(--text);
   font-weight: 500;
 }
-.tree:focus .tree-row.is-focused {
+.tree:focus-visible .tree-row.is-focused {
   box-shadow: inset 0 0 0 1.5px var(--accent-line);
 }
 .tree-row.is-drop-target {
@@ -467,7 +459,7 @@ button.crumb:hover {
 .search-result.is-active {
   background: var(--active);
 }
-.tree:focus .search-result.is-focused {
+.tree:focus-visible .search-result.is-focused {
   box-shadow: inset 0 0 0 1.5px var(--accent-line);
 }
 .search-result-title {
@@ -1015,6 +1007,9 @@ mark {
   border-radius: 50%;
   background: var(--accent);
 }
+.menu-check.is-trailing {
+  flex: none;
+}
 .menu-label {
   flex: 1;
   min-width: 0;
@@ -1544,13 +1539,9 @@ mark {
   border-color: var(--accent-line);
   background: var(--accent-bg);
 }
-.vault-item .vault-mark {
-  width: 32px;
-  height: 32px;
-  font-size: var(--fs-md);
-}
 .vault-item.is-missing .vault-mark {
-  background: var(--muted);
+  filter: grayscale(1);
+  opacity: 0.5;
 }
 .vault-item-text {
   flex: 1;

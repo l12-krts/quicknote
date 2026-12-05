@@ -133,6 +133,7 @@ function MenuSurface({ menu, onClose }) {
           >
             <span className="menu-icon">{Icon ? <Icon /> : item.checked ? <span className="menu-check" /> : null}</span>
             <span className="menu-label">{item.label}</span>
+            {Icon && item.checked && <span className="menu-check is-trailing" aria-hidden="true" />}
             {item.shortcut && <span className="menu-shortcut">{item.shortcut}</span>}
           </button>
         );
