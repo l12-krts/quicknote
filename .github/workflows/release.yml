@@ -1,0 +1,141 @@
+# Builds QuickNote for Windows (NSIS installer + portable exe) and Linux
+# (AppImage) on every push to main, and publishes them as a new release tagged
+# v<package.json version>-build.<run number>.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.v.outputs.base }}
+      full: ${{ steps.v.outputs.full }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          base=$(node -p "require('./package.json').version")
+          full="${base}-build.${GITHUB_RUN_NUMBER}"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "tag=v$full" >> "$GITHUB_OUTPUT"
+          echo "Building QuickNote v$full"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            bundles: nsis
+          - name: linux
+            # The oldest supported runner: an AppImage only runs on systems with
+            # a glibc at least as new as the one it was built against.
+            os: ubuntu-22.04
+            bundles: appimage
+    runs-on: ${{ matrix.os }}
+    env:
+      FULL_VERSION: ${{ needs.version.outputs.full }}
+      # linuxdeploy is itself an AppImage; CI runners have no FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+      NO_STRIP: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev patchelf file xdg-utils
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Backend tests
+        if: runner.os == 'Linux'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Build the app
+        run: npx tauri build --bundles ${{ matrix.bundles }}
+
+      - name: Collect artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p out
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
+          cp "$setup" "out/QuickNote_${FULL_VERSION}_x64-setup.exe"
+          # The app binary itself runs without installing (WebView2 ships with Windows 10/11).
+          exe=$(ls src-tauri/target/release/*.exe | grep -iv -e 'build-script' -e 'uninstall' | head -n 1)
+          cp "$exe" "out/QuickNote_${FULL_VERSION}_x64-portable.exe"
+          ls -la out
+
+      - name: Collect artifacts (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)
+          cp "$appimage" "out/QuickNote_${FULL_VERSION}_amd64.AppImage"
+          chmod +x out/*.AppImage
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quicknote-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          ls -la dist
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "QuickNote ${TAG#v}" \
+            --generate-notes
