@@ -309,3 +309,8 @@
 .dock-bare-bar .window-start {
   border-right: 0;
 }
+
+/* A note fills its panel, so its status line sits at the bottom. */
+.dockview-theme-qn .note-view {
+  height: 100%;
+}

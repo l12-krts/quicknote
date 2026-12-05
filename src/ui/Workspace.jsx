@@ -66,7 +66,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const pending = useRef(null); // { id, view, timer }
   const attachView = useRef(null);
   const saved = useRef(null); // the workspace as loaded
-  const filesWidth = useRef(settings.sidebarWidth);
+  // A stored width that would leave no room for notes (saved by an earlier
+  // version) falls back to the default.
+  const filesWidth = useRef(settings.sidebarWidth >= 160 && settings.sidebarWidth <= Math.max(320, window.innerWidth - 240) ? settings.sidebarWidth : 264);
+  // A width is worth remembering when it leaves room for notes beside it
+  // (with nothing else docked, the files panel briefly fills the window).
+  const recordFilesWidth = (group) => {
+    const total = dockRef.current?.width || 0;
+    if (group.width > 80 && (!total || group.width <= total - 240)) filesWidth.current = group.width;
+  };
   const sliding = useRef(false); // the files panel is opening or closing
 
   // ---- The current note tab ----------------------------------------------------------
@@ -375,7 +383,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       const group = panel.group;
       const docked = group.api.location.type === 'grid' && dock.groups.filter((other) => other.api.location.type === 'grid').length > 1;
       if (docked && group.panels.length === 1) {
-        if (!sliding.current && group.width > 80) filesWidth.current = group.width;
+        if (!sliding.current) recordFilesWidth(group);
         group.api.setConstraints({ minimumWidth: 0 });
         slide(group, group.width, 0, () => {
           group.api.setVisible(false);
@@ -499,12 +507,23 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   // ---- The dock's life --------------------------------------------------------------
 
+  // With no note open there is still a place for notes, showing the empty
+  // state, so the files panel never takes the whole window.
+  const ensureNoteArea = (dock) => {
+    if (dock.panels.some(isNotePanel)) return;
+    if (dock.groups.some((group) => !group.panels.length && group.api.location.type === 'grid')) return;
+    const files = filesGroup();
+    if (files && files.api.location.type === 'grid') dock.addGroup({ referenceGroup: files, direction: 'right' });
+    else dock.addGroup({ direction: 'right' });
+  };
+
   const defaultLayout = (dock) => {
     dock.clear();
     if (latest.current.settings.sidebarOpen) addFilesPanel();
     const { store: s } = latest.current;
     const first = (saved.current?.openNote && s.get(saved.current.openNote)?.id) || s.list.find((note) => !note.scratch)?.id;
     if (first) setCurrent(addNotePanel(first));
+    ensureNoteArea(dock);
     keepFilesWidth();
   };
 
@@ -537,7 +556,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       const files = dock.getPanel('files');
       if (files) {
         files.group.api.setConstraints({ minimumWidth: 0 });
-        if (files.group.api.isVisible && files.group.width > 80) filesWidth.current = files.group.width;
+        if (files.group.api.isVisible) recordFilesWidth(files.group);
       }
       if (latest.current.settings.sidebarOpen && !files) addFilesPanel();
       if (latest.current.settings.sidebarOpen && files && !files.group.api.isVisible) files.group.api.setVisible(true);
@@ -551,6 +570,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         const first = s.list.find((note) => !note.scratch);
         if (first) setCurrent(addNotePanel(first.id));
       }
+      ensureNoteArea(dock);
       keepFilesWidth();
     } else {
       defaultLayout(dock);
@@ -581,6 +601,10 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         }
         dock.removeGroup(group);
       }
+      if (!anyNotes && !kept) {
+        ensureNoteArea(dock);
+        keepFilesWidth();
+      }
     };
     dock.onDidRemovePanel((panel) => {
       views.current.delete(panel.id);
@@ -606,7 +630,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     let timer = 0;
     dock.onDidLayoutChange(() => {
       const group = filesGroup();
-      if (!sliding.current && group && group.api.location.type === 'grid' && group.api.isVisible && group.width > 80) filesWidth.current = group.width;
+      if (!sliding.current && group && group.api.location.type === 'grid' && group.api.isVisible) recordFilesWidth(group);
       clearTimeout(timer);
       timer = setTimeout(() => {
         persist();
