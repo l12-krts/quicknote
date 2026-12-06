@@ -25,6 +25,23 @@ pub struct VaultDir {
     pub id: String,
     pub name: String,
     pub root: PathBuf,
+    // Folders of vaults that aren't shared but lie inside this one (lowercase
+    // vault paths): as out of reach as if they weren't there.
+    pub unshared: Vec<String>,
+}
+
+impl VaultDir {
+    // `rel` is an unshared vault or inside one.
+    fn is_unshared(&self, rel: &str) -> bool {
+        let rel = rel.to_lowercase();
+        self.unshared.iter().any(|folder| rel == *folder || rel.starts_with(&format!("{folder}/")))
+    }
+
+    // An unshared vault is inside the folder `rel`.
+    fn holds_unshared(&self, rel: &str) -> bool {
+        let prefix = format!("{}/", rel.to_lowercase());
+        self.unshared.iter().any(|folder| folder.starts_with(&prefix))
+    }
 }
 
 fn io_error(error: std::io::Error, rel: &str) -> String {
@@ -38,14 +55,33 @@ fn io_error(error: std::io::Error, rel: &str) -> String {
 
 // ---- Paths ----------------------------------------------------------------------------
 
+// How deep (the app lists 33 levels) and long a path may be: every check on
+// a path walks it, some once per part.
+const MAX_DEPTH: usize = 64;
+const MAX_PATH_BYTES: usize = 4096;
+
+// Names Windows can't give a file: `a.md:x` names an alternate data stream of
+// `a.md`, `NUL` or `con.md` a device, and a trailing dot or space is dropped
+// (`a.md.` is `a.md`).
+fn windows_unsafe(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or("").trim();
+    part.contains(':') || part.ends_with(['.', ' ']) || note_file::is_windows_reserved(stem)
+}
+
 // `rel` as plain `a/b/c`: no empty path, `.`/`..`, hidden or app folders.
 pub fn clean_rel(rel: &str) -> Result<String> {
+    if rel.len() > MAX_PATH_BYTES {
+        return Err("The path is too long".to_string());
+    }
     let parts: Vec<&str> = rel.split(['/', '\\']).filter(|part| !part.is_empty()).collect();
     if parts.is_empty() {
         return Err("Give a path inside the vault".to_string());
     }
+    if parts.len() > MAX_DEPTH {
+        return Err("The path is too deep".to_string());
+    }
     for part in &parts {
-        if *part == "." || *part == ".." {
+        if *part == "." || *part == ".." || (cfg!(windows) && windows_unsafe(part)) {
             return Err(format!("Invalid path: {rel}"));
         }
         if vault::is_skipped(part) {
@@ -71,7 +107,30 @@ fn locate(dir: &VaultDir, rel: &str) -> Result<PathBuf> {
             Err(_) => break,
         }
     }
+    // What the name finds on disk, which can differ from how it's written:
+    // Windows' short names reach `.trash` as `TRASH~1`, and a case-blind
+    // file system finds an unshared vault by any case.
+    let real = real_rel(dir, &target).map_err(|_| format!("Invalid path: {rel}"))?;
+    if real.split('/').any(vault::is_skipped) {
+        return Err(format!("Hidden and app folders (like .trash) are off limits: {rel}"));
+    }
+    if dir.is_unshared(&real) || dir.is_unshared(rel) {
+        return Err(format!("Not found: {rel}"));
+    }
     Ok(target)
+}
+
+// The longest existing part of `target` (inside the vault), as the file
+// system names it: `a/b`, or "" for the vault's root.
+fn real_rel(dir: &VaultDir, target: &Path) -> std::io::Result<String> {
+    let root = fs::canonicalize(&dir.root)?;
+    let mut probe = target;
+    while !probe.exists() {
+        probe = probe.parent().ok_or(ErrorKind::NotFound)?;
+    }
+    let real = fs::canonicalize(probe)?;
+    let inside = real.strip_prefix(&root).map_err(|_| ErrorKind::PermissionDenied)?;
+    Ok(inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
 // A note's path: `.md` added when missing ("Plans/Q3" → "Plans/Q3.md").
@@ -165,6 +224,7 @@ fn scan(dir: &VaultDir, folder: &str, recursive: bool) -> Result<Vec<Entry>> {
             out.push(Entry { path, dir: meta.is_dir(), size: meta.len(), mtime: vault::mtime_of(&meta) });
         }
     }
+    out.retain(|entry| !dir.is_unshared(&entry.path));
     out.sort_by_key(|entry| entry.path.to_lowercase());
     Ok(out)
 }
@@ -193,7 +253,7 @@ pub fn all_notes(dir: &VaultDir) -> Vec<Entry> {
     if dir.root.is_dir() {
         vault::scan_dir(&dir.root, &dir.root, 0, &mut out);
     }
-    out.retain(|entry| !entry.dir && is_note_path(&entry.path));
+    out.retain(|entry| !entry.dir && is_note_path(&entry.path) && !dir.is_unshared(&entry.path));
     out
 }
 
@@ -364,6 +424,7 @@ struct Indexed {
     note: LinkNote,
     header: String,
     body: String,
+    version: String,
 }
 
 // Every note with its body, ordered like the app's note list (most recently
@@ -383,7 +444,7 @@ fn link_index(dir: &VaultDir) -> Vec<Indexed> {
                 .find_map(|value| Meta::time_str(value).and_then(note_file::parse_iso_time))
                 .unwrap_or(entry.mtime as i64);
             let note = LinkNote::from_path(&entry.path);
-            Some((stamp, Indexed { note, header: parsed.header, body: parsed.body }))
+            Some((stamp, Indexed { note, header: parsed.header, body: parsed.body, version: version_of(&raw) }))
         })
         .collect();
     notes.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
@@ -411,7 +472,19 @@ fn relink(dir: &VaultDir, index: &[Indexed], moves: &dyn Fn(&str) -> Option<Stri
     for (i, body) in links::rewrite_after_move(&before, &after, &moved, &bodies) {
         let path = &after[i].path;
         let Ok(file) = locate(dir, path) else { continue };
-        let text = format!("{}{}", index[i].header, body);
+        // The app may have saved the note since it was read: rewrite what's
+        // there now, so the user's edit isn't lost.
+        let Ok(bytes) = fs::read(&file) else { continue };
+        let raw = String::from_utf8_lossy(&bytes);
+        let text = if version_of(&raw) == index[i].version {
+            format!("{}{}", index[i].header, body)
+        } else {
+            let fresh = note_file::parse(&raw);
+            match links::rewrite_after_move(&before, &after, &moved, std::slice::from_ref(&fresh.body)).pop() {
+                Some((_, body)) => format!("{}{}", fresh.header, body),
+                None => continue,
+            }
+        };
         if vault::write_atomic(&file, text.as_bytes()).is_ok() {
             changed.push(path.clone());
         }
@@ -487,12 +560,24 @@ pub fn create_folder(dir: &VaultDir, rel: &str) -> Result<(String, bool)> {
     Ok((folder, true))
 }
 
+// The folder `rel` (at `path`) can be moved or trashed: no unshared vault
+// would go with it.
+fn movable_folder(dir: &VaultDir, rel: &str, path: &Path) -> Result<()> {
+    let real = real_rel(dir, path).unwrap_or_default();
+    if dir.holds_unshared(rel) || dir.holds_unshared(&real) {
+        return Err(format!("{rel} holds things that aren't shared, so it can't be moved"));
+    }
+    Ok(())
+}
+
 // Rename or move a folder to `to` (its whole new path).
 pub fn move_folder(dir: &VaultDir, rel: &str, to: &str) -> Result<Moved> {
     let from = clean_rel(rel)?;
-    if !locate(dir, &from)?.is_dir() {
+    let source = locate(dir, &from)?;
+    if !source.is_dir() {
         return Err(format!("No such folder: {from}"));
     }
+    movable_folder(dir, &from, &source)?;
     let to = folder_for_new(dir, to)?;
     if to.is_empty() {
         return Err("Give the folder's new path".to_string());
@@ -529,6 +614,9 @@ pub fn trash(dir: &VaultDir, rel: &str, note: bool) -> Result<(String, String)> 
     if !note && !meta.is_dir() {
         return Err(format!("Not a folder: {path}"));
     }
+    if !note {
+        movable_folder(dir, &path, &target)?;
+    }
     let trashed = vault::trash_within(&dir.root, &path).map_err(|_| format!("Couldn't move {path} to the trash"))?;
     Ok((path, trashed))
 }
@@ -558,7 +646,9 @@ fn snippet(line: &str, at: usize) -> String {
     if chars.len() <= SNIPPET_CHARS {
         return chars.into_iter().collect();
     }
-    let at = line[..at.min(line.len())].chars().count();
+    // `at` is only roughly where the match is (see search): it may not fall
+    // between two characters.
+    let at = line.get(..at.min(line.len())).map_or(0, |before| before.chars().count());
     let start = at.saturating_sub(SNIPPET_CHARS / 3).min(chars.len() - SNIPPET_CHARS);
     let mut out: String = chars[start..start + SNIPPET_CHARS].iter().collect();
     if start > 0 {
@@ -595,7 +685,8 @@ pub fn search(dir: &VaultDir, terms: &[String], folder: &str, limit: usize, hits
             .filter_map(|(i, line)| {
                 let lower = line.to_lowercase();
                 let at = terms.iter().filter_map(|term| lower.find(term.as_str())).min()?;
-                // Lowercasing can change byte lengths; map the offset back roughly.
+                // Lowercasing can change byte lengths (even when the total
+                // stays the same); map the offset back roughly.
                 let at = if lower.len() == line.len() { at } else { 0 };
                 Some(Snippet { line: i + 1, text: snippet(line, at) })
             })
@@ -650,7 +741,7 @@ mod tests {
     fn temp_vault(name: &str) -> VaultDir {
         let root = std::env::temp_dir().join(format!("qn-mcp-store-{name}-{}", vault::now_millis()));
         fs::create_dir_all(&root).unwrap();
-        VaultDir { id: "v1".into(), name: "Test".into(), root }
+        VaultDir { id: "v1".into(), name: "Test".into(), root, unshared: Vec::new() }
     }
 
     #[test]
@@ -663,6 +754,100 @@ mod tests {
         assert_eq!(note_rel("Plans/Q3.MD").unwrap(), "Plans/Q3.MD");
         #[cfg(windows)]
         assert!(clean_rel("C:/x").is_err() || locate(&temp_vault("drive"), "C:/x").is_err());
+        // Endless paths would make every check on them slow.
+        assert!(clean_rel(&"a/".repeat(MAX_DEPTH + 1)).is_err());
+        assert!(clean_rel(&"a".repeat(MAX_PATH_BYTES + 1)).is_err());
+        assert!(clean_rel(&"a/".repeat(MAX_DEPTH)).is_ok());
+    }
+
+    #[test]
+    fn windows_only_names() {
+        for bad in ["x.md:secret", "x.md::$DATA", "C:", "NUL", "nul.md", "Com1.md", "con .md", "note.md.", "note.md "] {
+            assert!(windows_unsafe(bad), "{bad}");
+        }
+        for fine in ["Plan.md", "console.md", "com0.md", "a.b.md", "Q3 notes"] {
+            assert!(!windows_unsafe(fine), "{fine}");
+        }
+        #[cfg(windows)]
+        assert!(clean_rel("a/x.md:stream").is_err());
+    }
+
+    #[test]
+    fn search_survives_case_folding_that_shifts_bytes() {
+        // "K" (Kelvin, 3 bytes) lowercases to "k" (1), "İ" (2) to "i̇" (3):
+        // the line and its lowercase are just as long, yet the match's offset
+        // falls inside a character of the line.
+        let dir = temp_vault("fold");
+        let line = format!("\u{212A}\u{130}\u{130}{}", "a".repeat(200));
+        create_note(&dir, "", "Fold", &line, 1).unwrap();
+        let mut hits = Vec::new();
+        search(&dir, &["\u{130}".to_lowercase()], "", 10, &mut hits).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].matches[0].line, 1);
+        fs::remove_dir_all(&dir.root).unwrap();
+    }
+
+    #[test]
+    fn unshared_vaults_inside_stay_out_of_reach() {
+        let mut dir = temp_vault("nested");
+        create_note(&dir, "Work", "Plan", "shared", 1).unwrap();
+        create_note(&dir, "Work/Private", "Secret", "unshared [[Plan]]", 2).unwrap();
+        create_note(&dir, "", "Index", "[[Plan]]", 3).unwrap();
+        dir.unshared = vec!["work/private".into()];
+        for path in ["Work/Private/Secret", "work/PRIVATE/Secret.md"] {
+            assert!(read_note(&dir, path).is_err(), "{path}");
+        }
+        assert!(create_note(&dir, "Work/Private", "New", "", 4).is_err());
+        assert!(create_folder(&dir, "Work/Private/Inner").is_err());
+        assert!(trash(&dir, "Work/Private", false).is_err());
+        assert!(trash(&dir, "Work", false).is_err());
+        assert!(move_folder(&dir, "Work", "Old").is_err());
+        assert!(move_folder(&dir, "Work/Private", "Mine").is_err());
+        let listing = list(&dir, "", true).unwrap();
+        assert!(listing.folders.iter().chain(listing.notes.iter().map(|n| &n.path)).all(|p| !p.contains("Private")), "{:?}", listing.folders);
+        assert!(list(&dir, "Work/Private", false).is_err());
+        let mut hits = Vec::new();
+        search(&dir, &["unshared".into()], "", 10, &mut hits).unwrap();
+        assert!(hits.is_empty());
+        let secret_id = note_file::parse(&fs::read_to_string(dir.root.join("Work/Private/Secret.md")).unwrap()).meta.id_str().unwrap().to_string();
+        assert!(find_by_id(&dir, &secret_id).is_err());
+        // Renames don't touch its notes' links either.
+        let moved = move_note(&dir, "Work/Plan", None, Some("Roadmap")).unwrap();
+        assert_eq!(moved.relinked, vec!["Index.md".to_string()]);
+        assert!(fs::read_to_string(dir.root.join("Work/Private/Secret.md")).unwrap().ends_with("unshared [[Plan]]"));
+        // Everything else works as before.
+        assert!(read_note(&dir, "Work/Roadmap").is_ok());
+        fs::remove_dir_all(&dir.root).unwrap();
+    }
+
+    #[test]
+    fn moves_keep_what_the_app_saved_meanwhile() {
+        let dir = temp_vault("race");
+        create_note(&dir, "", "Plan", "", 1).unwrap();
+        create_note(&dir, "", "Index", "See [[Plan]].", 2).unwrap();
+        let index = link_index(&dir);
+        // The app saves Index after it was read, before the links are rewritten.
+        let file = dir.root.join("Index.md");
+        let saved = fs::read_to_string(&file).unwrap().replace("See [[Plan]].", "See [[Plan]]. Typed just now.");
+        fs::write(&file, &saved).unwrap();
+        vault::move_within(&dir.root, "Plan.md", "Roadmap.md").unwrap();
+        let changed = relink(&dir, &index, &|path| (path == "Plan.md").then(|| "Roadmap.md".to_string()));
+        assert_eq!(changed, vec!["Index.md".to_string()]);
+        assert_eq!(read_note(&dir, "Index").unwrap().file.body, "See [[Roadmap]]. Typed just now.");
+        fs::remove_dir_all(&dir.root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rename_in_another_case_never_replaces_a_note() {
+        let dir = temp_vault("case");
+        fs::write(dir.root.join("a.md"), "small a").unwrap();
+        fs::write(dir.root.join("A.md"), "big A").unwrap();
+        if fs::read(dir.root.join("a.md")).unwrap() != fs::read(dir.root.join("A.md")).unwrap() {
+            assert!(move_note(&dir, "a.md", None, Some("A")).is_err());
+            assert_eq!(fs::read_to_string(dir.root.join("A.md")).unwrap(), "big A");
+        }
+        fs::remove_dir_all(&dir.root).unwrap();
     }
 
     #[cfg(unix)]

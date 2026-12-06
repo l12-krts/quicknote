@@ -52,12 +52,13 @@ struct Fixture {
 impl Fixture {
     async fn start(edit: impl FnOnce(&mut Config)) -> Fixture {
         let base = std::env::temp_dir().join(format!("qn-mcp-e2e-{}-{}", crate::vault::now_millis(), rand_suffix()));
-        for name in ["one", "two"] {
-            fs::create_dir_all(base.join(name)).unwrap();
-        }
+        // The vault that isn't shared lies inside the folder of the one that
+        // is (the hard case), and has a note.
+        fs::create_dir_all(base.join("one/Private")).unwrap();
+        fs::write(base.join("one/Private/Secret.md"), "unshared").unwrap();
         let vaults = vec![
             Vault { id: "vone".into(), name: "Notes".into(), path: base.join("one").to_string_lossy().into_owned() },
-            Vault { id: "vtwo".into(), name: "Private".into(), path: base.join("two").to_string_lossy().into_owned() },
+            Vault { id: "vtwo".into(), name: "Private".into(), path: base.join("one/Private").to_string_lossy().into_owned() },
         ];
         let changes = Arc::new(Mutex::new(Vec::new()));
         let sink = changes.clone();
@@ -145,13 +146,45 @@ async fn refuses_strangers() {
     let big = format!("{{\"x\":\"{}\"}}", "a".repeat(5 * 1024 * 1024));
     assert_eq!(send(f.port, "POST", "/mcp", &[("Authorization", &auth), ("Content-Type", "application/json")], &big).await.status, 413);
     assert_eq!(send(f.port, "POST", "/mcp", &[("Authorization", &auth), ("Content-Type", "application/json"), ("MCP-Protocol-Version", "1999-01-01")], &ping.to_string()).await.status, 400);
-    // After ten wrong keys the client is locked out, even with the right one.
+    // After ten wrong keys the client is locked out (and turned away at once)…
     for _ in 0..10 {
         f.rpc_with("/mcp", Some("Bearer nope"), ping.clone()).await;
     }
-    let locked = f.rpc_with("/mcp", Some(&f.auth()), ping.clone()).await;
+    let locked = f.rpc_with("/mcp", Some("Bearer nope"), ping.clone()).await;
     assert_eq!(locked.status, 429);
     assert!(locked.headers.contains("retry-after:"));
+    assert!(locked.headers.contains("connection: close"));
+    // …but the key still gets in: every request here came from 127.0.0.1, as
+    // through a tunnel that doesn't say who it forwards for, so a stranger's
+    // wrong keys must not lock out the user's agents.
+    assert_eq!(f.rpc_with("/mcp", Some(&f.auth()), ping.clone()).await.status, 200);
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn strangers_cant_starve_the_key_holder() {
+    let f = Fixture::start(|_| {}).await;
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    // A flood without the key, each request claiming another address.
+    for n in 0..100 {
+        let ip = format!("198.51.100.{n}");
+        send(f.port, "POST", "/mcp", &[("CF-Connecting-IP", &ip), ("Content-Type", "application/json")], &ping.to_string()).await;
+    }
+    let refused = send(f.port, "POST", "/mcp", &[("Content-Type", "application/json")], &ping.to_string()).await;
+    assert_eq!(refused.status, 429);
+    assert_eq!(f.rpc_with("/mcp", Some(&f.auth()), ping.clone()).await.status, 200);
+
+    // Idle connections a stranger left open after being turned away are closed.
+    let mut parked = Vec::new();
+    for _ in 0..150 {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", f.port)).await.unwrap();
+        let _ = stream.write_all(b"POST /nope HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n").await;
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer).await;
+        assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 404"));
+        parked.push(stream);
+    }
+    assert_eq!(f.rpc_with("/mcp", Some(&f.auth()), ping).await.status, 200);
     f.stop().await;
 }
 
@@ -233,13 +266,20 @@ async fn works_on_notes() {
     assert_eq!(read_index["content"][1]["text"], "See [[Plan 2025]].");
 
     // Paths can't leave the vault or reach the trash.
-    for bad in ["../two/x.md", "/etc/passwd", ".trash/x.md", "a/../../x.md"] {
+    for bad in ["../x.md", "/etc/passwd", ".trash/x.md", "a/../../x.md", "Private/Secret", "private/secret.md", "Private%2FSecret"] {
         let (result, text) = f.tool("read_note", json!({ "path": bad })).await;
         assert_eq!(result["isError"], true, "{bad}");
         assert!(!text.contains(&f.base.to_string_lossy().into_owned()));
     }
-    let (result, _) = f.tool("create_note", json!({ "folder": ".trash", "title": "x" })).await;
+    for folder in [".trash", "Private"] {
+        let (result, _) = f.tool("create_note", json!({ "folder": folder, "title": "x" })).await;
+        assert_eq!(result["isError"], true, "{folder}");
+    }
+    let (result, _) = f.tool("delete_folder", json!({ "path": "Private" })).await;
     assert_eq!(result["isError"], true);
+    let found = f.tool_json("search_notes", json!({ "query": "unshared" })).await;
+    assert_eq!(found["hits"], json!([]));
+    assert!(f.base.join("one/Private/Secret.md").is_file());
 
     // Folders, and deletes to .trash.
     assert_eq!(f.tool_json("create_folder", json!({ "path": "Later/Ideas" })).await["created"], true);
@@ -256,6 +296,8 @@ async fn works_on_notes() {
     let resources = f.rpc("resources/list", json!({})).await;
     let uri = resources["result"]["resources"][0]["uri"].as_str().unwrap().to_string();
     assert_eq!(uri, "quicknote://vone/Index.md");
+    assert_eq!(resources["result"]["resources"].as_array().unwrap().len(), 1);
+    assert_eq!(f.rpc("resources/read", json!({ "uri": "quicknote://vone/Private/Secret.md" })).await["error"]["code"], -32002);
     let contents = f.rpc("resources/read", json!({ "uri": uri })).await;
     assert_eq!(contents["result"]["contents"][0]["text"], "See [[Plan 2025]].");
     assert_eq!(f.rpc("resources/read", json!({ "uri": "quicknote://vtwo/x.md" })).await["error"]["code"], -32002);

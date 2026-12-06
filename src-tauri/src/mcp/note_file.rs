@@ -207,7 +207,7 @@ pub fn parse_iso_time(text: &str) -> Option<i64> {
 
 // ---- File names ---------------------------------------------------------------------
 
-fn is_windows_reserved(stem: &str) -> bool {
+pub fn is_windows_reserved(stem: &str) -> bool {
     let lower = stem.to_ascii_lowercase();
     matches!(lower.as_str(), "con" | "prn" | "aux" | "nul")
         || ((lower.starts_with("com") || lower.starts_with("lpt"))

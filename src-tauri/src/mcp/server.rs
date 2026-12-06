@@ -3,9 +3,9 @@
 // It listens on 127.0.0.1 only; a tunnel (Tailscale Funnel, cloudflared) on
 // this machine is how it's reached from elsewhere.
 //
-// Every request, in order: known path → no Origin → rate limits → access key
-// → POST → headers → body size → JSON-RPC. Nothing about a request (its key,
-// its notes) is logged.
+// Every request, in order: known path → no Origin → access key (without it:
+// lockouts and their own rate limit) → rate limit → POST → headers → body
+// size → JSON-RPC. Nothing about a request (its key, its notes) is logged.
 use super::config::Config;
 use super::guard::{self, Bearer, Limiter};
 use super::store::VaultDir;
@@ -34,7 +34,7 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECTION_LIFETIME: Duration = Duration::from_secs(10 * 60);
-const MAX_CONNECTIONS: usize = 32;
+const MAX_CONNECTIONS: usize = 128;
 
 const INSTRUCTIONS: &str = "Quicknote is a notes app. Its vaults are folders of Markdown notes: a note's file name is its title, its folder is its folder, and notes link to each other with [[Title]] or [[Folder/Title]] wiki links. Start with list_vaults, then list_folder or search_notes to find notes and read_note to read one. To change a note prefer edit_note (exact find and replace) over update_note, and pass the version from read_note so you never overwrite the user's own edits. Renames and moves through move_note / move_folder keep links working. Deletes go to the vault's .trash and can be undone by the user. The app shows every change at once.";
 
@@ -172,25 +172,34 @@ fn header_has(headers: &HeaderMap, name: header::HeaderName, wanted: &[&str]) ->
     })
 }
 
+fn too_many(wait: Duration) -> Response {
+    let mut response = plain(StatusCode::TOO_MANY_REQUESTS, "Too many requests");
+    let seconds = wait.as_secs().max(1).to_string();
+    if let Ok(value) = HeaderValue::from_str(&seconds) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
+}
+
+// A request turned away before its key was checked, or for a wrong one: the
+// connection closes with the answer, so strangers can't keep the few
+// connections there are open and idle.
+fn turned_away(mut response: Response) -> Response {
+    response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
+}
+
 async fn handle(shared: Arc<Shared>, request: Request) -> Response {
     let path = request.uri().path().to_string();
     let Route::Endpoint(path_key) = route(&path, shared.config.key_in_path) else {
-        return plain(StatusCode::NOT_FOUND, "Not found");
+        return turned_away(plain(StatusCode::NOT_FOUND, "Not found"));
     };
     let headers = request.headers();
     if !guard::origin_allowed(headers) {
-        return plain(StatusCode::FORBIDDEN, "Requests from web pages aren't accepted");
+        return turned_away(plain(StatusCode::FORBIDDEN, "Requests from web pages aren't accepted"));
     }
-    let peer = request.extensions().get::<Peer>().map(|p| p.0).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-    let client = guard::client_id(peer, headers);
-    if let Err(wait) = shared.limiter.admit(&client) {
-        let mut response = plain(StatusCode::TOO_MANY_REQUESTS, "Too many requests");
-        let seconds = wait.as_secs().max(1).to_string();
-        if let Ok(value) = HeaderValue::from_str(&seconds) {
-            response.headers_mut().insert(header::RETRY_AFTER, value);
-        }
-        return response;
-    }
+    // The key first: whatever strangers send (and whoever they claim to be),
+    // requests with the key are limited only among themselves.
     let key = &shared.config.key;
     let by_path = path_key.is_some_and(|given| guard::keys_match(given.as_bytes(), key));
     let by_header = match guard::bearer(headers) {
@@ -198,12 +207,17 @@ async fn handle(shared: Arc<Shared>, request: Request) -> Response {
         Bearer::Missing | Bearer::Malformed => false,
     };
     if !(by_path || by_header) {
-        shared.limiter.failed(&client);
+        let peer = request.extensions().get::<Peer>().map(|p| p.0).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        if let Err(wait) = shared.limiter.refuse(&guard::client_id(peer, headers)) {
+            return turned_away(too_many(wait));
+        }
         let mut response = plain(StatusCode::UNAUTHORIZED, "A valid access key is required");
         response.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"quicknote\""));
-        return response;
+        return turned_away(response);
     }
-    shared.limiter.succeeded(&client);
+    if let Err(wait) = shared.limiter.admit() {
+        return too_many(wait);
+    }
 
     if request.method() != Method::POST {
         let mut response = plain(StatusCode::METHOD_NOT_ALLOWED, "Only POST is supported");
@@ -285,13 +299,26 @@ fn is_initialize(message: &Value) -> bool {
     message.get("method").and_then(Value::as_str) == Some("initialize")
 }
 
-// The vaults agents may see: shared in the settings, and with their folder there.
+// The vaults agents may see: shared in the settings, and with their folder
+// there. A vault that isn't shared but sits in a folder of one that is stays
+// out of reach too.
 fn context(shared: &Shared) -> Context {
-    let vaults = (shared.host.vaults)()
-        .into_iter()
+    let all = (shared.host.vaults)();
+    let real = |vault: &Vault| std::fs::canonicalize(&vault.path).ok();
+    let hidden: Vec<PathBuf> = all.iter().filter(|vault| !shared.config.exposes(&vault.id)).filter_map(real).collect();
+    let vaults = all
+        .iter()
         .filter(|vault| shared.config.exposes(&vault.id))
-        .map(|vault| VaultDir { id: vault.id, name: vault.name, root: PathBuf::from(vault.path) })
-        .filter(|vault| vault.root.is_dir())
+        .filter_map(|vault| {
+            let root = real(vault).filter(|root| root.is_dir())?;
+            let unshared = hidden
+                .iter()
+                .filter_map(|other| other.strip_prefix(&root).ok())
+                .filter(|inside| inside.components().next().is_some())
+                .map(|inside| inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/").to_lowercase())
+                .collect();
+            Some(VaultDir { id: vault.id.clone(), name: vault.name.clone(), root: PathBuf::from(&vault.path), unshared })
+        })
         .collect();
     Context { vaults, read_only: shared.config.read_only }
 }

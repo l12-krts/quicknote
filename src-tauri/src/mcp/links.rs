@@ -85,6 +85,13 @@ fn parse_inner(inner: &str) -> (String, String, String) {
     (target.trim().to_string(), subpath.to_string(), alias.trim().to_string())
 }
 
+// `at` is inside one of `ranges` (code_ranges: in order, apart), found by
+// halving, so a note of many links and code spans takes no time.
+fn in_ranges(ranges: &[(usize, usize)], at: usize) -> bool {
+    let after = ranges.partition_point(|(from, _)| *from <= at);
+    after > 0 && at < ranges[after - 1].1
+}
+
 // Every [[link]] outside code (`/\[\[([^[\]\n]+?)\]\]/g`).
 pub fn extract_links(text: &str) -> Vec<Link> {
     if !text.contains("[[") {
@@ -100,7 +107,7 @@ pub fn extract_links(text: &str) -> Vec<Link> {
             let len = bytes[start..].iter().take_while(|b| !matches!(b, b'[' | b']' | b'\n')).count();
             let close = start + len;
             if len > 0 && bytes.get(close..close + 2) == Some(b"]]") {
-                if !ranges.iter().any(|(from, to)| p >= *from && p < *to) {
+                if !in_ranges(&ranges, p) {
                     let (target, subpath, alias) = parse_inner(&text[start..close]);
                     links.push(Link { from: p, to: close + 2, target, subpath, alias });
                 }
@@ -287,6 +294,19 @@ mod tests {
         // Backtick runs pair up the way the regex pairs them.
         assert_eq!(targets("`` [[a]] ``[[b]]`` [[c]]"), vec!["b", "c"]);
         assert_eq!(targets("``x` [[a]] ``"), Vec::<String>::new());
+        // Code ranges come in order and apart, as in_ranges needs them.
+        let text = "`a` [[x]]\n```\n[[y]]\n```\n`b` [[z]] `c`\n~~~\n[[w]]";
+        let ranges = code_ranges(text);
+        assert!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+        assert_eq!(targets(text), vec!["x", "z"]);
+    }
+
+    #[test]
+    fn many_links_and_code_spans_are_quick() {
+        let text = "`x`[[a]]".repeat(250_000);
+        let started = std::time::Instant::now();
+        assert_eq!(extract_links(&text).len(), 250_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

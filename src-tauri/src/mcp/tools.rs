@@ -411,6 +411,9 @@ fn read_note(ctx: &Context, args: Value) -> ToolResult {
     unchanged(json!({ "content": [text(meta), text(note.file.body.clone())] }))
 }
 
+// Every word is looked for in every note (and line), so there are few.
+const MAX_TERMS: usize = 32;
+
 fn search_notes(ctx: &Context, args: Value) -> ToolResult {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -425,6 +428,9 @@ fn search_notes(ctx: &Context, args: Value) -> ToolResult {
     let terms: Vec<String> = args.query.split_whitespace().map(str::to_lowercase).collect();
     if terms.is_empty() {
         return Err("The query is empty".to_string());
+    }
+    if terms.len() > MAX_TERMS {
+        return Err(format!("At most {MAX_TERMS} words at once"));
     }
     let limit = args.limit.unwrap_or(20).clamp(1, 100);
     let vaults: Vec<&VaultDir> = match args.vault.as_deref() {
@@ -511,6 +517,12 @@ fn apply_edits(body: &str, edits: &[Replace], append: Option<&str>, prepend: Opt
             return Err(format!("Edit {}: old_text is empty", n + 1));
         }
         let count = out.matches(old.as_str()).count();
+        // Checked before replacing: a few replace_all edits that each
+        // multiply the text would otherwise need more memory than there is.
+        let len = out.len() - count * old.len() + count.saturating_mul(new.len());
+        if count > 0 && len > store::MAX_NOTE_BYTES {
+            return Err(format!("Edit {}: the note would be larger than {} MiB", n + 1, store::MAX_NOTE_BYTES / 1024 / 1024));
+        }
         out = match count {
             0 => return Err(format!("Edit {}: old_text wasn't found. Read the note again and copy the text exactly.", n + 1)),
             1 => out.replacen(old.as_str(), &new, 1),
@@ -681,8 +693,9 @@ pub fn list_resources(ctx: &Context, cursor: Option<&str>) -> Result<Value, Stri
         })
         .collect();
     let mut result = json!({ "resources": page });
-    if start + RESOURCE_PAGE < all.len() {
-        result["nextCursor"] = json!((start + RESOURCE_PAGE).to_string());
+    let next = start.saturating_add(RESOURCE_PAGE);
+    if next < all.len() {
+        result["nextCursor"] = json!(next.to_string());
     }
     Ok(result)
 }
@@ -716,6 +729,34 @@ mod tests {
         assert!(apply_edits("a", &[], None, None).is_err());
         // In order, and line endings normalized.
         assert_eq!(apply_edits("x\ny", &[edit("x\r\ny", "z", false), edit("z", "w", false)], None, None).unwrap(), "w");
+    }
+
+    #[test]
+    fn edits_cant_blow_a_note_up() {
+        // 1 → 1000 → a million → a billion bytes (and on): refused before
+        // the text is built, not after.
+        let wide = "a".repeat(1000);
+        let edits = [edit("a", &wide, false), edit("a", &wide, true), edit("a", &wide, true), edit("a", &wide, true)];
+        let started = std::time::Instant::now();
+        let error = apply_edits("a", &edits, None, None).unwrap_err();
+        assert!(error.starts_with("Edit 3: the note would be larger"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        // Shrinking is fine however large the count.
+        assert_eq!(apply_edits(&"ab".repeat(1000), &[edit("ab", "", true)], Some("x"), None).unwrap(), "x");
+    }
+
+    #[test]
+    fn cursors_past_the_end_are_empty() {
+        let ctx = Context { vaults: Vec::new(), read_only: true };
+        let page = list_resources(&ctx, Some(&usize::MAX.to_string())).unwrap();
+        assert_eq!(page, json!({ "resources": [] }));
+    }
+
+    #[test]
+    fn searches_take_few_words() {
+        let ctx = Context { vaults: Vec::new(), read_only: true };
+        let outcome = search_notes(&ctx, json!({ "query": "a ".repeat(MAX_TERMS + 1) }));
+        assert!(outcome.err().unwrap().starts_with("At most"));
     }
 
     #[test]
