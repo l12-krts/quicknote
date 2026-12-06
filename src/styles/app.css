@@ -1033,7 +1033,8 @@ mark {
 .backlinks.is-open .backlinks-body {
   grid-template-rows: 1fr;
   opacity: 1;
-  visibility: visible;
+  /* inherit, not visible: a hidden (background) tab must keep it hidden. */
+  visibility: inherit;
   transition: grid-template-rows var(--panel-dur) var(--ease-out), opacity var(--panel-dur) ease, visibility 0s;
 }
 .backlinks-list {
