@@ -4,7 +4,7 @@
 // Kept fast: a change updates this panel first (a local draft), and the rest
 // of the app (which re-renders on every settings change) catches up in a
 // transition, so a switch flips in the frame it's clicked.
-import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ACCENTS, BUILTIN_THEMES, parseThemeFile, resolveTheme } from '../lib/themes.js';
 import {
   BLOCK_TRIGGER_KEY,
@@ -68,12 +68,28 @@ const SECTIONS = [
 
 const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-beta.1';
 
-function Row({ label, description, children, stacked = false }) {
+// A faint (i) after a label: its hint shows as a tooltip on hover or focus,
+// and screen readers hear it as the button's description.
+function InfoTip({ label, text }) {
+  const id = useId();
+  return (
+    <>
+      <button type="button" className="settings-info" aria-label={`About ${label}`} aria-describedby={id} data-tip={text} data-tip-focus="">
+        <IconInfo aria-hidden="true" />
+      </button>
+      <span id={id} className="sr-only">{text}</span>
+    </>
+  );
+}
+
+// A setting: its label (with a short `info` hint when the label needs one)
+// and its control.
+function Row({ label, info, children, stacked = false }) {
   return (
     <div className={`settings-row${stacked ? ' is-stacked' : ''}`}>
-      <div className="settings-row-text">
-        <div className="settings-row-label">{label}</div>
-        {description && <div className="settings-row-description">{description}</div>}
+      <div className="settings-row-label">
+        {label}
+        {info && <InfoTip label={label} text={info} />}
       </div>
       <div className="settings-row-control">{children}</div>
     </div>
@@ -175,7 +191,7 @@ const Appearance = memo(function Appearance({ settings, update }) {
         </button>
       )}
 
-      <Row label="Accent color" description="Links, the caret, selection and highlights.">
+      <Row label="Accent color">
         <div className="accent-list" role="radiogroup" aria-label="Accent color">
           {ACCENTS.map((accent) => (
             <button
@@ -196,10 +212,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
       </Row>
 
       <h3 className="settings-heading">Text</h3>
-      <Row label="Interface font" description="Menus, the sidebar and everything around your notes.">
+      <Row label="Interface font">
         <Select label="Interface font" value={settings.uiFont} options={UI_FONT_OPTIONS} onChange={(value) => update({ uiFont: value })} />
       </Row>
-      <Row label="Note font" description={mono ? 'Monospace notes is on, so these are monospace fonts.' : 'The text of your notes.'}>
+      <Row label="Note font" info={mono ? 'Monospace fonts, as Monospace notes is on' : null}>
         <Select
           label="Note font"
           value={mono ? settings.monoFont : settings.editorFont}
@@ -207,10 +223,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
           onChange={(value) => update(mono ? { monoFont: value } : { editorFont: value })}
         />
       </Row>
-      <Row label="Monospace notes" description="Write notes in a fixed-width font.">
+      <Row label="Monospace notes">
         <Switch label="Monospace notes" checked={mono} onChange={(value) => update({ monospaceNotes: value })} />
       </Row>
-      <Row label="Single-storey a" description="Allo’s round ɑ, without the curve on top. Turn off for the classic a.">
+      <Row label="Single-storey a" info="Allo’s round ɑ, no top curve">
         <div className="glyph-control">
           <GlyphPreview single={settings.aStyle !== 'double'} />
           <Switch label="Single-storey a" checked={settings.aStyle !== 'double'} onChange={(value) => update({ aStyle: value ? 'single' : 'double' })} />
@@ -230,10 +246,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
           options={LINE_SPACING}
         />
       </Row>
-      <Row label="Readable line width" description="Keep lines to a comfortable length on wide windows.">
+      <Row label="Readable line width" info="Shorter lines on wide windows">
         <Switch label="Readable line width" checked={settings.readableWidth} onChange={(value) => update({ readableWidth: value })} />
       </Row>
-      <Row label="Reduce motion" description="Turn off animations. Also follows your system setting.">
+      <Row label="Reduce motion" info="Also follows your system setting">
         <Switch label="Reduce motion" checked={settings.reducedMotion} onChange={(value) => update({ reducedMotion: value })} />
       </Row>
     </>
@@ -248,16 +264,16 @@ const EditorSettings = memo(function EditorSettings({ settings, update }) {
   return (
     <>
       <h3 className="settings-heading">Writing</h3>
-      <Row label="Live preview" description="Hide Markdown syntax away from the caret, and show tables, images and math in place.">
+      <Row label="Live preview" info="Hides Markdown away from the caret">
         <Switch label="Live preview" checked={settings.livePreview} onChange={(value) => update({ livePreview: value })} />
       </Row>
-      <Row label="Close brackets and quotes" description="Typing ( [ { or a quote adds its pair.">
+      <Row label="Close brackets and quotes">
         <Switch label="Close brackets" checked={settings.autoPair} onChange={(value) => update({ autoPair: value })} />
       </Row>
       <Row label="Spellcheck">
         <Switch label="Spellcheck" checked={settings.spellcheck} onChange={(value) => update({ spellcheck: value })} />
       </Row>
-      <Row label="Paste web pages as Markdown" description="Formatted text pasted from a browser keeps its headings, lists and links.">
+      <Row label="Paste web pages as Markdown">
         <Switch label="Paste as Markdown" checked={settings.convertPaste} onChange={(value) => update({ convertPaste: value })} />
       </Row>
       <h3 className="settings-heading">Notes</h3>
@@ -265,10 +281,10 @@ const EditorSettings = memo(function EditorSettings({ settings, update }) {
         <Segmented label="New notes go in" value={settings.newNoteLocation} onChange={(value) => update({ newNoteLocation: value })} options={NEW_NOTE_PLACES} />
       </Row>
       <h3 className="settings-heading">Keyboard</h3>
-      <Row label="Block menu key" description={`Type it at the start of a line or after a space to insert a block, like ${settings.blockTrigger}table.`}>
+      <Row label="Block menu key" info={`Type ${settings.blockTrigger}table to insert a table`}>
         <Segmented label="Block menu key" value={settings.blockTrigger} onChange={(value) => update({ blockTrigger: value })} options={BLOCK_KEYS} />
       </Row>
-      <Row label="Vim-style navigation" description="j and k move through the sidebar, menus and lists; h and l close and open folders; Ctrl+J/K in the command palette.">
+      <Row label="Vim-style navigation" info="Move with j, k, h and l">
         <Switch label="Vim-style navigation" checked={settings.vimKeys} onChange={(value) => update({ vimKeys: value })} />
       </Row>
     </>
@@ -323,12 +339,14 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
   return (
     <>
       <div className="settings-heading-row">
-        <h3 className="settings-heading">Vaults</h3>
+        <h3 className="settings-heading">
+          Vaults
+          <InfoTip label="Vaults" text="Folders of plain Markdown notes" />
+        </h3>
         <button type="button" className="button" onClick={actions.addVault}>
           <IconPlus /> Add vault
         </button>
       </div>
-      <p className="settings-note">A vault is a folder of Markdown notes. Notes are plain .md files, so you can open, sync or back them up with anything.</p>
       <ul className="vault-list">
         {vaults.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.id === currentId ? ' is-current' : ''}${vault.exists === false ? ' is-missing' : ''}`}>
@@ -713,7 +731,6 @@ function Shortcuts({ settings, update }) {
           <IconUndo /> Reset all
         </button>
       </div>
-      <p className="settings-note">Click a shortcut, then press the new keys. <Keys spec="Escape" small /> cancels, <Keys spec="Backspace" small /> removes it.</p>
       {SHORTCUT_GROUPS.map((group) => {
         const commands = COMMANDS.filter((command) => command.group === group && visible(command.label, bindings[command.id]));
         const fixed = FIXED_SHORTCUTS.filter((item) => item.group === group && visible(item.label, item.key === BLOCK_TRIGGER_KEY ? null : item.key));
@@ -756,6 +773,11 @@ function Shortcuts({ settings, update }) {
                       </div>
                     </div>
                     {problem?.id === command.id && <div className="shortcut-row-note is-error">{problem.text}</div>}
+                    {recording === command.id && problem?.id !== command.id && (
+                      <div className="shortcut-row-note">
+                        <span><Keys spec="Escape" small /> cancels, <Keys spec="Backspace" small /> clears</span>
+                      </div>
+                    )}
                     {isPending && (
                       <div className="shortcut-row-note is-warning">
                         <IconWarning aria-hidden="true" />

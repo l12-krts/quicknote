@@ -89,39 +89,44 @@
   opacity: var(--v);
   vertical-align: baseline;
 }
-/* Closing heading hashes (`## Title ##`) shrink inside a heading's larger size */
+/* Heading marks are part of the heading: its size and weight, only fainter.
+   Closing ones (`## Title ##`) just fade; nothing after them moves. */
 .cm-heading .cm-fmt {
-  font-size: 0.8em;
+  font-size: 1em;
+  font-weight: inherit;
 }
 .cm-heading .cm-fmt-hidden {
   font-size: 0;
 }
 .cm-heading .cm-fmt-anim {
-  font-size: calc(var(--v) * 0.8em);
+  font-size: calc(var(--v) * 1em);
 }
-/* Leading heading hashes hang in the margin, left of the heading's text: a
-   monospace run pulled back by its own width (--hang-n characters), so it
-   takes no room and showing or hiding it moves nothing; it only fades. */
-.cm-editor .cm-fmt-hang,
-.cm-heading .cm-fmt-hang {
-  display: inline;
-  margin-left: calc(var(--hang-n) * -1ch);
-  font-family: var(--font-mono);
-  font-size: 0.8em;
-  letter-spacing: 0;
-  opacity: 1;
+.cm-heading .cm-fmt-fade {
+  opacity: var(--v);
+}
+/* The `#`s that start a heading, with their space: in front of the text
+   when shown; hidden, out of the line (they take no room) and invisible. */
+.cm-editor .cm-fmt-lead {
+  display: inline-block;
   white-space: pre;
 }
-/* Deeper headings have more hashes in less room. */
-.cm-line.cm-h4 .cm-fmt-hang,
-.cm-line.cm-h5 .cm-fmt-hang,
-.cm-line.cm-h6 .cm-fmt-hang {
-  font-size: 0.7em;
-}
-.cm-editor .cm-fmt-hang.cm-fmt-hang-hidden {
+.cm-editor .cm-fmt-lead.cm-fmt-lead-hidden {
+  position: absolute;
   opacity: 0;
+  pointer-events: none;
 }
-.cm-editor .cm-fmt-hang.cm-fmt-anim {
+/* On the way between the two (livePreview.js sets --v, 0 hidden … 1 shown,
+   every frame, and --lead-w, the marks' width): the marks take their room
+   at once, and the line starts pulled back by it, so the text hasn't moved;
+   it slides over to its place while the marks fade in, uncovered from the
+   line's start as the text makes room (never out in the margin). The other
+   way round on the way out. Only transforms, a clip and an opacity, and the
+   caret, redrawn each frame, slides along. */
+.cm-line.cm-heading-slide {
+  transform: translateX(calc((var(--v) - 1) * var(--lead-w)));
+}
+.cm-editor .cm-fmt-lead.cm-fmt-lead-anim {
+  clip-path: inset(0 0 0 calc((1 - var(--v)) * 100%));
   opacity: var(--v);
 }
 
@@ -786,8 +791,9 @@
   gap: 2px;
   padding: 2px;
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(8px);
+  /* Nearly opaque instead of a blur behind: a backdrop-filter costs on
+     every frame anything near it moves, in WebKitGTK. */
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   opacity: 0;
   transition: opacity var(--dur-fast) ease;
 }

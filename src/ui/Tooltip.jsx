@@ -2,6 +2,8 @@
 // (and optional `data-tip-key` for its shortcut). It waits before the first
 // one shows; moving to a neighbour while one is open shows it at once, with
 // no animation, so a toolbar reads quickly once you've started reading it.
+// Hints that only say something (`data-tip-focus`, like Settings' (i)) also
+// show while focused, at once, from the keyboard or a click.
 //
 // It also hosts the app's other pointer-hover affordance: scrollbar thumbs
 // that widen under the pointer (ui/scrollbars.js).
@@ -59,17 +61,31 @@ export default function Tooltip() {
       }
     };
     const onDown = () => hide();
+    const onFocusIn = (event) => {
+      const target = event.target.closest?.('[data-tip-focus]');
+      if (!target) return;
+      clearTimeout(timer.current);
+      current.current = target;
+      show(target, false);
+    };
+    const onFocusOut = (event) => {
+      if (event.target === current.current && event.target.matches('[data-tip-focus]')) hide();
+    };
     document.addEventListener('pointerover', onOver);
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onDown, true);
     // A drag sends no pointer events until it ends: nothing would hide it.
     document.addEventListener('dragstart', onDown, true);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
     window.addEventListener('blur', hide);
     return () => {
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onDown, true);
       document.removeEventListener('dragstart', onDown, true);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
       window.removeEventListener('blur', hide);
     };
   }, []);
