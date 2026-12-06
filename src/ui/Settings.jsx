@@ -69,7 +69,14 @@ const SECTIONS = [
   { id: 'about', label: 'About', icon: IconInfo }
 ];
 
-const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-beta.1';
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-pre';
+
+// "4.0.0-pre-build.7" → "4.0 pre-release (build 7)"; anything else as it is.
+function versionLabel(version) {
+  const match = /^(\d+)\.(\d+)\.0-pre(?:-build\.(\d+))?$/.exec(version);
+  if (!match) return version;
+  return `${match[1]}.${match[2]} pre-release${match[3] ? ` (build ${match[3]})` : ''}`;
+}
 
 // A faint (i) after a label: its hint shows as a tooltip on hover or focus,
 // and screen readers hear it as the button's description.
@@ -831,7 +838,7 @@ function About() {
     <div className="about">
       <img className="about-logo" src={logoUrl} alt="" width="64" height="64" />
       <div className="about-name">Quicknote</div>
-      <div className="about-version">Version {VERSION}</div>
+      <div className="about-version">Version {versionLabel(VERSION)}</div>
       <p className="about-text">Fast notes in plain Markdown files, in folders you choose.</p>
       <div className="about-links">
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote')}>Source code</button>

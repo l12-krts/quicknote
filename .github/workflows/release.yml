@@ -197,9 +197,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          BASE: ${{ needs.version.outputs.base }}
         run: |
           ls -la dist
-          gh release create "$TAG" dist/* \
+          # A version with a suffix (4.0.0-pre) is published as a pre-release.
+          prerelease=()
+          if [[ "$BASE" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" dist/* "${prerelease[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Quicknote ${TAG#v}" \

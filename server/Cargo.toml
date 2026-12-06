@@ -1,6 +1,6 @@
 [package]
 name = "quicknote-sync"
-version = "4.0.0-beta.1"
+version = "4.0.0-pre"
 description = "Self-hosted sync server for Quicknote"
 license = "MIT"
 authors = ["lab.krts"]

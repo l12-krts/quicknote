@@ -2715,7 +2715,7 @@ dependencies = [
 
 [[package]]
 name = "quicknote"
-version = "4.0.0-beta.1"
+version = "4.0.0-pre"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "quicknote-sync"
-version = "4.0.0-beta.1"
+version = "4.0.0-pre"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
