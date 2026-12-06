@@ -64,6 +64,12 @@ const tauriBackend = {
   importFiles: (id, dir) => invoke('vault_import_files', { id, dir }),
   pickVaultIcon: (id) => invoke('vault_pick_icon', { id }),
 
+  // The MCP server for agents (Settings → Agents): { config, status }. Its
+  // settings live in Rust only; the key can be replaced, never set.
+  mcpGet: () => invoke('mcp_get'),
+  mcpUpdate: (patch) => invoke('mcp_update', { patch }),
+  mcpRegenerateKey: () => invoke('mcp_regenerate_key'),
+
   async assetUrl(root, path) {
     const { convertFileSrc } = await tauriCore();
     const separator = root.includes('\\') ? '\\' : '/';
@@ -106,6 +112,12 @@ const tauriBackend = {
   async onActivate(callback) {
     if (!eventApi) eventApi = await import('@tauri-apps/api/event');
     return eventApi.listen('quicknote://activate', callback);
+  },
+
+  // An agent changed files through the MCP server: { vault, paths }.
+  async onVaultChanged(callback) {
+    if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+    return eventApi.listen('quicknote://vault-changed', (event) => callback(event.payload));
   }
 };
 
@@ -149,6 +161,35 @@ const mockFiles = (id) => {
   return state.files[id];
 };
 const now = () => Date.now();
+
+// The MCP server can't run in a browser. This stand-in keeps its settings in
+// memory only (the key is a secret: never in localStorage) and "starts" at
+// once; ports 3000 and 8080 play "in use".
+const MOCK_BUSY_PORTS = [3000, 8080];
+let mockMcp = null;
+
+function mockKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return `qnk_${btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
+
+function mockMcpInfo() {
+  mockMcp ||= {
+    enabled: false,
+    port: 7820,
+    key: mockKey(),
+    allVaults: true,
+    vaults: [],
+    readOnly: false,
+    keyInPath: false,
+    publicUrl: ''
+  };
+  const { enabled, port } = mockMcp;
+  let status = { state: 'off', port: 0, code: null, message: null };
+  if (enabled && MOCK_BUSY_PORTS.includes(port)) status = { state: 'error', port, code: 'port-in-use', message: `Port ${port} is in use` };
+  else if (enabled) status = { state: 'running', port, code: null, message: null };
+  return { config: { ...mockMcp, vaults: [...mockMcp.vaults] }, status };
+}
 
 function mockEntries(id) {
   const files = mockFiles(id);
@@ -320,6 +361,24 @@ const mockBackend = {
   reveal: () => delay(null),
   importFiles: () => delay([]),
   // A sample SVG stands in for the image the user would pick.
+  mcpGet: () => delay(mockMcpInfo()),
+  mcpUpdate(patch) {
+    mockMcpInfo();
+    if (patch.port != null && !(patch.port >= 1024 && patch.port <= 65535)) {
+      return Promise.reject(new Error('Choose a port from 1024 to 65535'));
+    }
+    const url = patch.publicUrl?.trim().replace(/\/+$/, '');
+    if (url && !/^https?:\/\/\S+$/.test(url)) {
+      return Promise.reject(new Error('The public URL should look like https://name.example.ts.net'));
+    }
+    Object.assign(mockMcp, patch, url != null ? { publicUrl: url } : {});
+    return delay(mockMcpInfo());
+  },
+  mcpRegenerateKey() {
+    mockMcpInfo();
+    mockMcp.key = mockKey();
+    return delay(mockMcpInfo());
+  },
   pickVaultIcon(id) {
     const files = mockFiles(id);
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="5" fill="#d97757"/><circle cx="10" cy="10" r="5" fill="#fff"/></svg>';
@@ -374,7 +433,8 @@ const mockBackend = {
     onResized: () => delay(() => {}),
     onCloseRequested: () => delay(() => {})
   },
-  onScratchpad: () => delay(() => {})
+  onScratchpad: () => delay(() => {}),
+  onVaultChanged: () => delay(() => {})
 };
 
 // ---- Demo content (browser preview) ----------------------------------------------

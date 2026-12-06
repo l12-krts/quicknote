@@ -209,6 +209,10 @@ Launch Quicknote with `--scratchpad` (`quicknote.exe --scratchpad` on Windows, `
 
 Only one Quicknote runs at a time. Launching it again brings the window to the front, and `--scratchpad` then opens a new scratchpad there.
 
+## Agents (MCP)
+
+Settings → **Agents** turns on an MCP server, so AI agents such as Claude Code can read, search and change your notes, also from the cloud through an HTTPS tunnel. It's off by default and needs an access key. See [docs/mcp.md](docs/mcp.md).
+
 ## Custom themes
 
 See [docs/custom-themes.md](docs/custom-themes.md).

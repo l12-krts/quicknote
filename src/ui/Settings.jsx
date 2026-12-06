@@ -1,4 +1,4 @@
-// Settings: Appearance, Editor, Vaults, Keyboard shortcuts and About. Every
+// Settings: Appearance, Editor, Vaults, Agents, Keyboard shortcuts and About. Every
 // change applies (and saves) at once.
 //
 // Kept fast: a change updates this panel first (a local draft), and the rest
@@ -31,9 +31,16 @@ import { showMenu } from './Menu.jsx';
 import { Keys, Segmented, Select, Switch } from './controls.jsx';
 import { iconChoice, isIconFile } from '../lib/vaultIcon.js';
 import { confirmDialog, promptDialog } from './Dialog.jsx';
+import { claudeCommand, jsonConfig, maskedKey } from '../lib/mcpConnect.js';
 import {
+  IconAgent,
   IconClose,
+  IconCopy,
   IconEditor,
+  IconExternal,
+  IconEye,
+  IconHide,
+  IconRefresh,
   IconFolder,
   IconInfo,
   IconKeyboard,
@@ -54,6 +61,7 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
   { id: 'editor', label: 'Editor', icon: IconEditor },
   { id: 'vaults', label: 'Vaults', icon: IconSafe },
+  { id: 'agents', label: 'Agents', icon: IconAgent },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfo }
 ];
@@ -365,6 +373,215 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+// ---- Agents: the MCP server --------------------------------------------------------
+
+const VAULT_SCOPES = [{ value: true, label: 'All vaults' }, { value: false, label: 'Chosen' }];
+const SNIPPETS = [{ value: 'claude', label: 'Claude Code' }, { value: 'json', label: 'JSON' }];
+const MCP_DOCS = 'https://github.com/l12-krts/quicknote/blob/HEAD/docs/mcp.md';
+const COPIED_MS = 1600;
+
+const errorText = (error) => String(error?.message || error);
+
+// copy(id, text): to the clipboard, and `copied` is that id for a moment.
+function useCopy() {
+  const [copied, setCopied] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = useCallback(async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(null), COPIED_MS);
+    } catch (error) {
+      toast(`Couldn’t copy: ${errorText(error)}`, { tone: 'error' });
+    }
+  }, []);
+  return [copied, copy];
+}
+
+function ServerStatus({ status, busy }) {
+  if (busy) return <span className="badge">Starting…</span>;
+  if (status.state === 'running') return <span className="badge is-ok"><span className="status-dot" aria-hidden="true" />Running</span>;
+  if (status.state === 'error') return <span className="badge is-danger">{status.code === 'port-in-use' ? 'Port in use' : 'Error'}</span>;
+  return <span className="badge">Off</span>;
+}
+
+// A text field that saves when it's left or Enter is pressed (Esc undoes).
+function CommitInput({ value, onCommit, className = '', ...props }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      {...props}
+      className={`input ${className}`}
+      value={draft}
+      spellCheck={false}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => draft !== value && onCommit(draft, () => setDraft(value))}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape' && draft !== value) {
+          event.stopPropagation();
+          setDraft(value);
+        }
+      }}
+    />
+  );
+}
+
+function Agents({ vaults }) {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [snippet, setSnippet] = useState('claude');
+  const [copied, copy] = useCopy();
+
+  useEffect(() => {
+    let alive = true;
+    backend.mcpGet().then((next) => alive && setInfo(next)).catch((error) => toast(`Couldn’t read the MCP settings: ${errorText(error)}`, { tone: 'error' }));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Shown at once, then whatever the server says (it restarts on every change).
+  const save = async (patch) => {
+    setInfo((current) => ({ ...current, config: { ...current.config, ...patch } }));
+    setBusy(true);
+    try {
+      setInfo(await backend.mcpUpdate(patch));
+    } catch (error) {
+      toast(errorText(error), { tone: 'error' });
+      setInfo(await backend.mcpGet().catch(() => null));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const regenerate = async () => {
+    const ok = await confirmDialog({
+      title: 'Make a new access key?',
+      message: 'Agents using the current key lose access until you give them the new one.',
+      confirm: 'New key',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      setInfo(await backend.mcpRegenerateKey());
+      toast('New access key made');
+    } catch (error) {
+      toast(errorText(error), { tone: 'error' });
+    }
+  };
+
+  if (!info) return null;
+  const { config, status } = info;
+  const { key } = config;
+  const shownKey = revealed ? key : maskedKey(key);
+  const snippetFor = (k) => (snippet === 'claude' ? claudeCommand(config, k) : jsonConfig(config, k));
+  const chosen = new Set(config.vaults);
+  const toggleVault = (id, on) => save({ vaults: on ? [...config.vaults, id] : config.vaults.filter((item) => item !== id) });
+
+  return (
+    <>
+      <h3 className="settings-heading">Server</h3>
+      <Row label="MCP server" info="Lets AI agents use your notes">
+        <div className="mcp-server-control">
+          <ServerStatus status={status} busy={busy && config.enabled && status.state !== 'running'} />
+          <Switch label="MCP server" checked={config.enabled} onChange={(value) => save({ enabled: value })} />
+        </div>
+      </Row>
+      {status.state === 'error' && (
+        <div className="mcp-error" role="alert">
+          <IconWarning aria-hidden="true" />
+          <span>{status.message}{status.code === 'port-in-use' ? '. Choose another port.' : ''}</span>
+        </div>
+      )}
+      <Row label="Port" info="On 127.0.0.1, for your tunnel">
+        <CommitInput
+          className="mcp-port"
+          inputMode="numeric"
+          aria-label="Port"
+          value={String(config.port)}
+          onCommit={(text, undo) => {
+            const port = Number(text);
+            if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+              toast('Choose a port from 1024 to 65535', { tone: 'error' });
+              undo();
+              return;
+            }
+            save({ port });
+          }}
+        />
+      </Row>
+      <Row label="Access key" info="Agents send it with every request">
+        <div className="mcp-key">
+          <code className={`mcp-key-value${revealed ? ' is-revealed' : ''}`} aria-label="Access key">{shownKey}</code>
+          <button type="button" className="icon-button" aria-label={revealed ? 'Hide key' : 'Show key'} data-tip={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)}>
+            {revealed ? <IconHide /> : <IconEye />}
+          </button>
+          <button type="button" className={`icon-button${copied === 'key' ? ' is-copied' : ''}`} aria-label="Copy key" data-tip={copied === 'key' ? 'Copied' : 'Copy'} onClick={() => copy('key', key)}>
+            {copied === 'key' ? <IconCheck /> : <IconCopy />}
+          </button>
+          <button type="button" className="icon-button" aria-label="New key" data-tip="New key" onClick={regenerate}>
+            <IconRefresh />
+          </button>
+        </div>
+      </Row>
+
+      <h3 className="settings-heading">Access</h3>
+      <Row label="Vaults" info="What agents can see">
+        <Segmented label="Vaults" value={config.allVaults} options={VAULT_SCOPES} onChange={(value) => save({ allVaults: value })} />
+      </Row>
+      {!config.allVaults && (
+        <ul className="mcp-vaults">
+          {vaults.map((vault) => (
+            <li key={vault.id}>
+              <VaultIcon vault={vault} size={18} />
+              <span className="mcp-vault-name">{vault.name}</span>
+              <Switch label={`Share ${vault.name}`} checked={chosen.has(vault.id)} onChange={(on) => toggleVault(vault.id, on)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <Row label="Read-only" info="Agents can read but not change">
+        <Switch label="Read-only" checked={config.readOnly} onChange={(value) => save({ readOnly: value })} />
+      </Row>
+      <Row label="Key in URL" info="For clients without custom headers">
+        <Switch label="Key in URL" checked={config.keyInPath} onChange={(value) => save({ keyInPath: value })} />
+      </Row>
+
+      <h3 className="settings-heading">Connect</h3>
+      <Row label="Public URL" info="Your tunnel’s HTTPS address">
+        <CommitInput
+          className="mcp-url"
+          type="url"
+          aria-label="Public URL"
+          placeholder="https://name.tailnet.ts.net"
+          value={config.publicUrl}
+          onCommit={(text) => save({ publicUrl: text.trim() })}
+        />
+      </Row>
+      <div className="mcp-snippet">
+        <div className="mcp-snippet-bar">
+          <Segmented label="Client" value={snippet} options={SNIPPETS} onChange={setSnippet} />
+          <button type="button" className={`button button-ghost is-compact${copied === 'snippet' ? ' is-copied' : ''}`} onClick={() => copy('snippet', snippetFor(key))}>
+            {copied === 'snippet' ? <IconCheck /> : <IconCopy />} {copied === 'snippet' ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <pre className="mcp-snippet-code">{snippetFor(shownKey)}</pre>
+      </div>
+      <p className="settings-note mcp-note">
+        Share it only through an HTTPS tunnel, like Tailscale Funnel or cloudflared.{' '}
+        <a href={MCP_DOCS} onClick={(event) => { event.preventDefault(); backend.openUrl(MCP_DOCS); }}>
+          Setup guide <IconExternal aria-hidden="true" />
+        </a>
+      </p>
     </>
   );
 }
@@ -743,6 +960,7 @@ export default function Settings({ initialSection = 'appearance', settings, upda
             {section === 'appearance' && <Appearance settings={view} update={change} />}
             {section === 'editor' && <EditorSettings settings={view} update={change} />}
             {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
+            {section === 'agents' && <Agents vaults={vaults} />}
             {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
             {section === 'about' && <About />}
           </div>

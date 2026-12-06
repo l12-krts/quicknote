@@ -84,5 +84,7 @@ export {
   TbArrowsMaximize as IconMaximizePanel,
   TbArrowsMinimize as IconRestore,
   TbListTree as IconOutline,
-  TbAppWindow as IconNewTab
+  TbAppWindow as IconNewTab,
+  TbRobot as IconAgent,
+  TbEyeOff as IconHide
 } from 'react-icons/tb';
