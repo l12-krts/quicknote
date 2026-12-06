@@ -1,9 +1,10 @@
 // Live preview: Markdown reads as formatted text, and its syntax shows only
 // where the caret is. Markers (`**`, `[[`, `- [ ]`, …) collapse when the caret
 // leaves their span and open up again when it comes back, animated (their
-// width eases to 0 and back) instead of jumping. Heading marks hang in the
-// margin and only fade. Tables, code, math, media and the Quicknote blocks are
-// drawn as widgets; the source of a block shows while the caret is inside it.
+// width eases to 0 and back) instead of jumping. A heading's text slides
+// over to make room for its `#`s, which fade in (and back). Tables, code,
+// math, media and the Quicknote blocks are drawn as widgets; the source of a
+// block shows while the caret is inside it.
 //
 // Marker animations are driven from script, one transaction per frame (see
 // markerAnimator): the text moves while a marker grows or shrinks, and each
@@ -32,7 +33,8 @@ import { prefersReducedMotion, tween, tweenDone, tweenValue } from '../lib/motio
 export const setLivePreview = StateEffect.define();
 export const showTableSource = StateEffect.define();
 const setFocus = StateEffect.define();
-// One frame of the running marker animations.
+// One frame of the running marker animations, with the widths of heading
+// marks measured for it (group start → px), if any.
 const animTick = StateEffect.define();
 
 const lineDeco = (cls) => Decoration.line({ class: cls });
@@ -42,20 +44,16 @@ const fmtHidden = markDeco('cm-fmt cm-fmt-hidden');
 const taskSource = markDeco('cm-fmt cm-task-src');
 const hideRange = Decoration.replace({});
 
-// Heading marks at the start of the line hang in the margin, left of the
-// text (`--hang-n` characters wide), so showing them moves nothing.
-const hangDecos = new Map();
-function hangDeco(n, hidden) {
-  const key = `${n}${hidden ? 'h' : ''}`;
-  if (!hangDecos.has(key)) {
-    hangDecos.set(key, markDeco(`cm-fmt cm-fmt-hang${hidden ? ' cm-fmt-hang-hidden' : ''}`, { style: `--hang-n:${n}` }));
-  }
-  return hangDecos.get(key);
-}
+// The `#`s (and their space) that start a heading.
+const leadShown = markDeco('cm-fmt cm-fmt-lead');
+const leadHidden = markDeco('cm-fmt cm-fmt-lead cm-fmt-lead-hidden');
+const leadAnim = markDeco('cm-fmt cm-fmt-lead cm-fmt-lead-anim');
 
 // The decorations of the animations running at `now`: markers at their
-// current size (`--v`, 0 hidden … 1 shown), and task tokens part checkbox,
-// part source.
+// current size (`--v`, 0 hidden … 1 shown), task tokens part checkbox, part
+// source, and headings. A heading's text slides over (a transform on its
+// line) as its `#`s fade in, which needs their width: until the animator has
+// measured it, the heading stays as it was.
 function animDecorations(anims, now) {
   const out = [];
   for (const anim of anims) {
@@ -64,10 +62,18 @@ function animDecorations(anims, now) {
       out.push(Decoration.replace({ widget: new TaskMorphWidget(anim.checked, anim.text, v) }).range(anim.from, anim.to));
       continue;
     }
-    for (const [from, to, hang] of anim.spans) {
-      if (to <= from) continue;
-      const style = `--v:${v}${hang ? `;--hang-n:${hang}` : ''}`;
-      out.push(markDeco(hang ? 'cm-fmt cm-fmt-hang cm-fmt-anim' : 'cm-fmt cm-fmt-anim', { style }).range(from, to));
+    if (anim.kind === 'heading') {
+      const waiting = anim.width == null;
+      if (!waiting) out.push(Decoration.line({ class: 'cm-heading-slide', attributes: { style: `--v:${v};--lead-w:${anim.width}px` } }).range(anim.from));
+      for (const [from, to, lead] of anim.spans) {
+        if (to <= from) continue;
+        if (waiting) out.push((anim.tw.from > 0 ? (lead ? leadShown : fmtShown) : lead ? leadHidden : fmtHidden).range(from, to));
+        else out.push((lead ? leadAnim : markDeco('cm-fmt cm-fmt-fade', { style: `--v:${v}` })).range(from, to));
+      }
+      continue;
+    }
+    for (const [from, to] of anim.spans) {
+      if (to > from) out.push(markDeco('cm-fmt cm-fmt-anim', { style: `--v:${v}` }).range(from, to));
     }
   }
   return Decoration.set(out, true);
@@ -145,19 +151,25 @@ function build(state, previous, tr) {
   };
 
   // A group of syntax markers that belong to one span (`**` … `**`), shown
-  // when `shown`, collapsed otherwise. A span `[from, to, n]` is a heading
-  // mark hanging in the margin, `n` characters wide.
+  // when `shown`, collapsed otherwise. A span `[from, to, true]` is the `#`s
+  // that start a heading.
   const markers = (groupFrom, groupTo, spans, shown) => {
     if (!enabled) {
       for (const [from, to] of spans) if (to > from) add(from, to, fmtShown);
       return;
     }
     groups.push({ from: groupFrom, to: groupTo, shown });
-    const tw = animFor(groupKey(groupFrom, groupTo), shown);
-    if (tw) anims.push({ from: groupFrom, to: groupTo, shown, tw, kind: 'fmt', spans });
-    for (const [from, to, hang] of spans) {
+    const key = groupKey(groupFrom, groupTo);
+    const tw = animFor(key, shown);
+    const heading = spans.some((span) => span[2]);
+    if (tw) {
+      // A heading keeps its marks' width when it turns back midway.
+      const width = heading ? animating.get(key)?.width ?? null : undefined;
+      anims.push({ from: groupFrom, to: groupTo, shown, tw, kind: heading ? 'heading' : 'fmt', spans, width });
+    }
+    for (const [from, to, lead] of spans) {
       if (to <= from) continue;
-      if (!tw) add(from, to, hang ? hangDeco(hang, !shown) : shown ? fmtShown : fmtHidden);
+      if (!tw) add(from, to, lead ? (shown ? leadShown : leadHidden) : shown ? fmtShown : fmtHidden);
       if (!shown) atomic.push(hideRange.range(from, to));
     }
   };
@@ -260,7 +272,7 @@ function build(state, previous, tr) {
             const atStart = child.from === firstLine.from || doc.sliceString(firstLine.from, child.from).trim() === '';
             if (atStart) {
               const after = doc.sliceString(child.to, child.to + 1) === ' ' ? 1 : 0;
-              spans.push([child.from, child.to + after, child.to + after - child.from]);
+              spans.push([child.from, child.to + after, true]);
             } else {
               const space = doc.sliceString(child.from - 1, child.from) === ' ' ? 1 : 0;
               spans.push([child.from - space, child.to]);
@@ -551,11 +563,14 @@ export const livePreviewField = StateField.define({
     return build(state, null, null);
   },
   update(value, tr) {
-    if (tr.effects.some((effect) => effect.is(animTick)) && !tr.docChanged && !tr.selection) {
+    const tick = tr.effects.find((effect) => effect.is(animTick));
+    if (tick && !tr.docChanged && !tr.selection) {
       // A frame: move the animations on, or settle the ones that finished.
       const now = Date.now();
       if (value.anims.some((anim) => tweenDone(anim.tw, now))) return build(tr.state, value, tr);
-      return { ...value, animDecorations: animDecorations(value.anims, now) };
+      const widths = tick.value;
+      const anims = widths ? value.anims.map((anim) => (widths.has(anim.from) ? { ...anim, width: widths.get(anim.from) } : anim)) : value.anims;
+      return { ...value, anims, animDecorations: animDecorations(anims, now) };
     }
     let next = value;
     for (const effect of tr.effects) {
@@ -595,11 +610,27 @@ export const livePreviewField = StateField.define({
 
 const focusTracker = EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing));
 
+// The width of the `#`s (and their space) that start the heading at `pos`,
+// as drawn, or null when it isn't on screen.
+function leadWidth(view, pos) {
+  try {
+    let { node } = view.domAtPos(pos);
+    if (node.nodeType !== 1) node = node.parentNode;
+    const lead = node.closest('.cm-line')?.querySelector('.cm-fmt-lead');
+    const width = lead?.getBoundingClientRect().width;
+    return width ? Math.round(width * 100) / 100 : null;
+  } catch {
+    return null;
+  }
+}
+
 // Runs the marker animations: while any is running, one transaction per frame
-// moves them on. The frame's redraw makes CodeMirror measure the caret again
+// moves them on (and brings the widths of heading marks that just started
+// to move). The frame's redraw makes CodeMirror measure the caret again
 // (layers redraw after the document view does), so the caret glides with the
-// text. The next frame is asked for before this one's transaction, so the
-// measure CodeMirror schedules for it runs after the next frame's update.
+// text. That measure runs right after the transaction, in the same frame:
+// left to its own frame callback, it ran before the next transaction every
+// other frame, and the caret trailed the text by a frame.
 const markerAnimator = ViewPlugin.fromClass(class {
   constructor(view) {
     this.view = view;
@@ -619,7 +650,15 @@ const markerAnimator = ViewPlugin.fromClass(class {
         this.schedule();
         return;
       }
-      view.dispatch({ effects: animTick.of(null) });
+      let widths = null;
+      for (const anim of view.state.field(livePreviewField).anims) {
+        if (anim.kind !== 'heading' || anim.width != null) continue;
+        const width = leadWidth(view, anim.from);
+        if (width != null) (widths ||= new Map()).set(anim.from, width);
+      }
+      view.dispatch({ effects: animTick.of(widths) });
+      // Reading a position runs the measure the transaction asked for now.
+      view.coordsAtPos(view.state.selection.main.head);
     });
   }
   destroy() {

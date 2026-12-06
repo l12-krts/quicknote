@@ -2,21 +2,25 @@
 // (and optional `data-tip-key` for its shortcut). It waits before the first
 // one shows; moving to a neighbour while one is open shows it at once, with
 // no animation, so a toolbar reads quickly once you've started reading it.
+// Hints that only say something (`data-tip-focus`, like Settings' (i)) also
+// show while focused, at once, from the keyboard or a click.
 //
 // It also hosts the app's other pointer-hover affordance: scrollbar thumbs
 // that widen under the pointer (ui/scrollbars.js).
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Keys from './Keys.jsx';
 import { installScrollbarHover } from './scrollbars.js';
 
 const DELAY = 550;
 const WARM_MS = 400;
+const EDGE = 8; // the least room it keeps from the window's sides
 
 export default function Tooltip() {
   const [tip, setTip] = useState(null);
   const timer = useRef(null);
   const lastHidden = useRef(0);
   const current = useRef(null);
+  const tipRef = useRef(null);
 
   useEffect(() => installScrollbarHover(), []);
 
@@ -57,21 +61,49 @@ export default function Tooltip() {
       }
     };
     const onDown = () => hide();
+    const onFocusIn = (event) => {
+      const target = event.target.closest?.('[data-tip-focus]');
+      if (!target) return;
+      clearTimeout(timer.current);
+      current.current = target;
+      show(target, false);
+    };
+    const onFocusOut = (event) => {
+      if (event.target === current.current && event.target.matches('[data-tip-focus]')) hide();
+    };
     document.addEventListener('pointerover', onOver);
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onDown, true);
+    // A drag sends no pointer events until it ends: nothing would hide it.
+    document.addEventListener('dragstart', onDown, true);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
     window.addEventListener('blur', hide);
     return () => {
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onDown, true);
+      document.removeEventListener('dragstart', onDown, true);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
       window.removeEventListener('blur', hide);
     };
   }, []);
 
+  // Centered under a control at the window's edge, it would run off it:
+  // nudged back in before it's painted.
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el || tip.side === 'right') return;
+    const box = el.getBoundingClientRect();
+    const shift = Math.max(0, EDGE - box.left) - Math.max(0, box.right - (window.innerWidth - EDGE));
+    if (shift) el.style.left = `${tip.x + shift}px`;
+  }, [tip]);
+
   if (!tip) return null;
   return (
     <div
+      ref={tipRef}
       className={`tooltip tooltip-${tip.side} ${tip.instant ? 'is-instant' : ''}`}
       style={{ left: tip.x, top: tip.y }}
       role="tooltip"

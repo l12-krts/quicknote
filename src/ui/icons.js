@@ -84,5 +84,19 @@ export {
   TbArrowsMaximize as IconMaximizePanel,
   TbArrowsMinimize as IconRestore,
   TbListTree as IconOutline,
-  TbAppWindow as IconNewTab
+  TbAppWindow as IconNewTab,
+  TbClipboardText as IconCopyNote,
+  TbDragDrop as IconDragNote,
+  TbRobot as IconAgent,
+  TbEyeOff as IconHide,
+  TbCloud as IconSync,
+  TbCloudCheck as IconSynced,
+  TbCloudOff as IconSyncOffline,
+  TbCloudExclamation as IconSyncError,
+  TbCloudUpload as IconSyncing,
+  TbCloudDownload as IconDownload,
+  TbGitMerge as IconMerge,
+  TbClipboard as IconPaste,
+  TbServer as IconServer,
+  TbUnlink as IconUnlink
 } from 'react-icons/tb';

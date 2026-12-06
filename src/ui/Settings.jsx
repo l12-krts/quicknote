@@ -1,10 +1,10 @@
-// Settings: Appearance, Editor, Vaults, Keyboard shortcuts and About. Every
+// Settings: Appearance, Editor, Vaults, Agents, Keyboard shortcuts and About. Every
 // change applies (and saves) at once.
 //
 // Kept fast: a change updates this panel first (a local draft), and the rest
 // of the app (which re-renders on every settings change) catches up in a
 // transition, so a switch flips in the frame it's clicked.
-import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ACCENTS, BUILTIN_THEMES, parseThemeFile, resolveTheme } from '../lib/themes.js';
 import {
   BLOCK_TRIGGER_KEY,
@@ -31,9 +31,16 @@ import { showMenu } from './Menu.jsx';
 import { Keys, Segmented, Select, Switch } from './controls.jsx';
 import { iconChoice, isIconFile } from '../lib/vaultIcon.js';
 import { confirmDialog, promptDialog } from './Dialog.jsx';
+import { claudeCommand, jsonConfig, maskedKey } from '../lib/mcpConnect.js';
 import {
+  IconAgent,
   IconClose,
+  IconCopy,
   IconEditor,
+  IconExternal,
+  IconEye,
+  IconHide,
+  IconRefresh,
   IconFolder,
   IconInfo,
   IconKeyboard,
@@ -47,25 +54,52 @@ import {
   IconImport,
   IconCheck,
   IconUndo,
-  IconWarning
+  IconWarning,
+  IconSync
 } from './icons.js';
+import SyncSettings from './SyncSettings.jsx';
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
   { id: 'editor', label: 'Editor', icon: IconEditor },
   { id: 'vaults', label: 'Vaults', icon: IconSafe },
+  { id: 'sync', label: 'Sync', icon: IconSync },
+  { id: 'agents', label: 'Agents', icon: IconAgent },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfo }
 ];
 
-const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-beta.1';
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-pre';
 
-function Row({ label, description, children, stacked = false }) {
+// "4.0.0-pre-build.7" → "4.0 pre-release (build 7)"; anything else as it is.
+function versionLabel(version) {
+  const match = /^(\d+)\.(\d+)\.0-pre(?:-build\.(\d+))?$/.exec(version);
+  if (!match) return version;
+  return `${match[1]}.${match[2]} pre-release${match[3] ? ` (build ${match[3]})` : ''}`;
+}
+
+// A faint (i) after a label: its hint shows as a tooltip on hover or focus,
+// and screen readers hear it as the button's description.
+function InfoTip({ label, text }) {
+  const id = useId();
+  return (
+    <>
+      <button type="button" className="settings-info" aria-label={`About ${label}`} aria-describedby={id} data-tip={text} data-tip-focus="">
+        <IconInfo aria-hidden="true" />
+      </button>
+      <span id={id} className="sr-only">{text}</span>
+    </>
+  );
+}
+
+// A setting: its label (with a short `info` hint when the label needs one)
+// and its control.
+function Row({ label, info, children, stacked = false }) {
   return (
     <div className={`settings-row${stacked ? ' is-stacked' : ''}`}>
-      <div className="settings-row-text">
-        <div className="settings-row-label">{label}</div>
-        {description && <div className="settings-row-description">{description}</div>}
+      <div className="settings-row-label">
+        {label}
+        {info && <InfoTip label={label} text={info} />}
       </div>
       <div className="settings-row-control">{children}</div>
     </div>
@@ -167,7 +201,7 @@ const Appearance = memo(function Appearance({ settings, update }) {
         </button>
       )}
 
-      <Row label="Accent color" description="Links, the caret, selection and highlights.">
+      <Row label="Accent color">
         <div className="accent-list" role="radiogroup" aria-label="Accent color">
           {ACCENTS.map((accent) => (
             <button
@@ -188,10 +222,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
       </Row>
 
       <h3 className="settings-heading">Text</h3>
-      <Row label="Interface font" description="Menus, the sidebar and everything around your notes.">
+      <Row label="Interface font">
         <Select label="Interface font" value={settings.uiFont} options={UI_FONT_OPTIONS} onChange={(value) => update({ uiFont: value })} />
       </Row>
-      <Row label="Note font" description={mono ? 'Monospace notes is on, so these are monospace fonts.' : 'The text of your notes.'}>
+      <Row label="Note font" info={mono ? 'Monospace fonts, as Monospace notes is on' : null}>
         <Select
           label="Note font"
           value={mono ? settings.monoFont : settings.editorFont}
@@ -199,10 +233,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
           onChange={(value) => update(mono ? { monoFont: value } : { editorFont: value })}
         />
       </Row>
-      <Row label="Monospace notes" description="Write notes in a fixed-width font.">
+      <Row label="Monospace notes">
         <Switch label="Monospace notes" checked={mono} onChange={(value) => update({ monospaceNotes: value })} />
       </Row>
-      <Row label="Single-storey a" description="Allo’s round ɑ, without the curve on top. Turn off for the classic a.">
+      <Row label="Single-storey a" info="Allo’s round ɑ, no top curve">
         <div className="glyph-control">
           <GlyphPreview single={settings.aStyle !== 'double'} />
           <Switch label="Single-storey a" checked={settings.aStyle !== 'double'} onChange={(value) => update({ aStyle: value ? 'single' : 'double' })} />
@@ -222,10 +256,10 @@ const Appearance = memo(function Appearance({ settings, update }) {
           options={LINE_SPACING}
         />
       </Row>
-      <Row label="Readable line width" description="Keep lines to a comfortable length on wide windows.">
+      <Row label="Readable line width" info="Shorter lines on wide windows">
         <Switch label="Readable line width" checked={settings.readableWidth} onChange={(value) => update({ readableWidth: value })} />
       </Row>
-      <Row label="Reduce motion" description="Turn off animations. Also follows your system setting.">
+      <Row label="Reduce motion" info="Also follows your system setting">
         <Switch label="Reduce motion" checked={settings.reducedMotion} onChange={(value) => update({ reducedMotion: value })} />
       </Row>
     </>
@@ -240,16 +274,16 @@ const EditorSettings = memo(function EditorSettings({ settings, update }) {
   return (
     <>
       <h3 className="settings-heading">Writing</h3>
-      <Row label="Live preview" description="Hide Markdown syntax away from the caret, and show tables, images and math in place.">
+      <Row label="Live preview" info="Hides Markdown away from the caret">
         <Switch label="Live preview" checked={settings.livePreview} onChange={(value) => update({ livePreview: value })} />
       </Row>
-      <Row label="Close brackets and quotes" description="Typing ( [ { or a quote adds its pair.">
+      <Row label="Close brackets and quotes">
         <Switch label="Close brackets" checked={settings.autoPair} onChange={(value) => update({ autoPair: value })} />
       </Row>
       <Row label="Spellcheck">
         <Switch label="Spellcheck" checked={settings.spellcheck} onChange={(value) => update({ spellcheck: value })} />
       </Row>
-      <Row label="Paste web pages as Markdown" description="Formatted text pasted from a browser keeps its headings, lists and links.">
+      <Row label="Paste web pages as Markdown">
         <Switch label="Paste as Markdown" checked={settings.convertPaste} onChange={(value) => update({ convertPaste: value })} />
       </Row>
       <h3 className="settings-heading">Notes</h3>
@@ -257,10 +291,10 @@ const EditorSettings = memo(function EditorSettings({ settings, update }) {
         <Segmented label="New notes go in" value={settings.newNoteLocation} onChange={(value) => update({ newNoteLocation: value })} options={NEW_NOTE_PLACES} />
       </Row>
       <h3 className="settings-heading">Keyboard</h3>
-      <Row label="Block menu key" description={`Type it at the start of a line or after a space to insert a block, like ${settings.blockTrigger}table.`}>
+      <Row label="Block menu key" info={`Type ${settings.blockTrigger}table to insert a table`}>
         <Segmented label="Block menu key" value={settings.blockTrigger} onChange={(value) => update({ blockTrigger: value })} options={BLOCK_KEYS} />
       </Row>
-      <Row label="Vim-style navigation" description="j and k move through the sidebar, menus and lists; h and l close and open folders; Ctrl+J/K in the command palette.">
+      <Row label="Vim-style navigation" info="Move with j, k, h and l">
         <Switch label="Vim-style navigation" checked={settings.vimKeys} onChange={(value) => update({ vimKeys: value })} />
       </Row>
     </>
@@ -315,12 +349,14 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
   return (
     <>
       <div className="settings-heading-row">
-        <h3 className="settings-heading">Vaults</h3>
+        <h3 className="settings-heading">
+          Vaults
+          <InfoTip label="Vaults" text="Folders of plain Markdown notes" />
+        </h3>
         <button type="button" className="button" onClick={actions.addVault}>
           <IconPlus /> Add vault
         </button>
       </div>
-      <p className="settings-note">A vault is a folder of Markdown notes. Notes are plain .md files, so you can open, sync or back them up with anything.</p>
       <ul className="vault-list">
         {vaults.map((vault) => (
           <li key={vault.id} className={`vault-item${vault.id === currentId ? ' is-current' : ''}${vault.exists === false ? ' is-missing' : ''}`}>
@@ -365,6 +401,215 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+// ---- Agents: the MCP server --------------------------------------------------------
+
+const VAULT_SCOPES = [{ value: true, label: 'All vaults' }, { value: false, label: 'Chosen' }];
+const SNIPPETS = [{ value: 'claude', label: 'Claude Code' }, { value: 'json', label: 'JSON' }];
+const MCP_DOCS = 'https://github.com/l12-krts/quicknote/blob/HEAD/docs/mcp.md';
+const COPIED_MS = 1600;
+
+const errorText = (error) => String(error?.message || error);
+
+// copy(id, text): to the clipboard, and `copied` is that id for a moment.
+function useCopy() {
+  const [copied, setCopied] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = useCallback(async (id, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(null), COPIED_MS);
+    } catch (error) {
+      toast(`Couldn’t copy: ${errorText(error)}`, { tone: 'error' });
+    }
+  }, []);
+  return [copied, copy];
+}
+
+function ServerStatus({ status, busy }) {
+  if (busy) return <span className="badge">Starting…</span>;
+  if (status.state === 'running') return <span className="badge is-ok"><span className="status-dot" aria-hidden="true" />Running</span>;
+  if (status.state === 'error') return <span className="badge is-danger">{status.code === 'port-in-use' ? 'Port in use' : 'Error'}</span>;
+  return <span className="badge">Off</span>;
+}
+
+// A text field that saves when it's left or Enter is pressed (Esc undoes).
+function CommitInput({ value, onCommit, className = '', ...props }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      {...props}
+      className={`input ${className}`}
+      value={draft}
+      spellCheck={false}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => draft !== value && onCommit(draft, () => setDraft(value))}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape' && draft !== value) {
+          event.stopPropagation();
+          setDraft(value);
+        }
+      }}
+    />
+  );
+}
+
+function Agents({ vaults }) {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [snippet, setSnippet] = useState('claude');
+  const [copied, copy] = useCopy();
+
+  useEffect(() => {
+    let alive = true;
+    backend.mcpGet().then((next) => alive && setInfo(next)).catch((error) => toast(`Couldn’t read the MCP settings: ${errorText(error)}`, { tone: 'error' }));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Shown at once, then whatever the server says (it restarts on every change).
+  const save = async (patch) => {
+    setInfo((current) => ({ ...current, config: { ...current.config, ...patch } }));
+    setBusy(true);
+    try {
+      setInfo(await backend.mcpUpdate(patch));
+    } catch (error) {
+      toast(errorText(error), { tone: 'error' });
+      setInfo(await backend.mcpGet().catch(() => null));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const regenerate = async () => {
+    const ok = await confirmDialog({
+      title: 'Make a new access key?',
+      message: 'Agents using the current key lose access until you give them the new one.',
+      confirm: 'New key',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      setInfo(await backend.mcpRegenerateKey());
+      toast('New access key made');
+    } catch (error) {
+      toast(errorText(error), { tone: 'error' });
+    }
+  };
+
+  if (!info) return null;
+  const { config, status } = info;
+  const { key } = config;
+  const shownKey = revealed ? key : maskedKey(key);
+  const snippetFor = (k) => (snippet === 'claude' ? claudeCommand(config, k) : jsonConfig(config, k));
+  const chosen = new Set(config.vaults);
+  const toggleVault = (id, on) => save({ vaults: on ? [...config.vaults, id] : config.vaults.filter((item) => item !== id) });
+
+  return (
+    <>
+      <h3 className="settings-heading">Server</h3>
+      <Row label="MCP server" info="Lets AI agents use your notes">
+        <div className="mcp-server-control">
+          <ServerStatus status={status} busy={busy && config.enabled && status.state !== 'running'} />
+          <Switch label="MCP server" checked={config.enabled} onChange={(value) => save({ enabled: value })} />
+        </div>
+      </Row>
+      {status.state === 'error' && (
+        <div className="mcp-error" role="alert">
+          <IconWarning aria-hidden="true" />
+          <span>{status.message}{status.code === 'port-in-use' ? '. Choose another port.' : ''}</span>
+        </div>
+      )}
+      <Row label="Port" info="On 127.0.0.1, for your tunnel">
+        <CommitInput
+          className="mcp-port"
+          inputMode="numeric"
+          aria-label="Port"
+          value={String(config.port)}
+          onCommit={(text, undo) => {
+            const port = Number(text);
+            if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+              toast('Choose a port from 1024 to 65535', { tone: 'error' });
+              undo();
+              return;
+            }
+            save({ port });
+          }}
+        />
+      </Row>
+      <Row label="Access key" info="Agents send it with every request">
+        <div className="mcp-key">
+          <code className={`mcp-key-value${revealed ? ' is-revealed' : ''}`} aria-label="Access key">{shownKey}</code>
+          <button type="button" className="icon-button" aria-label={revealed ? 'Hide key' : 'Show key'} data-tip={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)}>
+            {revealed ? <IconHide /> : <IconEye />}
+          </button>
+          <button type="button" className={`icon-button${copied === 'key' ? ' is-copied' : ''}`} aria-label="Copy key" data-tip={copied === 'key' ? 'Copied' : 'Copy'} onClick={() => copy('key', key)}>
+            {copied === 'key' ? <IconCheck /> : <IconCopy />}
+          </button>
+          <button type="button" className="icon-button" aria-label="New key" data-tip="New key" onClick={regenerate}>
+            <IconRefresh />
+          </button>
+        </div>
+      </Row>
+
+      <h3 className="settings-heading">Access</h3>
+      <Row label="Vaults" info="What agents can see">
+        <Segmented label="Vaults" value={config.allVaults} options={VAULT_SCOPES} onChange={(value) => save({ allVaults: value })} />
+      </Row>
+      {!config.allVaults && (
+        <ul className="mcp-vaults">
+          {vaults.map((vault) => (
+            <li key={vault.id}>
+              <VaultIcon vault={vault} size={18} />
+              <span className="mcp-vault-name">{vault.name}</span>
+              <Switch label={`Share ${vault.name}`} checked={chosen.has(vault.id)} onChange={(on) => toggleVault(vault.id, on)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <Row label="Read-only" info="Agents can read but not change">
+        <Switch label="Read-only" checked={config.readOnly} onChange={(value) => save({ readOnly: value })} />
+      </Row>
+      <Row label="Key in URL" info="For clients without custom headers">
+        <Switch label="Key in URL" checked={config.keyInPath} onChange={(value) => save({ keyInPath: value })} />
+      </Row>
+
+      <h3 className="settings-heading">Connect</h3>
+      <Row label="Public URL" info="Your tunnel’s HTTPS address">
+        <CommitInput
+          className="mcp-url"
+          type="url"
+          aria-label="Public URL"
+          placeholder="https://name.tailnet.ts.net"
+          value={config.publicUrl}
+          onCommit={(text) => save({ publicUrl: text.trim() })}
+        />
+      </Row>
+      <div className="mcp-snippet">
+        <div className="mcp-snippet-bar">
+          <Segmented label="Client" value={snippet} options={SNIPPETS} onChange={setSnippet} />
+          <button type="button" className={`button button-ghost is-compact${copied === 'snippet' ? ' is-copied' : ''}`} onClick={() => copy('snippet', snippetFor(key))}>
+            {copied === 'snippet' ? <IconCheck /> : <IconCopy />} {copied === 'snippet' ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <pre className="mcp-snippet-code">{snippetFor(shownKey)}</pre>
+      </div>
+      <p className="settings-note mcp-note">
+        Share it only through an HTTPS tunnel, like Tailscale Funnel or cloudflared.{' '}
+        <a href={MCP_DOCS} onClick={(event) => { event.preventDefault(); backend.openUrl(MCP_DOCS); }}>
+          Setup guide <IconExternal aria-hidden="true" />
+        </a>
+      </p>
     </>
   );
 }
@@ -496,7 +741,6 @@ function Shortcuts({ settings, update }) {
           <IconUndo /> Reset all
         </button>
       </div>
-      <p className="settings-note">Click a shortcut, then press the new keys. <Keys spec="Escape" small /> cancels, <Keys spec="Backspace" small /> removes it.</p>
       {SHORTCUT_GROUPS.map((group) => {
         const commands = COMMANDS.filter((command) => command.group === group && visible(command.label, bindings[command.id]));
         const fixed = FIXED_SHORTCUTS.filter((item) => item.group === group && visible(item.label, item.key === BLOCK_TRIGGER_KEY ? null : item.key));
@@ -539,6 +783,11 @@ function Shortcuts({ settings, update }) {
                       </div>
                     </div>
                     {problem?.id === command.id && <div className="shortcut-row-note is-error">{problem.text}</div>}
+                    {recording === command.id && problem?.id !== command.id && (
+                      <div className="shortcut-row-note">
+                        <span><Keys spec="Escape" small /> cancels, <Keys spec="Backspace" small /> clears</span>
+                      </div>
+                    )}
                     {isPending && (
                       <div className="shortcut-row-note is-warning">
                         <IconWarning aria-hidden="true" />
@@ -589,7 +838,7 @@ function About() {
     <div className="about">
       <img className="about-logo" src={logoUrl} alt="" width="64" height="64" />
       <div className="about-name">Quicknote</div>
-      <div className="about-version">Version {VERSION}</div>
+      <div className="about-version">Version {versionLabel(VERSION)}</div>
       <p className="about-text">Fast notes in plain Markdown files, in folders you choose.</p>
       <div className="about-links">
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote')}>Source code</button>
@@ -629,6 +878,9 @@ function About() {
   );
 }
 
+// What Settings → Sync builds its rows from.
+const SYNC_PARTS = { Row, CommitInput, useCopy };
+
 const EXIT_MS = 150;
 
 const Nav = memo(function Nav({ section, setSection, vimKeys }) {
@@ -665,7 +917,7 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   );
 });
 
-export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose }) {
+export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose, onResolveConflicts }) {
   const [section, setSection] = useState(initialSection);
   const [leaving, setLeaving] = useState(false);
   const [draft, setDraft] = useState(null);
@@ -743,6 +995,10 @@ export default function Settings({ initialSection = 'appearance', settings, upda
             {section === 'appearance' && <Appearance settings={view} update={change} />}
             {section === 'editor' && <EditorSettings settings={view} update={change} />}
             {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
+            {section === 'sync' && (
+              <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
+            )}
+            {section === 'agents' && <Agents vaults={vaults} />}
             {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
             {section === 'about' && <About />}
           </div>

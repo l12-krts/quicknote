@@ -22,6 +22,7 @@ import {
 import { convertLegacyContent, dropDerivedTitle, hasLegacyBlocks, legacyAssetRelative } from '../lib/legacyConvert.js';
 import { createLinkResolver, linkTextFor } from '../lib/noteLinks.js';
 import { extractLinks, retargetLinks } from '../lib/wikiLinks.js';
+import { mergeNoteText } from '../lib/sync/noteMerge.js';
 
 const SAVE_DELAY = 450;
 const SAVE_MAX_DELAY = 2000;
@@ -47,6 +48,11 @@ export class VaultStore {
     this.written = new Map(); // pathKey -> text on disk (as last read/written)
     this.queue = Promise.resolve();
     this.cache = {};
+    // Two versions of a note that couldn't be merged (unsaved edits here, a
+    // change on disk): ({ path, base, ours, theirs }) => Promise. Sync sets it
+    // to record a conflict; without sync the other version is kept as a
+    // note of its own.
+    this.onConflict = null;
   }
 
   // ---- Subscriptions -------------------------------------------------------------
@@ -191,8 +197,76 @@ export class VaultStore {
     return note;
   }
 
+  hasUnsaved(id) {
+    return this.dirty.has(id) || this.timers.has(id);
+  }
+
+  // A file changed on disk under a note with unsaved edits: the edits are
+  // merged into the new text (the text last read or written is the common
+  // ancestor). Clean: the note shows the merge, saved soon. Not clean: the
+  // note keeps the user's text and the other version goes to onConflict.
+  async mergeFromDisk(note, raw, mtime) {
+    const key = pathKey(note.path);
+    const theirs = raw.replace(/\r\n?/g, '\n');
+    const base = this.written.get(key) ?? '';
+    const ours = encodeNoteFile(note, note.content);
+    this.written.set(key, theirs);
+    const result = mergeNoteText(base, ours, theirs);
+    if (result.clean) {
+      const { meta, content } = parseNoteFile(result.text);
+      const current = this.get(note.id) || note;
+      this.notes.set(note.id, { ...current, content, pinned: Boolean(meta.pinned), updatedAt: meta.updatedAt || current.updatedAt, mtime });
+    } else {
+      this.notes.set(note.id, { ...(this.get(note.id) || note), mtime });
+      await this.keepOtherVersion({ path: note.path, base, ours, theirs: raw });
+    }
+    this.scheduleSave(note.id, 0);
+  }
+
+  async keepOtherVersion(conflict) {
+    try {
+      if (this.onConflict) {
+        await this.onConflict(conflict);
+        return;
+      }
+    } catch (error) {
+      console.error('[Vault] Recording a conflict failed:', error);
+    }
+    // Not awaited: this may run inside exclusive(), which the new note's
+    // save would wait for. The note is in memory meanwhile.
+    const { content } = parseNoteFile(conflict.theirs);
+    const { folder, title } = noteLocation(conflict.path);
+    this.createNote({ folder, title: `${title} (conflict)`, content }).catch((error) => console.error('[Vault] Keeping the other version failed:', error));
+  }
+
+  // Run `work` between two saves (sync writes go through here, so a save
+  // never lands between their check and their write).
+  exclusive(work) {
+    const run = this.queue.then(work);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  // Sync wrote `raw` at `path` (inside exclusive()): the note follows at once.
+  async adoptDiskText(path, raw, mtime) {
+    const key = pathKey(path);
+    const existing = this.byPath(path);
+    if (!existing) return;
+    if (this.hasUnsaved(existing.id)) {
+      await this.mergeFromDisk(existing, raw, mtime);
+    } else {
+      const seen = new Set([...this.notes.keys()].filter((id) => id !== existing.id));
+      const note = this.noteFromFile(existing.path, raw, mtime, seen);
+      if (note.id !== existing.id) this.notes.delete(existing.id);
+      this.notes.set(note.id, note);
+      this.written.set(key, raw.replace(/\r\n?/g, '\n'));
+    }
+    this.emit();
+  }
+
   // Pick up changes made outside the app (another editor, a sync tool):
-  // files whose time changed are read again unless they have unsaved edits.
+  // files whose time changed are read again; under unsaved edits the change
+  // is merged in (mergeFromDisk).
   async refresh() {
     if (!this.loaded) return;
     let entries;
@@ -203,6 +277,10 @@ export class VaultStore {
     }
     let changed = false;
     const byPath = new Map(this.list.filter((n) => !n.scratch).map((note) => [pathKey(note.path), note]));
+    // A note whose file is gone (and has no unsaved edits) gives up its id: a
+    // file renamed or moved outside the app comes back as the same note.
+    const onDisk = new Set(entries.filter((entry) => !entry.dir).map((entry) => pathKey(entry.path)));
+    const gone = (note) => !note.scratch && !onDisk.has(pathKey(note.path)) && !this.dirty.has(note.id) && !this.timers.has(note.id);
     const present = new Set();
     const folders = new Set();
     const files = new Set();
@@ -218,7 +296,7 @@ export class VaultStore {
       const key = pathKey(entry.path);
       present.add(key);
       const existing = byPath.get(key);
-      if (existing && (existing.mtime >= entry.mtime || this.dirty.has(existing.id) || this.timers.has(existing.id))) continue;
+      if (existing && existing.mtime >= entry.mtime) continue;
       let text;
       try {
         text = await backend.readText(this.vault.id, entry.path);
@@ -226,10 +304,15 @@ export class VaultStore {
         continue;
       }
       if (existing && this.written.get(key) === text.replace(/\r\n?/g, '\n')) {
-        this.notes.set(existing.id, { ...existing, mtime: entry.mtime });
+        this.notes.set(existing.id, { ...(this.get(existing.id) || existing), mtime: entry.mtime });
         continue;
       }
-      const seen = new Set([...this.notes.keys()].filter((id) => id !== existing?.id));
+      if (existing && this.hasUnsaved(existing.id)) {
+        await this.mergeFromDisk(this.get(existing.id) || existing, text, entry.mtime);
+        changed = true;
+        continue;
+      }
+      const seen = new Set([...this.notes.values()].filter((n) => n.id !== existing?.id && !gone(n)).map((n) => n.id));
       const note = this.noteFromFile(entry.path, text, entry.mtime, seen);
       if (existing && note.id !== existing.id) {
         this.notes.delete(existing.id);
@@ -239,7 +322,9 @@ export class VaultStore {
     }
     for (const [key, note] of byPath) {
       if (!present.has(key) && !this.dirty.has(note.id) && !this.timers.has(note.id)) {
-        this.notes.delete(note.id);
+        // Unless it was read again at its new path just now.
+        if (pathKey(this.notes.get(note.id)?.path) === key) this.notes.delete(note.id);
+        this.written.delete(key);
         changed = true;
       }
     }

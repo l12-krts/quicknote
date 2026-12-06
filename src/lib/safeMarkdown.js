@@ -4,7 +4,7 @@
 // text it is, and a link keeps its target only for web, mail and in-page
 // addresses (never javascript:, file:, data:, …); an image loads only from the
 // web or a data:image URL. No Tauri or DOM imports, so Node can test it.
-import { marked } from 'marked';
+import { Marked, marked } from 'marked';
 import { assetProtocolPath } from './assetPaths.js';
 
 const SAFE_HREF = /^(?:https?:|mailto:|#)/i;
@@ -34,8 +34,12 @@ export function isSafeMarkdownImageSrc(src) {
 
 // `highlightCode(code, lang)` renders fenced code (the editor passes Shiki's
 // highlighter); without it, marked's own escaped <pre><code> is used.
-export function renderSafeMarkdown(markdownText, { highlightCode } = {}) {
+// `renderer` overrides other renderer methods (never raw HTML, links or
+// images, which stay safe), and `extensions` / `walkTokens` are marked's own,
+// for extra syntax (lib/noteExport.js).
+export function renderSafeMarkdown(markdownText, { highlightCode, renderer: overrides = {}, extensions, walkTokens } = {}) {
   const renderer = new marked.Renderer();
+  for (const [name, render] of Object.entries(overrides)) renderer[name] = render;
   const renderLink = renderer.link;
 
   renderer.html = ({ text }) => escapeHtml(text);
@@ -71,5 +75,6 @@ export function renderSafeMarkdown(markdownText, { highlightCode } = {}) {
     };
   }
 
-  return marked.parse(String(markdownText ?? ''), { gfm: true, breaks: true, renderer });
+  const parser = extensions || walkTokens ? new Marked({ extensions, walkTokens }) : marked;
+  return parser.parse(String(markdownText ?? ''), { gfm: true, breaks: true, renderer });
 }

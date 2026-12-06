@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { VaultStore } from '../state/vaultStore.js';
 import { backend } from '../lib/backend.js';
 import { loadWorkspace, saveWorkspace } from '../lib/settings.js';
-import { joinPath, baseName, parentPath } from '../lib/noteFile.js';
+import { joinPath, baseName, encodeNoteFile, noteLocation, parentPath } from '../lib/noteFile.js';
 import { linkTextFor, noteLinkSuggestions } from '../lib/noteLinks.js';
 import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
@@ -18,11 +18,13 @@ import { isBound, matches, SHORTCUTS } from '../lib/shortcuts.js';
 import { toast } from '../lib/toast.js';
 import { attachFiles } from '../editor/interactions.js';
 import { MinimalBar, WindowEnd, WindowStart } from './TitleBar.jsx';
-import Dock, { isNotePanel, leaveTab } from './Dock.jsx';
+import Dock, { isNotePanel, leaveTab, placeOverlays } from './Dock.jsx';
 import NoteView from './NoteView.jsx';
 import Sidebar, { draggedItem } from './Sidebar.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import Settings from './Settings.jsx';
+import ConflictResolver from './ConflictResolver.jsx';
+import { syncManager } from '../lib/sync/manager.js';
 import { promptDialog } from './Dialog.jsx';
 import { createPaletteSource } from './paletteCommands.js';
 
@@ -37,11 +39,14 @@ const FILES_MIN = 180;
 const FILES_MAX = 560;
 const NOTES_MIN = 280; // room the column always leaves for the dock
 const SLIDE_MS = 200;
-const easeOut = (t) => 1 - Math.pow(1 - t, 4); // close to --ease-out
+const SLIDE_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)'; // --ease-out
+// What keeps its place on screen while the files column slides (see
+// slideFiles): the tab strips, the header buttons, and each panel's page.
+const SLIDE_ANCHORS = '.dv-tabs-and-actions-container > .dv-scrollable, .dock-header-end, .note-column, .status-bar > *, .tool-panel, .graph-view, .empty-state-inner';
 const filesLimit = () => Math.max(FILES_MIN, Math.min(FILES_MAX, window.innerWidth - NOTES_MIN));
 const clampFiles = (width) => Math.round(Math.max(FILES_MIN, Math.min(filesLimit(), width)));
 
-export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady }) {
+export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady, openSettingsAt = null, onSettingsOpened }) {
   const store = useMemo(() => new VaultStore(vault), [vault.id]);
   useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.version);
   const [loaded, setLoaded] = useState(false);
@@ -49,6 +54,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const [recent, setRecent] = useState([]);
   const [palette, setPalette] = useState(null); // { pages }
   const [settingsOpen, setSettingsOpen] = useState(null); // section
+  const [resolving, setResolving] = useState(null); // vault id whose sync conflicts are shown
   const [, setDockTick] = useState(0);
   const bump = useCallback(() => setDockTick((n) => n + 1), []);
 
@@ -69,9 +75,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   scratchModeRef.current = scratchMode;
 
   // ---- The files column ---------------------------------------------------------
-  // Its width is set straight on the element, frame by frame while it slides,
-  // and the dock is laid out in the same frame (its own resize observer
-  // would lag a frame behind, showing a seam).
+  // Its width is set straight on the element, and the dock is laid out in
+  // the same frame (its own resize observer would lag a frame behind,
+  // showing a seam).
+  //
+  // Showing or hiding it lays nothing out frame by frame: laying out every
+  // editor again in every frame is far too slow in WebKitGTK. The dock takes
+  // its new width at once; the column, and what the dock shows (tab strips,
+  // note pages, status bars), start where they were on screen and glide into
+  // place with transforms, which the compositor runs on its own.
 
   const appRef = useRef(null);
   const columnRef = useRef(null);
@@ -84,9 +96,9 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   // The width the column opens to (a stored width wider than the window
   // allows, e.g. saved by an earlier version, is clamped).
   const filesWidth = useRef(clampFiles(settings.sidebarWidth >= 120 ? settings.sidebarWidth : FILES_DEFAULT));
-  const shownWidth = useRef(settings.sidebarOpen ? filesWidth.current : 0); // its width on screen now
+  const shownWidth = useRef(settings.sidebarOpen ? filesWidth.current : 0); // the room it takes now
   const startWidth = useRef(0); // the fixed top-left controls
-  const slideFrame = useRef(0);
+  const slides = useRef([]); // the running slide animations
 
   const layoutDock = () => {
     const dock = dockRef.current;
@@ -95,45 +107,60 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   };
 
   // The top-left tab bar starts after the fixed controls: what the column
-  // doesn't cover of them, it leaves as a gap (see .dock-start-inset).
+  // doesn't cover of them, it leaves as a gap (see .dock-start-inset). A
+  // closed column (width 0) keeps its open width, out of the way.
   const applyFilesWidth = (width) => {
     shownWidth.current = width;
+    const open = Math.min(filesWidth.current, filesLimit());
     const column = columnRef.current;
-    if (column) column.style.width = `${width}px`;
+    if (column) column.style.width = `${width || open}px`;
     const app = appRef.current;
-    app?.style.setProperty('--files-w', `${Math.max(width, Math.min(filesWidth.current, filesLimit()))}px`);
+    app?.style.setProperty('--files-w', `${Math.max(width, open)}px`);
     app?.style.setProperty('--start-gap', `${Math.max(0, startWidth.current - width)}px`);
     layoutDock();
   };
 
   const slideFiles = (open) => {
-    cancelAnimationFrame(slideFrame.current);
     const column = columnRef.current;
-    const from = shownWidth.current;
-    const to = open ? Math.min(filesWidth.current, filesLimit()) : 0;
-    const done = () => {
-      column?.classList.toggle('is-closed', !open);
-      column?.classList.remove('is-sliding');
-    };
-    column?.classList.remove('is-closed');
-    if (!column || reducedMotion() || from === to) {
-      applyFilesWidth(to);
-      done();
+    const main = mainRef.current;
+    if (!column) {
+      shownWidth.current = open ? Math.min(filesWidth.current, filesLimit()) : 0;
       return;
     }
-    column.classList.add('is-sliding');
+    const animate = Boolean(main) && !reducedMotion();
+    // Where everything is on screen now (midway, if a slide is running).
+    const anchors = animate ? [...main.querySelectorAll(SLIDE_ANCHORS)].filter((el) => !el.parentElement.closest(SLIDE_ANCHORS)) : [];
+    const before = anchors.map((el) => el.getBoundingClientRect());
+    const columnFrom = column.getBoundingClientRect().left;
+    for (const slide of slides.current) slide.cancel();
+    slides.current = [];
+    column.classList.toggle('is-closed', !open);
+    applyFilesWidth(open ? Math.min(filesWidth.current, filesLimit()) : 0);
+    const columnTo = open ? 0 : -column.offsetWidth;
+    const distance = Math.abs(columnTo - columnFrom);
+    if (!animate || distance < 1) {
+      column.classList.remove('is-sliding');
+      return;
+    }
+    placeOverlays(dockRef.current);
+    const after = anchors.map((el) => el.getBoundingClientRect());
     // Interrupted midway, it carries on from where it is, in the time left.
-    const duration = SLIDE_MS * Math.min(1, Math.abs(to - from) / Math.max(1, filesWidth.current));
-    const start = performance.now();
-    const step = (now) => {
-      const t = Math.min(1, (now - start) / Math.max(60, duration));
-      applyFilesWidth(Math.round(from + (to - from) * easeOut(t)));
-      if (t < 1) slideFrame.current = requestAnimationFrame(step);
-      else done();
-    };
-    slideFrame.current = requestAnimationFrame(step);
+    const options = { duration: SLIDE_MS * Math.min(1, distance / Math.max(1, column.offsetWidth)), easing: SLIDE_EASE };
+    column.classList.add('is-sliding');
+    const columnSlide = column.animate([{ transform: `translateX(${columnFrom}px)` }, { transform: `translateX(${columnTo}px)` }], options);
+    columnSlide.onfinish = () => column.classList.remove('is-sliding');
+    slides.current.push(columnSlide);
+    anchors.forEach((el, i) => {
+      const dx = before[i].left - after[i].left;
+      // What doesn't move stays put, and what wasn't on screen before (or
+      // isn't now) just appears.
+      if (Math.abs(dx) < 0.5 || !before[i].width || !after[i].width) return;
+      slides.current.push(el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], options));
+    });
   };
-  useEffect(() => () => cancelAnimationFrame(slideFrame.current), []);
+  useEffect(() => () => {
+    for (const slide of slides.current) slide.cancel();
+  }, []);
 
   // The fixed controls' widths (they differ by platform and font, and search
   // shrinks to an icon): the tab bars leave them room.
@@ -155,8 +182,11 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     return () => observer.disconnect();
   }, [scratchMode]);
 
+  // The column's classes are slideFiles' to set, not React's.
   useLayoutEffect(() => {
-    if (!scratchMode) applyFilesWidth(shownWidth.current);
+    if (scratchMode) return;
+    columnRef.current?.classList.toggle('is-closed', !shownWidth.current);
+    applyFilesWidth(shownWidth.current);
   }, [scratchMode]);
 
   // The dock follows its area's size as soon as it changes (before the
@@ -172,7 +202,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   // A narrower window narrows the column (the stored width stays).
   useEffect(() => {
     const onResize = () => {
-      if (!settingsRef.current.sidebarOpen || slideFrame.current && columnRef.current?.classList.contains('is-sliding')) return;
+      if (!settingsRef.current.sidebarOpen || columnRef.current?.classList.contains('is-sliding')) return;
       const width = Math.min(filesWidth.current, filesLimit());
       if (width !== shownWidth.current) applyFilesWidth(width);
     };
@@ -288,6 +318,41 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     };
   }, [store]);
 
+  // Sync: this vault syncs through its store (saves are flushed first, and
+  // a save brings a sync). A conflict found in it is announced.
+  useEffect(() => {
+    if (!loaded || scratchMode) return undefined;
+    const detach = syncManager.attach(vault.id, store, async () => {
+      flushPending();
+      await store.flush();
+    });
+    const unlisten = syncManager.onConflict((vaultId, conflict) => {
+      if (vaultId !== vault.id) return;
+      toast(`Sync conflict in “${noteLocation(conflict.path).title}”`, {
+        duration: 10000,
+        action: { label: 'Resolve', run: () => openResolver(vault.id) }
+      });
+    });
+    return () => {
+      detach();
+      unlisten();
+    };
+  }, [store, loaded, scratchMode]);
+
+  // Onboarding's "Set up sync" opens its settings once the vault is up.
+  useEffect(() => {
+    if (!loaded || !openSettingsAt) return;
+    setSettingsOpen(openSettingsAt);
+    onSettingsOpened?.();
+  }, [loaded, openSettingsAt]);
+
+  const openResolver = useCallback(async (vaultId = vault.id) => {
+    flushPending();
+    await store.flush().catch(() => {});
+    setSettingsOpen(null);
+    setResolving(vaultId);
+  }, [store]);
+
   // Changes made outside Quicknote, picked up when the window comes back.
   useEffect(() => {
     const onFocus = () => {
@@ -296,6 +361,39 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
+  }, [store]);
+
+  // Changes an agent made through the MCP server (Settings → Agents), shown
+  // at once. A burst of them is one refresh at a time, plus one after.
+  useEffect(() => {
+    let alive = true;
+    let unlisten = null;
+    let running = false;
+    let again = false;
+    const refresh = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      flushPending();
+      await store.refresh().catch(() => {});
+      running = false;
+      if (again && alive) {
+        again = false;
+        refresh();
+      }
+    };
+    backend.onVaultChanged?.((change) => {
+      if (change?.vault === store.vault.id) refresh();
+    })?.then?.((fn) => {
+      if (alive) unlisten = fn;
+      else fn?.();
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
   }, [store]);
 
   const expandedRef = useRef(expanded);
@@ -924,6 +1022,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     switchVault: (id) => app.openVault(id),
     addVault: () => app.addVault(),
     openSettings: (section = 'appearance') => setSettingsOpen(section),
+    resolveConflicts: (vaultId) => openResolver(vaultId),
     openGraph: () => togglePanel('graph'),
     togglePanel,
     toggleFiles: () => setFilesOpen(!filesShown()),
@@ -993,6 +1092,12 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       return null;
     };
     return {
+      // The editor kept typing that clashed with a change from outside:
+      // that change is kept (a sync conflict, or a note of its own).
+      keepOtherVersion(noteId, content) {
+        const note = s().get(noteId);
+        if (note) s().keepOtherVersion({ path: note.path, base: '', ours: '', theirs: encodeNoteFile(note, content) });
+      },
       openLink(target, options = {}) {
         const found = s().resolve(target);
         if (found) a().open(found.id, { focus: true, where: options.newTab ? 'tab' : undefined });
@@ -1118,7 +1223,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   // The files column follows the setting (the toggle, Settings, the palette).
   const firstSlide = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (firstSlide.current) {
       firstSlide.current = false;
       return;
@@ -1231,7 +1336,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       <div className="shell-start" ref={startRef} data-tauri-drag-region>
         <WindowStart {...chrome} />
       </div>
-      <aside ref={columnRef} className={`files-column${settings.sidebarOpen ? '' : ' is-closed'}`} aria-label="Files">
+      <aside ref={columnRef} className="files-column" aria-label="Files">
         <div className="files-column-inner">
           <div className="files-column-bar" data-tauri-drag-region />
           {loaded && (
@@ -1287,7 +1392,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
           vaults={vaults}
           currentVaultId={vault.id}
           vaultActions={app.vaultActions}
+          onResolveConflicts={(vaultId) => openResolver(vaultId)}
           onClose={() => setSettingsOpen(null)}
+        />
+      )}
+      {resolving && (
+        <ConflictResolver
+          vaultId={resolving}
+          vaultName={vaults.find((item) => item.id === resolving)?.name}
+          onClose={() => setResolving(null)}
         />
       )}
       <input

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installs the Quicknote AppImage for the current user: ~/.local/bin/quicknote
 # plus a desktop entry. Pass a downloaded AppImage, or nothing to fetch the
-# latest release from GitHub.
+# newest release from GitHub (pre-releases included).
 #
-#   ./install.sh                                  # latest release
+#   ./install.sh                                  # newest release
 #   ./install.sh ~/Downloads/Quicknote_*.AppImage # a file you downloaded
 set -euo pipefail
 
@@ -20,12 +20,14 @@ DESKTOP_FILE="$DESKTOP_DIR/quicknote.desktop"
 mkdir -p "$BIN_DIR" "$DESKTOP_DIR" "$ICON_DIR"
 
 if [[ -z "$SOURCE_PATH" ]]; then
-  echo "Looking up the latest Quicknote release..."
-  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+  echo "Looking up the newest Quicknote release..."
+  # /releases lists the newest first, pre-releases included (/releases/latest
+  # skips them, and 4.0 is published as a pre-release).
+  url=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" \
     | grep -o '"browser_download_url": *"[^"]*\.AppImage"' \
     | head -n 1 | sed 's/.*"\(https[^"]*\)"/\1/')
   if [[ -z "$url" ]]; then
-    echo "No AppImage found in the latest release of $REPO." >&2
+    echo "No AppImage found in the newest release of $REPO." >&2
     exit 1
   fi
   SOURCE_PATH="$(mktemp -d)/Quicknote.AppImage"

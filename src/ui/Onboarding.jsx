@@ -1,5 +1,5 @@
-// First run: where notes live (a vault), a theme, and moving notes from
-// Quicknote 3.0 if there are any. Also shown when no vault can be opened
+// First run: where notes live (a vault), a theme, moving notes from
+// Quicknote 3.0 if there are any, and a word about sync (off unless set up). Also shown when no vault can be opened
 // (every vault's folder is gone), to locate one or start another.
 import React, { useEffect, useState } from 'react';
 import { backend } from '../lib/backend.js';
@@ -9,7 +9,7 @@ import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
 import { WindowControls } from './TitleBar.jsx';
 import Logo from './Logo.jsx';
-import { IconCheck, IconDisk, IconFolderOpen, IconLocate, IconMonitor, IconMoon, IconSun } from './icons.js';
+import { IconCheck, IconDisk, IconFolderOpen, IconLocate, IconMerge, IconMonitor, IconMoon, IconServer, IconSun, IconSync, IconSyncOffline } from './icons.js';
 
 function Steps({ count, at }) {
   return (
@@ -198,6 +198,40 @@ function Migrate({ vault, count, onDone }) {
   );
 }
 
+// Sync is recommended, never turned on here: "Set up sync" opens its
+// settings once the vault is open.
+function SyncStep({ onSetUp, onSkip }) {
+  const points = [
+    { icon: IconServer, text: 'No account, no third party' },
+    { icon: IconSyncOffline, text: 'Works offline, catches up later' },
+    { icon: IconMerge, text: 'Edits from two devices merge' }
+  ];
+  return (
+    <div className="onboarding-panel">
+      <div className="onboarding-sync-art" aria-hidden="true">
+        <span className="onboarding-sync-device"><IconMonitor /></span>
+        <span className="onboarding-sync-line" />
+        <span className="onboarding-sync-hub"><IconSync /></span>
+        <span className="onboarding-sync-line" />
+        <span className="onboarding-sync-device"><IconMonitor /></span>
+      </div>
+      <h1 className="onboarding-title">Sync your notes across devices</h1>
+      <p className="onboarding-lead">Self-hosted: notes go only to a server you run. Off until you set it up.</p>
+      <ul className="onboarding-points">
+        {points.map(({ icon: Icon, text }) => (
+          <li key={text}><Icon aria-hidden="true" /> {text}</li>
+        ))}
+      </ul>
+      <div className="onboarding-actions">
+        <button type="button" className="button button-large" onClick={onSkip}>Not now</button>
+        <button type="button" className="button button-primary button-large" onClick={onSetUp} autoFocus>
+          Set up sync
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // When vaults exist but none can be opened.
 function PickVault({ vaults, onOpen, onNew }) {
   const [list, setList] = useState(vaults);
@@ -253,10 +287,10 @@ export default function Onboarding({ mode, vaultInfo, settings, update, onFinish
     legacyNoteCount().then(setLegacy);
   }, []);
 
-  const steps = firstRun ? ['welcome', 'location', 'theme', ...(legacy ? ['migrate'] : [])] : [];
-  const finish = (target) => {
+  const steps = firstRun ? ['welcome', 'location', 'theme', ...(legacy ? ['migrate'] : []), 'sync'] : [];
+  const finish = (target, then) => {
     update({ onboarded: true });
-    onFinish(target);
+    onFinish(target, then);
   };
 
   const afterVault = (created) => {
@@ -283,8 +317,9 @@ export default function Onboarding({ mode, vaultInfo, settings, update, onFinish
               existing={mode === 'new' ? <button type="button" className="button button-large" onClick={() => onFinish(null)}>Cancel</button> : null}
             />
           )}
-          {step === 'theme' && <ThemeStep settings={settings} update={update} onNext={() => (legacy ? setStep('migrate') : finish(vault))} />}
-          {step === 'migrate' && vault && <Migrate vault={vault} count={legacy} onDone={() => finish(vault)} />}
+          {step === 'theme' && <ThemeStep settings={settings} update={update} onNext={() => setStep(legacy ? 'migrate' : 'sync')} />}
+          {step === 'migrate' && vault && <Migrate vault={vault} count={legacy} onDone={() => (firstRun ? setStep('sync') : finish(vault))} />}
+          {step === 'sync' && <SyncStep onSetUp={() => finish(vault, 'sync')} onSkip={() => finish(vault)} />}
           {step === 'pick' && <PickVault vaults={vaultInfo.vaults} onOpen={finish} onNew={() => setStep('location')} />}
         </div>
         {steps.length > 1 && <Steps count={steps.length} at={Math.max(0, steps.indexOf(step))} />}

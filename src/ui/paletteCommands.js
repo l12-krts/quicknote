@@ -7,7 +7,10 @@ import { SHORTCUTS } from '../lib/shortcuts.js';
 import { baseName, parentPath, pathKey } from '../lib/noteFile.js';
 import { filterItems } from './CommandPalette.jsx';
 import { vaultIconComponent } from './VaultIcon.jsx';
+import { syncManager } from '../lib/sync/manager.js';
 import {
+  IconMerge,
+  IconSync,
   IconBack,
   IconClose,
   IconDock,
@@ -152,7 +155,10 @@ function commandList(env) {
         { id: 'cmd:switch-vault', label: 'Switch vault…', icon: IconVault, keywords: 'open change', page: { id: 'vaults', title: 'Vaults', placeholder: 'Choose a vault…' } },
         { id: 'cmd:add-vault', label: 'Add vault…', icon: IconPlus, keywords: 'new create open folder', run: () => env.actions.addVault() },
         { id: 'cmd:vault-folder', label: 'Show vault in folder', icon: IconFolder, keywords: 'reveal explorer finder', run: () => env.actions.reveal('') },
-        { id: 'cmd:reload', label: 'Reload notes from disk', icon: IconRefresh, keywords: 'refresh rescan sync', run: () => env.actions.reload() }
+        { id: 'cmd:reload', label: 'Reload notes from disk', icon: IconRefresh, keywords: 'refresh rescan sync', run: () => env.actions.reload() },
+        syncManager.status(env.vault.id) && { id: 'cmd:sync-now', label: 'Sync now', icon: IconSync, keywords: 'server upload download', run: () => syncManager.syncNow(env.vault.id) },
+        syncManager.status(env.vault.id)?.conflicts > 0 && { id: 'cmd:sync-conflicts', label: 'Resolve sync conflicts…', icon: IconMerge, keywords: 'merge versions', run: () => env.actions.resolveConflicts() },
+        { id: 'cmd:sync-settings', label: 'Sync settings', icon: IconSync, keywords: 'server devices self-hosted', run: () => env.actions.openSettings('sync') }
       ]
     },
     {

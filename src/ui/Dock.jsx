@@ -9,6 +9,7 @@ import { DockviewReact } from 'dockview-react';
 import NoteView from './NoteView.jsx';
 import GraphView from './GraphView.jsx';
 import { showMenu } from './Menu.jsx';
+import { useProximity } from './proximity.js';
 import { outlineOf, TOOL_PANELS } from '../lib/layout.js';
 import { plainText } from '../lib/search.js';
 import { extractLinks } from '../lib/wikiLinks.js';
@@ -26,6 +27,29 @@ const TOOL_ICONS = {
 };
 
 export const isNotePanel = (panel) => Boolean(panel?.id?.startsWith('note-'));
+
+// Panels render in overlays that dockview moves over their group a frame
+// after each layout. This puts the visible ones over their group now, as
+// dockview is about to, so the dock can be measured in the frame it was
+// laid out (see slideFiles in Workspace.jsx).
+export function placeOverlays(api) {
+  const places = [];
+  for (const panel of api?.panels || []) {
+    const overlay = panel.view?.content?.element?.parentElement;
+    const target = panel.group?.element?.querySelector(':scope > .dv-content-container');
+    if (!panel.api.isVisible || !target || !overlay?.classList.contains('dv-render-overlay') || !overlay.parentElement) continue;
+    const box = target.getBoundingClientRect();
+    const root = overlay.parentElement.getBoundingClientRect();
+    if (box.width && box.height) places.push([overlay, box, root]);
+  }
+  // All read, then all written: one layout.
+  for (const [overlay, box, root] of places) {
+    overlay.style.left = `${box.left - root.left}px`;
+    overlay.style.top = `${box.top - root.top}px`;
+    overlay.style.width = `${box.width}px`;
+    overlay.style.height = `${box.height}px`;
+  }
+}
 
 // ---- Panels ---------------------------------------------------------------------
 
@@ -378,10 +402,14 @@ function useTabFit(group) {
   }, [group]);
 }
 
+// A group's buttons stay out of sight until the pointer comes near them
+// (or one has focus), the open note's too.
 function HeaderActions({ group, containerApi, activePanel }) {
   const ws = useWorkspace();
   const edges = useGroupEdges(group, containerApi);
+  const actionsRef = useRef(null);
   useTabFit(group);
+  useProximity(actionsRef, 40);
   const windowEnd = edges.top && edges.right;
   useEffect(() => {
     if (windowEnd) ws.reportEnd?.(edges.size);
@@ -405,7 +433,7 @@ function HeaderActions({ group, containerApi, activePanel }) {
   ].filter(Boolean);
   return (
     <div className="dock-header-end">
-      <div className="dock-actions">
+      <div className="dock-actions" ref={actionsRef}>
         {folded ? (
           <button
             type="button"

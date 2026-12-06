@@ -42,10 +42,10 @@ pub struct VaultState {
 
 #[derive(Serialize)]
 pub struct Entry {
-    path: String,
-    dir: bool,
-    size: u64,
-    mtime: u64,
+    pub(crate) path: String,
+    pub(crate) dir: bool,
+    pub(crate) size: u64,
+    pub(crate) mtime: u64,
 }
 
 #[derive(Serialize)]
@@ -66,7 +66,7 @@ fn err<E: ToString>(error: E) -> String {
     error.to_string()
 }
 
-fn now_millis() -> u128 {
+pub(crate) fn now_millis() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -145,7 +145,7 @@ pub fn join_relative(root: &Path, rel: &str) -> Result<PathBuf, String> {
 
 // `rel` inside `root`, checked on disk too: its nearest existing ancestor must
 // resolve (symlinks followed) to somewhere inside the vault.
-fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let target = join_relative(root, rel)?;
     let canonical_root = fs::canonicalize(root).map_err(|_| "The vault folder is missing".to_string())?;
     let mut probe = target.as_path();
@@ -165,7 +165,7 @@ fn resolve(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn rel_string(root: &Path, path: &Path) -> String {
+pub(crate) fn rel_string(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .map(|rel| {
             rel.components()
@@ -208,7 +208,7 @@ pub fn unique_path(path: &Path) -> PathBuf {
         .unwrap()
 }
 
-fn mtime_of(meta: &fs::Metadata) -> u64 {
+pub(crate) fn mtime_of(meta: &fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
@@ -216,11 +216,11 @@ fn mtime_of(meta: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-fn is_skipped(name: &str) -> bool {
+pub(crate) fn is_skipped(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules" || name.ends_with(TMP_SUFFIX)
 }
 
-fn scan_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
+pub(crate) fn scan_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
     if depth > 32 {
         return;
     }
@@ -395,11 +395,13 @@ pub async fn vault_write_text(state: State<'_, VaultState>, id: String, path: St
     if file.is_dir() {
         return Err("A folder has that name".to_string());
     }
+    // Never in the middle of a sync write's check-then-write (sync.rs).
+    let _guard = crate::sync::write_lock();
     write_atomic(&file, text.as_bytes())?;
     Ok(fs::metadata(&file).map(|m| mtime_of(&m)).unwrap_or(0))
 }
 
-fn percent_decode(value: &str) -> String {
+pub(crate) fn percent_decode(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -455,18 +457,34 @@ pub async fn vault_exists(state: State<'_, VaultState>, id: String, path: String
     Ok(target.exists())
 }
 
-// Move or rename a file or folder. Refuses to replace anything, except a
-// change of letter case only (same file on Windows / macOS).
-#[tauri::command]
-pub async fn vault_move(state: State<'_, VaultState>, id: String, from: String, to: String) -> Result<(), String> {
-    let root = vault_root(&state, &id)?;
-    let source = resolve(&root, &from)?;
-    let target = resolve(&root, &to)?;
+// `a` and `b` are one file (`a.md` and `A.md` on a file system that ignores
+// case). Where case counts (Linux) they can be two, and a rename from one to
+// the other would replace it.
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+// Windows ignores case (std can't compare file ids there yet).
+#[cfg(not(unix))]
+fn same_file(_: &Path, _: &Path) -> bool {
+    true
+}
+
+// Move or rename a file or folder inside `root`. Refuses to replace anything,
+// except a change of letter case only (same file on Windows / macOS).
+pub(crate) fn move_within(root: &Path, from: &str, to: &str) -> Result<(), String> {
+    let source = resolve(root, from)?;
+    let target = resolve(root, to)?;
     if !source.exists() {
         return Err("Nothing to move".to_string());
     }
     let case_only = from.to_lowercase() == to.to_lowercase();
-    if target.exists() && !case_only {
+    if target.exists() && !(case_only && same_file(&source, &target)) {
         return Err("Something with that name already exists".to_string());
     }
     if source.is_dir() && target.starts_with(&source) && !case_only {
@@ -478,22 +496,31 @@ pub async fn vault_move(state: State<'_, VaultState>, id: String, from: String, 
     fs::rename(&source, &target).map_err(err)
 }
 
-// Move a file or folder into the vault's .trash (keeping its path under a
-// time-stamped folder). Returns where it went, for an undo.
-#[tauri::command]
-pub async fn vault_trash(state: State<'_, VaultState>, id: String, path: String) -> Result<String, String> {
-    let root = vault_root(&state, &id)?;
-    let source = resolve(&root, &path)?;
+// Move a file or folder of `root` into its .trash (keeping its path under a
+// time-stamped folder). Returns where it went ("" if there was nothing).
+pub(crate) fn trash_within(root: &Path, path: &str) -> Result<String, String> {
+    let source = resolve(root, path)?;
     if !source.exists() {
         return Ok(String::new());
     }
     let trash_rel = format!("{TRASH_DIR}/{}/{}", now_millis(), path.replace('\\', "/"));
-    let target = unique_path(&join_relative(&root, &trash_rel)?);
+    let target = unique_path(&join_relative(root, &trash_rel)?);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(err)?;
     }
     fs::rename(&source, &target).map_err(err)?;
-    Ok(rel_string(&root, &target))
+    Ok(rel_string(root, &target))
+}
+
+#[tauri::command]
+pub async fn vault_move(state: State<'_, VaultState>, id: String, from: String, to: String) -> Result<(), String> {
+    move_within(&vault_root(&state, &id)?, &from, &to)
+}
+
+// To the vault's .trash. Returns where it went, for an undo.
+#[tauri::command]
+pub async fn vault_trash(state: State<'_, VaultState>, id: String, path: String) -> Result<String, String> {
+    trash_within(&vault_root(&state, &id)?, &path)
 }
 
 // Put something from .trash back at `to` (fails if that's taken now).
@@ -685,6 +712,26 @@ mod tests {
         assert_eq!(unique_path(&base.join("a.png")), base.join("a 1.png"));
         assert_eq!(unique_path(&base.join("b.png")), base.join("b.png"));
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn case_renames_never_replace_another_file() {
+        let root = std::env::temp_dir().join(format!("qn-case-{}", now_millis()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "small a").unwrap();
+        fs::write(root.join("A.md"), "big A").unwrap();
+        // Two files where case counts: the rename is refused, both stay.
+        if fs::read(root.join("a.md")).unwrap() != fs::read(root.join("A.md")).unwrap() {
+            assert!(move_within(&root, "a.md", "A.md").is_err());
+            assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "big A");
+            assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "small a");
+        }
+        // One file in another case is still renamed.
+        fs::write(root.join("b.md"), "b").unwrap();
+        move_within(&root, "b.md", "B.md").unwrap();
+        assert!(fs::read_dir(&root).unwrap().flatten().any(|e| e.file_name() == "B.md"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

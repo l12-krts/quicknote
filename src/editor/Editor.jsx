@@ -17,6 +17,7 @@ import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
 import { blockTrigger, completions } from './completions.js';
 import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, symbolTags, trailingLine } from './interactions.js';
 import { blockMorph } from './blockMorph.js';
+import { merge3, textChange } from '../lib/merge3.js';
 
 const states = new Map(); // note id -> { state, scroll }
 
@@ -73,6 +74,8 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
   const hostRef = useRef(null);
   const viewRef = useRef(null);
   const noteIdRef = useRef(null);
+  // The note's text as the editor last matched it (the base for a merge).
+  const syncedRef = useRef(null);
   const compartments = useRef({ autoPair: new Compartment(), attributes: new Compartment(), trigger: new Compartment() }).current;
   const changeRef = useRef(onDocChange);
   changeRef.current = onDocChange;
@@ -126,6 +129,7 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
     const scroller = hostRef.current?.closest('.note-scroll');
     if (noteIdRef.current) states.set(noteIdRef.current, { state: view.state, scroll: scroller?.scrollTop || 0 });
     noteIdRef.current = note.id;
+    syncedRef.current = note.content;
     const { state, scroll } = stateFor(note);
     view.setState(state);
     reconfigure(view);
@@ -134,14 +138,27 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
     });
   }, [note?.id]);
 
-  // The note changed outside the editor (another app, a rename's link fix).
+  // The note changed outside the editor (another app, sync, a rename's link
+  // fix). Only what changed is replaced, so the caret stays where it was.
+  // Typing not yet handed to the note is merged with the change; should the
+  // two clash, the typing stays and the change is kept aside.
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !note || noteIdRef.current !== note.id) return;
+    const previous = syncedRef.current;
+    syncedRef.current = note.content;
     const current = view.state.doc.toString();
-    if (current !== note.content && !view.qnPendingChange) {
-      view.dispatch({ changes: { from: 0, to: current.length, insert: note.content }, userEvent: 'external' });
+    if (current === note.content) return;
+    let target = note.content;
+    if (view.qnPendingChange && previous != null && current !== previous) {
+      const merged = merge3(previous, current, note.content);
+      if (!merged.clean) {
+        context?.keepOtherVersion?.(note.id, note.content);
+        return;
+      }
+      target = merged.text;
     }
+    view.dispatch({ changes: textChange(current, target), userEvent: 'external' });
   }, [note?.content]);
 
   useEffect(() => {
