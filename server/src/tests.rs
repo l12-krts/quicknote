@@ -227,6 +227,21 @@ async fn files_over_the_limit_are_refused() {
 }
 
 #[tokio::test]
+async fn large_files_stream_through() {
+    // Far past the JSON body limit, under the file limit.
+    let h = harness_with(8 * 1024 * 1024);
+    let v = h.vault().await;
+    let big: Vec<u8> = (0..3 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+    let (status, record) = h.put(&v, "video.bin", 0, &big).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(record["size"], big.len());
+    let request = Request::get(format!("/v1/blobs/{}", hash(&big))).header("authorization", format!("Bearer {KEY}")).body(Body::empty()).unwrap();
+    let response = h.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.into_body().collect().await.unwrap().to_bytes().as_ref(), big.as_slice());
+}
+
+#[tokio::test]
 async fn existing_content_can_be_reused_without_uploading() {
     let h = harness();
     let v = h.vault().await;

@@ -2888,19 +2888,20 @@ mark {
 }
 .sync-indicator-count {
   position: absolute;
-  top: 1px;
-  right: 0;
-  min-width: 13px;
-  height: 13px;
+  top: -1px;
+  right: -3px;
+  min-width: 12px;
+  height: 12px;
   padding: 0 3px;
   border-radius: 999px;
   background: var(--sync-warn);
   box-shadow: 0 0 0 2px var(--surface);
   color: #1b1300;
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
-  line-height: 13px;
+  line-height: 12px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The conflict resolver: the settings panel's frame, conflicts at the left. */

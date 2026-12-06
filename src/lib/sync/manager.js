@@ -298,7 +298,14 @@ export class SyncManager {
     this.runners.clear();
     if (this.config.enabled && this.config.url && this.config.key) {
       for (const [vaultId, link] of Object.entries(this.config.vaults)) {
-        const runner = new Runner(this, vaultId, link);
+        let runner;
+        try {
+          runner = new Runner(this, vaultId, link);
+        } catch (error) {
+          // A config edited by hand into something unusable (a bad address).
+          console.error('[Sync] Can’t sync this vault:', error);
+          continue;
+        }
         this.runners.set(vaultId, runner);
         runner.start();
       }
@@ -398,6 +405,8 @@ export class SyncManager {
       return runner.engine.registerConflict(conflict).then(() => runner.set({ conflicts: runner.engine.conflicts.length }));
     };
     this.stores.set(vaultId, { store, flush });
+    // A sync that ran before the store was here wrote around it.
+    if (this.runners.has(vaultId)) store.refresh().catch(() => {});
     this.runners.get(vaultId)?.request();
     return () => {
       unsubscribe();

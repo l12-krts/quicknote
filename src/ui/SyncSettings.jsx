@@ -28,7 +28,7 @@ import {
   IconWarning
 } from './icons.js';
 
-const DOCS = 'https://github.com/l12-krts/quicknote/blob/main/docs/sync.md';
+const DOCS = 'https://github.com/l12-krts/quicknote/blob/HEAD/docs/sync.md';
 const REACH = [{ value: false, label: 'This device' }, { value: true, label: 'Local network' }];
 const errorText = (error) => String(error?.message || error);
 const masked = (key) => (key ? '•'.repeat(Math.min(24, key.length)) : '');
@@ -160,7 +160,7 @@ function Connection({ config, parts, manager }) {
           <span>Not encrypted. Use an HTTPS address (a tunnel) for servers outside your network.</span>
         </div>
       )}
-      <Row label="This device" info="Shown on your other devices">
+      <Row label="Device name" info="Shown on your other devices">
         <parts.CommitInput
           className="sync-device"
           aria-label="Device name"
@@ -408,7 +408,7 @@ function Host({ manager, parts }) {
                   </button>
                 </div>
               </Row>
-              <Row label="This device" info="Syncs through it like the others">
+              <Row label="Sync this device" info="Through it, like the others">
                 {usesIt ? <span className="badge is-ok"><IconCheck aria-hidden="true" />Connected</span> : (
                   <button type="button" className="button" onClick={useHere}>Use this server</button>
                 )}

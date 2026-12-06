@@ -1,5 +1,6 @@
 # Builds Quicknote for Windows (NSIS installer + portable exe) and Linux
-# (AppImage) on every push to main, and publishes them as a new release tagged
+# (AppImage), and the sync server (quicknote-sync-server, Linux and Windows),
+# on every push to main, and publishes them as a new release tagged
 # v<package.json version>-build.<run number>.
 name: Release
 
@@ -125,9 +126,64 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  sync-server:
+    name: Sync server (${{ matrix.name }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            # As old as the AppImage's, for the same glibc reason.
+            os: ubuntu-22.04
+            asset: linux-x64
+            exe: ''
+          - name: windows
+            os: windows-latest
+            asset: windows-x64
+            exe: .exe
+    runs-on: ${{ matrix.os }}
+    env:
+      FULL_VERSION: ${{ needs.version.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Server tests
+        run: cargo test --manifest-path server/Cargo.toml --locked
+
+      - name: Sync integration tests
+        if: runner.os == 'Linux'
+        run: node scripts/test-sync.mjs
+
+      - name: Build the server
+        run: cargo build --release --locked --manifest-path server/Cargo.toml --bin quicknote-sync-server
+
+      - name: Collect artifact
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "server/target/release/quicknote-sync-server${{ matrix.exe }}" "out/quicknote-sync-server_${FULL_VERSION}_${{ matrix.asset }}${{ matrix.exe }}"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quicknote-sync-server-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: [version, build]
+    needs: [version, build, sync-server]
     runs-on: ubuntu-latest
     permissions:
       contents: write

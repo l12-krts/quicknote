@@ -202,7 +202,7 @@ function Migrate({ vault, count, onDone }) {
 // settings once the vault is open.
 function SyncStep({ onSetUp, onSkip }) {
   const points = [
-    { icon: IconServer, text: 'On a server you run' },
+    { icon: IconServer, text: 'No account, no third party' },
     { icon: IconSyncOffline, text: 'Works offline, catches up later' },
     { icon: IconMerge, text: 'Edits from two devices merge' }
   ];
@@ -216,7 +216,7 @@ function SyncStep({ onSetUp, onSkip }) {
         <span className="onboarding-sync-device"><IconMonitor /></span>
       </div>
       <h1 className="onboarding-title">Sync your notes across devices</h1>
-      <p className="onboarding-lead">Self-hosted: your notes go only to your own server. Off until you set it up.</p>
+      <p className="onboarding-lead">Self-hosted: notes go only to a server you run. Off until you set it up.</p>
       <ul className="onboarding-points">
         {points.map(({ icon: Icon, text }) => (
           <li key={text}><Icon aria-hidden="true" /> {text}</li>
