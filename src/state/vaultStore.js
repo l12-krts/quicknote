@@ -203,6 +203,10 @@ export class VaultStore {
     }
     let changed = false;
     const byPath = new Map(this.list.filter((n) => !n.scratch).map((note) => [pathKey(note.path), note]));
+    // A note whose file is gone (and has no unsaved edits) gives up its id: a
+    // file renamed or moved outside the app comes back as the same note.
+    const onDisk = new Set(entries.filter((entry) => !entry.dir).map((entry) => pathKey(entry.path)));
+    const gone = (note) => !note.scratch && !onDisk.has(pathKey(note.path)) && !this.dirty.has(note.id) && !this.timers.has(note.id);
     const present = new Set();
     const folders = new Set();
     const files = new Set();
@@ -229,7 +233,7 @@ export class VaultStore {
         this.notes.set(existing.id, { ...existing, mtime: entry.mtime });
         continue;
       }
-      const seen = new Set([...this.notes.keys()].filter((id) => id !== existing?.id));
+      const seen = new Set([...this.notes.values()].filter((n) => n.id !== existing?.id && !gone(n)).map((n) => n.id));
       const note = this.noteFromFile(entry.path, text, entry.mtime, seen);
       if (existing && note.id !== existing.id) {
         this.notes.delete(existing.id);
@@ -239,7 +243,9 @@ export class VaultStore {
     }
     for (const [key, note] of byPath) {
       if (!present.has(key) && !this.dirty.has(note.id) && !this.timers.has(note.id)) {
-        this.notes.delete(note.id);
+        // Unless it was read again at its new path just now.
+        if (pathKey(this.notes.get(note.id)?.path) === key) this.notes.delete(note.id);
+        this.written.delete(key);
         changed = true;
       }
     }

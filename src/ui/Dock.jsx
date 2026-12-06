@@ -9,6 +9,7 @@ import { DockviewReact } from 'dockview-react';
 import NoteView from './NoteView.jsx';
 import GraphView from './GraphView.jsx';
 import { showMenu } from './Menu.jsx';
+import { useProximity } from './proximity.js';
 import { outlineOf, TOOL_PANELS } from '../lib/layout.js';
 import { plainText } from '../lib/search.js';
 import { extractLinks } from '../lib/wikiLinks.js';
@@ -378,10 +379,14 @@ function useTabFit(group) {
   }, [group]);
 }
 
+// A group's buttons stay out of sight until the pointer comes near them
+// (or one has focus), the open note's too.
 function HeaderActions({ group, containerApi, activePanel }) {
   const ws = useWorkspace();
   const edges = useGroupEdges(group, containerApi);
+  const actionsRef = useRef(null);
   useTabFit(group);
+  useProximity(actionsRef, 40);
   const windowEnd = edges.top && edges.right;
   useEffect(() => {
     if (windowEnd) ws.reportEnd?.(edges.size);
@@ -405,7 +410,7 @@ function HeaderActions({ group, containerApi, activePanel }) {
   ].filter(Boolean);
   return (
     <div className="dock-header-end">
-      <div className="dock-actions">
+      <div className="dock-actions" ref={actionsRef}>
         {folded ? (
           <button
             type="button"

@@ -1,7 +1,9 @@
 // One note: its title (renaming it renames the file), the editor, the notes
-// that link here, and a quiet status line (save state, word count).
+// that link here, a quiet status line (save state, word count), and the
+// handles that copy or drag the whole note out (NoteHandles.jsx).
 import React, { forwardRef, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Editor from '../editor/Editor.jsx';
+import NoteHandles from './NoteHandles.jsx';
 import { plainText } from '../lib/search.js';
 import { extractLinks } from '../lib/wikiLinks.js';
 import { IconChevronRight, IconScratch } from './icons.js';
@@ -135,6 +137,7 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
   const editorRef = useRef(null);
   const titleRef = useRef(null);
   const scrollRef = useRef(null);
+  const rootRef = useRef(null);
   const deferred = useDeferredValue(note.content);
   const counts = useMemo(() => countWords(deferred), [deferred]);
 
@@ -159,7 +162,7 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
   }));
 
   return (
-    <div className="note-view">
+    <div className="note-view" ref={rootRef}>
       <div className="note-scroll" ref={scrollRef}>
         <article className="note-column">
           {note.scratch ? (
@@ -171,6 +174,14 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
           <Backlinks note={note} store={store} onOpen={onOpen} />
         </article>
       </div>
+      <NoteHandles
+        // A scratch note's name isn't a title.
+        title={note.scratch ? '' : note.title}
+        // The editor's text is ahead of the store's by up to a beat.
+        getContent={() => editorRef.current?.view?.state.doc.toString() ?? note.content}
+        getView={() => editorRef.current?.view ?? null}
+        rootRef={rootRef}
+      />
       <footer className="status-bar">
         <SaveState saveState={saveState} scratch={note.scratch} onKeep={onKeepScratch} />
         <span className="status-spacer" />

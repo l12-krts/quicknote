@@ -492,12 +492,46 @@
   vertical-align: top;
   font-family: var(--font-ui);
 }
+/* The language's icon, and its name sliding out beside it on hover. */
 .cm-code-lang {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-left: -4px;
+  padding: 0 4px;
   color: var(--muted);
+  cursor: default;
+}
+.cm-code-lang-icon {
+  display: grid;
+  place-items: center;
+  transition: color var(--dur-fast) ease;
+}
+.cm-code-lang-icon svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+.cm-code-lang-name {
+  position: absolute;
+  left: calc(100% - 2px);
+  color: var(--text-soft);
   font-size: var(--fs-xs);
   font-weight: 500;
-  letter-spacing: 0.03em;
-  text-transform: lowercase;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity var(--dur-fast) ease, transform var(--dur) var(--ease-out);
+  pointer-events: none;
+}
+.cm-code-lang:hover .cm-code-lang-icon {
+  color: var(--text-soft);
+}
+.cm-code-lang:hover .cm-code-lang-name {
+  opacity: 1;
+  transform: none;
 }
 .cm-code-header .cm-widget-button {
   opacity: 0;
