@@ -5,18 +5,20 @@
 //
 // It also hosts the app's other pointer-hover affordance: scrollbar thumbs
 // that widen under the pointer (ui/scrollbars.js).
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Keys from './Keys.jsx';
 import { installScrollbarHover } from './scrollbars.js';
 
 const DELAY = 550;
 const WARM_MS = 400;
+const EDGE = 8; // the least room it keeps from the window's sides
 
 export default function Tooltip() {
   const [tip, setTip] = useState(null);
   const timer = useRef(null);
   const lastHidden = useRef(0);
   const current = useRef(null);
+  const tipRef = useRef(null);
 
   useEffect(() => installScrollbarHover(), []);
 
@@ -60,18 +62,32 @@ export default function Tooltip() {
     document.addEventListener('pointerover', onOver);
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onDown, true);
+    // A drag sends no pointer events until it ends: nothing would hide it.
+    document.addEventListener('dragstart', onDown, true);
     window.addEventListener('blur', hide);
     return () => {
       document.removeEventListener('pointerover', onOver);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onDown, true);
+      document.removeEventListener('dragstart', onDown, true);
       window.removeEventListener('blur', hide);
     };
   }, []);
 
+  // Centered under a control at the window's edge, it would run off it:
+  // nudged back in before it's painted.
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el || tip.side === 'right') return;
+    const box = el.getBoundingClientRect();
+    const shift = Math.max(0, EDGE - box.left) - Math.max(0, box.right - (window.innerWidth - EDGE));
+    if (shift) el.style.left = `${tip.x + shift}px`;
+  }, [tip]);
+
   if (!tip) return null;
   return (
     <div
+      ref={tipRef}
       className={`tooltip tooltip-${tip.side} ${tip.instant ? 'is-instant' : ''}`}
       style={{ left: tip.x, top: tip.y }}
       role="tooltip"

@@ -179,8 +179,8 @@
   }
 }
 
-/* A group's buttons: split, float or dock, maximize. Quiet until the bar is
-   hovered or the group is active. */
+/* A group's buttons: split, float or dock, maximize. Out of sight until the
+   pointer comes near them (Dock.jsx, ui/proximity.js) or one has focus. */
 .dock-actions {
   display: flex;
   align-items: center;
@@ -188,16 +188,18 @@
   height: 100%;
   padding: 0 var(--sp-1);
   opacity: 0;
-  transition: opacity var(--dur) ease;
+  transform: translateY(-2px);
+  transition: opacity var(--dur) ease, transform var(--dur) var(--ease-out);
 }
-.dv-tabs-and-actions-container:hover .dock-actions,
-.dv-active-group .dock-actions,
+.dock-actions.is-near,
 .dock-actions:focus-within {
   opacity: 1;
+  transform: none;
 }
 @media (hover: none) {
   .dock-actions {
     opacity: 1;
+    transform: none;
   }
 }
 .dock-actions .icon-button.is-small {

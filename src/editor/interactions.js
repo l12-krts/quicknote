@@ -26,6 +26,7 @@ import {
   indentMore
 } from './commands.js';
 import { classifyUrl, MAX_ASSET_BYTES } from '../lib/contentConvert.js';
+import { NOTE_DRAG_TYPE } from '../lib/noteExport.js';
 import { markdownDestination } from '../lib/noteFile.js';
 import { symbolTagBefore } from '../lib/symbols.js';
 import { taskPrefixToDelete } from '../lib/taskLine.js';
@@ -165,6 +166,19 @@ function insertUrl(view, url, kind) {
   return true;
 }
 
+// A whole note dragged out by its handle (ui/NoteHandles.jsx). Dropped into
+// another note it adds its Markdown, whatever the drag carries for other
+// apps; its own note doesn't take it.
+let noteDragSource = null;
+
+export function setNoteDragSource(view) {
+  noteDragSource = view;
+}
+
+function isNoteDrag(event) {
+  return [...(event.dataTransfer?.types || [])].includes(NOTE_DRAG_TYPE);
+}
+
 export const pasteAndDrop = EditorView.domEventHandlers({
   paste(event, view) {
     const ctx = contextOf(view);
@@ -187,7 +201,12 @@ export const pasteAndDrop = EditorView.domEventHandlers({
     }
     return false;
   },
-  dragover(event) {
+  dragover(event, view) {
+    if (isNoteDrag(event)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = view === noteDragSource ? 'none' : 'copy';
+      return view === noteDragSource;
+    }
     if ([...(event.dataTransfer?.types || [])].includes('Files')) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
@@ -196,6 +215,15 @@ export const pasteAndDrop = EditorView.domEventHandlers({
     return false;
   },
   drop(event, view) {
+    if (isNoteDrag(event)) {
+      event.preventDefault();
+      const markdown = event.dataTransfer.getData(NOTE_DRAG_TYPE);
+      if (view === noteDragSource || !markdown) return true;
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head;
+      view.dispatch({ selection: { anchor: pos } });
+      insertBlock(view, markdown.replace(/\n+$/, ''));
+      return true;
+    }
     const files = [...(event.dataTransfer?.files || [])];
     if (!files.length) return false;
     event.preventDefault();

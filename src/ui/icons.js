@@ -84,5 +84,7 @@ export {
   TbArrowsMaximize as IconMaximizePanel,
   TbArrowsMinimize as IconRestore,
   TbListTree as IconOutline,
-  TbAppWindow as IconNewTab
+  TbAppWindow as IconNewTab,
+  TbClipboardText as IconCopyNote,
+  TbDragDrop as IconDragNote
 } from 'react-icons/tb';

@@ -1,5 +1,6 @@
-// The ":qn" mark, set in Allo at its largest optical size (the same as
-// assets/logo.png and the app icon, which are renderings of it).
+// The ":qn" mark, set in Allo Display Medium: its largest optical size (32)
+// at weight 500 (the same as assets/logo.png and the app icon, which are
+// renderings of it).
 import React from 'react';
 
 export default function Logo({ size = 72, className = '' }) {

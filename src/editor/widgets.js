@@ -9,6 +9,7 @@ import { getYouTubeId, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from '../lib/content
 import { isFramableUrl } from '../lib/assetPaths.js';
 import { renderSafeMarkdown } from '../lib/safeMarkdown.js';
 import { ICONS } from './icons.js';
+import { codeLanguage, codeLanguageSvg } from './codeLanguages.js';
 
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus']);
 
@@ -191,7 +192,13 @@ export class CodeHeaderWidget extends WidgetType {
   }
   toDOM(view) {
     const header = el('span', 'cm-code-header');
-    header.append(el('span', 'cm-code-lang', { text: this.lang || 'text' }));
+    // The language as its icon; its name slides out on hover.
+    const { icon, name } = codeLanguage(this.lang);
+    const lang = el('span', 'cm-code-lang', { role: 'img', 'aria-label': name });
+    const glyph = el('span', 'cm-code-lang-icon');
+    glyph.innerHTML = codeLanguageSvg(icon);
+    lang.append(glyph, el('span', 'cm-code-lang-name', { text: name, 'aria-hidden': 'true' }));
+    header.append(lang);
     const copy = iconButton('copy', 'Copy code', () => {
       const pos = view.posAtDOM(header);
       const start = view.state.doc.lineAt(pos);
