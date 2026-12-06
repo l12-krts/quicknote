@@ -98,10 +98,17 @@ export class SyncEngine {
     }
     this.running = (async () => {
       try {
+        // The report of every cycle run, together.
+        const report = { changed: [], skipped: [], errors: [], deferred: false };
         do {
           this.again = false;
-          await this.cycle();
+          const result = await this.cycle();
+          report.changed.push(...result.changed);
+          report.skipped = result.skipped;
+          report.errors = result.errors;
+          report.deferred = result.deferred;
         } while (this.again);
+        return report;
       } finally {
         this.running = null;
       }
@@ -122,6 +129,7 @@ export class SyncEngine {
     this.report = { skipped: [], errors: [] };
     this.blobs = new Map();
     this.changed = new Set();
+    this.deferred = false;
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       await this.pull(state);
       const { local, skip } = await this.scan(state);
@@ -140,7 +148,7 @@ export class SyncEngine {
       if (!this.retry) break;
     }
     this.blobs = null;
-    return { changed: [...this.changed], skipped: this.report.skipped, errors: this.report.errors };
+    return { changed: [...this.changed], skipped: this.report.skipped, errors: this.report.errors, deferred: this.deferred };
   }
 
   // ---- Pull ------------------------------------------------------------------------
@@ -297,13 +305,19 @@ export class SyncEngine {
     state.base[key] = { path, hash, rev };
   }
 
+  // A local write, delete or move was refused: the file changed under us
+  // (look again next round), or it has edits not saved yet (`busy`: the
+  // save will bring another sync).
+  refused(result) {
+    if (result?.ok) return false;
+    if (result?.busy) this.deferred = true;
+    else this.retry = true;
+    return true;
+  }
+
   async writeLocal(path, bytes, expect) {
     const result = await this.io.write(path, bytes, expect);
-    if (!result?.ok) {
-      // It changed under us: look again next round.
-      this.retry = true;
-      return false;
-    }
+    if (this.refused(result)) return false;
     this.changed.add(path);
     return true;
   }
@@ -349,10 +363,7 @@ export class SyncEngine {
 
   async do_delete_local(action, state) {
     const result = await this.io.remove(action.path, action.expect);
-    if (!result?.ok) {
-      this.retry = true;
-      return;
-    }
+    if (this.refused(result)) return;
     this.changed.add(action.path);
     this.agree(state, action.key, action.path, null, action.record.rev);
   }
@@ -421,10 +432,7 @@ export class SyncEngine {
     const taken = new Set([...Object.keys(this.local), ...Object.keys(state.remote).filter((k) => contentOf(state.remote[k]))]);
     const target = action.distinct ? freeName(path, taken) : conflictName(path, this.device.name, this.now(), taken);
     const moved = await this.io.move(path, target, action.localHash);
-    if (!moved?.ok) {
-      this.retry = true;
-      return;
-    }
+    if (this.refused(moved)) return;
     this.changed.add(target);
     // Nothing is at the path now; the moved file is pushed next round.
     this.local[key] = null;
@@ -480,11 +488,9 @@ export class SyncEngine {
     const bytes = utf8(merged);
     if (!(await this.writeLocal(record.path, bytes, null))) return;
     const removed = await this.io.remove(path, mine.hash);
-    if (removed?.ok) {
+    if (!this.refused(removed)) {
       this.changed.add(path);
       this.agree(state, key, path, null, action.fromRev);
-    } else {
-      this.retry = true;
     }
     if (merged === theirs) this.agree(state, to, record.path, record.hash, record.rev);
     else await this.push(state, to, record.path, bytes, await sha256Hex(bytes), record.rev);
@@ -512,10 +518,63 @@ export class SyncEngine {
         return;
       }
     }
+    // The other version came from another app on this device, never from
+    // the server: it's kept as a copy before the server's takes its place.
+    if (conflict.theirs.local) await this.keepCopy(conflict.path, conflict.theirs.text);
     state.conflicts[key] = {
       ...conflict,
       theirs: { hash, rev: record.rev, text: theirs ?? '', device: record.device, deviceName: record.deviceName, updated: record.updated }
     };
+    this.onConflict?.(key, state.conflicts[key]);
+  }
+
+  // `text` saved beside `path` as "Name (conflict).ext" (numbered when
+  // taken). A note copy gets an id of its own, so the two don't collide.
+  async keepCopy(path, text) {
+    const taken = new Set((await this.io.list()).map((entry) => syncKey(entry.path)));
+    const slash = path.lastIndexOf('/');
+    const dot = path.lastIndexOf('.');
+    const stem = dot > slash ? path.slice(0, dot) : path;
+    const ext = dot > slash ? path.slice(dot) : '';
+    let target = `${stem} (conflict)${ext}`;
+    for (let n = 2; taken.has(syncKey(target)); n += 1) target = `${stem} (conflict ${n})${ext}`;
+    let copy = text;
+    if (isNote(path)) {
+      const { meta, content, hasHeader } = parseNoteFile(copy);
+      if (hasHeader) copy = encodeNoteFile({ ...meta, id: newNoteId() }, content);
+    }
+    const result = await this.io.write(target, utf8(copy), null);
+    if (!result?.ok) throw new Error('Couldn’t save the other version');
+    this.changed?.add(target);
+    return target;
+  }
+
+  // Two versions met outside a sync (unsaved edits here, the file changed
+  // on disk): the file keeps this device's, the other waits in a conflict.
+  async registerConflict({ path, base, theirs }) {
+    const state = await this.loadState();
+    const key = syncKey(path);
+    const remote = state.remote[key];
+    const hash = await sha256Hex(utf8(theirs));
+    const fromServer = contentOf(remote) === hash;
+    const previous = state.conflicts[key];
+    if (previous?.theirs.local && previous.theirs.hash !== hash) await this.keepCopy(path, previous.theirs.text);
+    state.conflicts[key] = {
+      path,
+      at: this.now().toISOString(),
+      oursHash: null,
+      base: previous?.base || { hash: null, text: base },
+      theirs: {
+        hash,
+        rev: remote?.rev ?? 0,
+        text: theirs,
+        device: fromServer ? remote.device : null,
+        deviceName: fromServer ? remote.deviceName : null,
+        updated: fromServer ? remote.updated : Date.parse(this.now().toISOString()),
+        local: !fromServer
+      }
+    };
+    await this.saveState();
     this.onConflict?.(key, state.conflicts[key]);
   }
 
@@ -539,29 +598,18 @@ export class SyncEngine {
     if (choice === 'theirs' || choice === 'text') {
       const bytes = utf8(choice === 'theirs' ? theirs.text : text);
       const result = await this.io.write(path, bytes, expect);
-      if (!result?.ok) throw new Error('The note changed meanwhile; try again');
+      if (!result?.ok) throw new Error(result?.busy ? 'The note has unsaved edits; try again in a moment' : 'The note changed meanwhile; try again');
       this.changed = new Set([path]);
     } else if (choice === 'both') {
-      const taken = new Set((await this.io.list()).map((entry) => syncKey(entry.path)));
-      const slash = path.lastIndexOf('/');
-      const dot = path.lastIndexOf('.');
-      const stem = dot > slash ? path.slice(0, dot) : path;
-      const ext = dot > slash ? path.slice(dot) : '';
-      let target = `${stem} (conflict)${ext}`;
-      for (let n = 2; taken.has(syncKey(target)); n += 1) target = `${stem} (conflict ${n})${ext}`;
-      // A copy is a note of its own: a new id, so the two don't collide.
-      let copy = theirs.text;
-      if (isNote(path)) {
-        const { meta, content, hasHeader } = parseNoteFile(copy);
-        if (hasHeader) copy = encodeNoteFile({ ...meta, id: newNoteId() }, content);
-      }
-      const result = await this.io.write(target, utf8(copy), null);
-      if (!result?.ok) throw new Error('Couldn’t save the other version');
-      this.changed = new Set([target]);
+      this.changed = new Set([await this.keepCopy(path, theirs.text)]);
     }
-    // Agreed with the other device's version: whatever the file holds now
-    // is a change over it, pushed by the next sync.
-    state.base[key] = { path, hash: theirs.hash, rev: theirs.rev };
+    // Agreed with the other device's version (or, when the other version
+    // never was on the server, with the server's): whatever the file holds
+    // now is a change over it, pushed by the next sync.
+    const remote = state.remote[key];
+    if (!theirs.local) state.base[key] = { path, hash: theirs.hash, rev: theirs.rev };
+    else if (remote) state.base[key] = { path, hash: contentOf(remote), rev: remote.rev };
+    else delete state.base[key];
     delete state.conflicts[key];
     await this.saveState();
   }

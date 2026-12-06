@@ -248,3 +248,25 @@ export function hasConflictMarkers(text) {
   const lines = String(text ?? '').split(/\r?\n/);
   return lines.some((line) => line.startsWith('<<<<<<< ')) && lines.includes(MARKERS.sep) && lines.some((line) => line.startsWith('>>>>>>> '));
 }
+
+// The smallest single edit that turns `a` into `b`: { from, to, insert }
+// (what lies before and after it is the same in both). For an editor, so a
+// change made elsewhere doesn't move the caret when it's outside the edit.
+export function textChange(a, b) {
+  let from = 0;
+  const max = Math.min(a.length, b.length);
+  while (from < max && a.charCodeAt(from) === b.charCodeAt(from)) from += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > from && endB > from && a.charCodeAt(endA - 1) === b.charCodeAt(endB - 1)) {
+    endA -= 1;
+    endB -= 1;
+  }
+  // Never split a surrogate pair.
+  if (from > 0 && /[\uD800-\uDBFF]/.test(a[from - 1] || '')) from -= 1;
+  if (endA < a.length && /[\uDC00-\uDFFF]/.test(a[endA] || '')) {
+    endA += 1;
+    endB += 1;
+  }
+  return { from, to: endA, insert: b.slice(from, endB) };
+}

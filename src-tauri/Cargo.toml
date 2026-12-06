@@ -35,6 +35,8 @@ tower = "0.5"
 getrandom = "0.3"
 base64 = "0.22"
 sha2 = "0.10"
+# Sync (src/sync.rs): the server, hosted on this device on request.
+quicknote-sync = { path = "../server" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util"] }

@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { VaultStore } from '../state/vaultStore.js';
 import { backend } from '../lib/backend.js';
 import { loadWorkspace, saveWorkspace } from '../lib/settings.js';
-import { joinPath, baseName, parentPath } from '../lib/noteFile.js';
+import { joinPath, baseName, encodeNoteFile, noteLocation, parentPath } from '../lib/noteFile.js';
 import { linkTextFor, noteLinkSuggestions } from '../lib/noteLinks.js';
 import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
@@ -23,6 +23,8 @@ import NoteView from './NoteView.jsx';
 import Sidebar, { draggedItem } from './Sidebar.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import Settings from './Settings.jsx';
+import ConflictResolver from './ConflictResolver.jsx';
+import { syncManager } from '../lib/sync/manager.js';
 import { promptDialog } from './Dialog.jsx';
 import { createPaletteSource } from './paletteCommands.js';
 
@@ -41,7 +43,7 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 4); // close to --ease-out
 const filesLimit = () => Math.max(FILES_MIN, Math.min(FILES_MAX, window.innerWidth - NOTES_MIN));
 const clampFiles = (width) => Math.round(Math.max(FILES_MIN, Math.min(filesLimit(), width)));
 
-export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady }) {
+export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady, openSettingsAt = null, onSettingsOpened }) {
   const store = useMemo(() => new VaultStore(vault), [vault.id]);
   useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.version);
   const [loaded, setLoaded] = useState(false);
@@ -49,6 +51,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const [recent, setRecent] = useState([]);
   const [palette, setPalette] = useState(null); // { pages }
   const [settingsOpen, setSettingsOpen] = useState(null); // section
+  const [resolving, setResolving] = useState(null); // vault id whose sync conflicts are shown
   const [, setDockTick] = useState(0);
   const bump = useCallback(() => setDockTick((n) => n + 1), []);
 
@@ -286,6 +289,41 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       flushPending();
       store.flush();
     };
+  }, [store]);
+
+  // Sync: this vault syncs through its store (saves are flushed first, and
+  // a save brings a sync). A conflict found in it is announced.
+  useEffect(() => {
+    if (!loaded || scratchMode) return undefined;
+    const detach = syncManager.attach(vault.id, store, async () => {
+      flushPending();
+      await store.flush();
+    });
+    const unlisten = syncManager.onConflict((vaultId, conflict) => {
+      if (vaultId !== vault.id) return;
+      toast(`Sync conflict in “${noteLocation(conflict.path).title}”`, {
+        duration: 10000,
+        action: { label: 'Resolve', run: () => openResolver(vault.id) }
+      });
+    });
+    return () => {
+      detach();
+      unlisten();
+    };
+  }, [store, loaded, scratchMode]);
+
+  // Onboarding's "Set up sync" opens its settings once the vault is up.
+  useEffect(() => {
+    if (!loaded || !openSettingsAt) return;
+    setSettingsOpen(openSettingsAt);
+    onSettingsOpened?.();
+  }, [loaded, openSettingsAt]);
+
+  const openResolver = useCallback(async (vaultId = vault.id) => {
+    flushPending();
+    await store.flush().catch(() => {});
+    setSettingsOpen(null);
+    setResolving(vaultId);
   }, [store]);
 
   // Changes made outside Quicknote, picked up when the window comes back.
@@ -957,6 +995,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     switchVault: (id) => app.openVault(id),
     addVault: () => app.addVault(),
     openSettings: (section = 'appearance') => setSettingsOpen(section),
+    resolveConflicts: (vaultId) => openResolver(vaultId),
     openGraph: () => togglePanel('graph'),
     togglePanel,
     toggleFiles: () => setFilesOpen(!filesShown()),
@@ -1026,6 +1065,12 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       return null;
     };
     return {
+      // The editor kept typing that clashed with a change from outside:
+      // that change is kept (a sync conflict, or a note of its own).
+      keepOtherVersion(noteId, content) {
+        const note = s().get(noteId);
+        if (note) s().keepOtherVersion({ path: note.path, base: '', ours: '', theirs: encodeNoteFile(note, content) });
+      },
       openLink(target, options = {}) {
         const found = s().resolve(target);
         if (found) a().open(found.id, { focus: true, where: options.newTab ? 'tab' : undefined });
@@ -1320,7 +1365,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
           vaults={vaults}
           currentVaultId={vault.id}
           vaultActions={app.vaultActions}
+          onResolveConflicts={(vaultId) => openResolver(vaultId)}
           onClose={() => setSettingsOpen(null)}
+        />
+      )}
+      {resolving && (
+        <ConflictResolver
+          vaultId={resolving}
+          vaultName={vaults.find((item) => item.id === resolving)?.name}
+          onClose={() => setResolving(null)}
         />
       )}
       <input

@@ -46,7 +46,7 @@ export async function startServer({ dataDir, port = 0, key = KEY, args = [] } = 
     dataDir: data,
     output: () => output,
     async stop() {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       const exited = new Promise((resolve) => child.on('exit', resolve));
       child.kill('SIGKILL');
       await exited;

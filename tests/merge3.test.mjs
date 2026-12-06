@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffBlocks, diffLines, hasConflictMarkers, MARKERS, merge3, splitLines } from '../src/lib/merge3.js';
+import { diffBlocks, diffLines, hasConflictMarkers, MARKERS, merge3, splitLines, textChange } from '../src/lib/merge3.js';
 
 const lines = (...items) => items.map((item) => `${item}\n`).join('');
 
@@ -202,4 +202,15 @@ test('hasConflictMarkers needs all three markers', () => {
   assert.equal(hasConflictMarkers('<<<<<<< x\n'), false);
   assert.equal(hasConflictMarkers(`${MARKERS.ours}\na\n${MARKERS.sep}\nb\n${MARKERS.theirs}\n`), true);
   assert.equal(hasConflictMarkers('a\r\n<<<<<<< This device\r\n=======\r\n>>>>>>> Other device\r\n'), true);
+});
+
+test('textChange is the smallest single edit', () => {
+  const apply = (a, { from, to, insert }) => a.slice(0, from) + insert + a.slice(to);
+  for (const [a, b] of [['hello world', 'hello brave world'], ['abc', 'abc'], ['', 'x'], ['x', ''], ['aaa', 'aa'], ['line 1\nline 2\n', 'line 1\nline two\nline 3\n'], ['a😀b', 'a😁b']]) {
+    const change = textChange(a, b);
+    assert.equal(apply(a, change), b);
+  }
+  assert.deepEqual(textChange('hello world', 'hello brave world'), { from: 6, to: 6, insert: 'brave ' });
+  // Emoji differing in the low surrogate: the whole pair is replaced.
+  assert.deepEqual(textChange('a😀b', 'a😁b'), { from: 1, to: 3, insert: '😁' });
 });

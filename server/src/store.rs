@@ -140,7 +140,7 @@ const RECORD_COLUMNS: &str = "path, hash, size, rev, deleted, device, device_nam
 
 pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    getrandom::getrandom(&mut buf).expect("the system has no random source");
+    getrandom::fill(&mut buf).expect("the system has no random source");
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 

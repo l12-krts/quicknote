@@ -4,7 +4,7 @@
 //
 // The access key comes from QUICKNOTE_SYNC_KEY, or from <dir>/access-key,
 // which is created (and the key printed, once) on the first run.
-use quicknote_sync::{key_path, load_or_create_key, Config, Server, DEFAULT_MAX_FILE_MB, DEFAULT_PORT, DEFAULT_RETENTION_DAYS, MIN_KEY_LENGTH};
+use quicknote_sync::{key_path, load_or_create_key, Config, Server, StartError, DEFAULT_MAX_FILE_MB, DEFAULT_PORT, DEFAULT_RETENTION_DAYS, MIN_KEY_LENGTH};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -114,6 +114,10 @@ async fn main() -> ExitCode {
     config.trust_proxy = args.trust_proxy;
     let server = match Server::bind(config).await {
         Ok(server) => server,
+        Err(StartError::Listen(error)) => {
+            eprintln!("Can't listen on {}:{}: {error}", args.bind, args.port);
+            return ExitCode::FAILURE;
+        }
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;

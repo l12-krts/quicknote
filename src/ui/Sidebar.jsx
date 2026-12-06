@@ -10,6 +10,7 @@ import { showMenu } from './Menu.jsx';
 import Keys from './Keys.jsx';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
 import VaultIcon, { vaultIconComponent } from './VaultIcon.jsx';
+import SyncIndicator from './SyncIndicator.jsx';
 import {
   IconChevronRight,
   IconChevrons,
@@ -642,6 +643,7 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
           <IconGraph />
         </button>
         <span className="sidebar-count">{noteCount} {noteCount === 1 ? 'note' : 'notes'}</span>
+        <SyncIndicator vaultId={vault.id} onSettings={() => actions.openSettings('sync')} onResolve={() => actions.resolveConflicts()} />
         <button type="button" className="icon-button" aria-label="Settings" data-tip="Settings" data-tip-key={keyLabel(SHORTCUTS.settings)} onClick={() => actions.openSettings()}>
           <IconSettings />
         </button>

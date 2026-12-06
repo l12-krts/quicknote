@@ -363,3 +363,83 @@ test('a conflict marker never reaches a file by itself', async () => {
   await b.sync();
   assert.ok(!(await b.vault.text('Q.md')).includes(MARKERS.ours));
 });
+
+// Random offline work on three devices, many rounds: afterwards every device
+// has the same files, and every line ever written is still somewhere (in a
+// note, or in a trash when its note was deleted) unless a device replaced
+// that very line on purpose. QN_SYNC_SEED picks another sequence.
+test('random offline edits on three devices: converge, lose nothing', async () => {
+  let seed = Number(process.env.QN_SYNC_SEED) || 20261206;
+  const rand = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const all = await devices('A', 'B', 'C');
+  const [a] = all;
+  let token = 0;
+  const written = new Set();
+  const replaced = new Set();
+  const fresh = (who) => {
+    const row = `${who}-${(token += 1)}`;
+    written.add(row);
+    return row;
+  };
+  let names = 0;
+  const name = (who) => `${who}${(names += 1)}`;
+  for (let i = 0; i < 5; i += 1) await a.vault.put(`n${i}.md`, note(`n-${i}`, lines(...Array.from({ length: 6 }, () => fresh('seed')))));
+  await settle(...all);
+
+  for (let round = 0; round < 8; round += 1) {
+    for (const device of all) device.online = rand(3) !== 0;
+    for (const device of all) {
+      for (let op = rand(3) + 1; op > 0; op -= 1) {
+        const files = Object.keys(await device.files()).filter((path) => path.endsWith('.md'));
+        const path = files[rand(Math.max(1, files.length))];
+        const kind = files.length ? rand(10) : 9;
+        if (kind < 5) {
+          const { meta, content } = parseNoteFile(await device.vault.text(path));
+          const rows = content.split('\n').filter(Boolean);
+          const at = rand(rows.length + 1);
+          if (rows[at]) replaced.add(rows[at]);
+          rows[at] = fresh(device.name);
+          await device.vault.put(path, note(meta.id, lines(...rows.filter(Boolean))));
+        } else if (kind < 7) {
+          const { meta, content } = parseNoteFile(await device.vault.text(path));
+          await device.vault.put(path, note(meta.id, `${content}${fresh(device.name)}\n`));
+        } else if (kind === 7) {
+          await device.vault.trash(path);
+        } else if (kind === 8) {
+          await device.vault.rename(path, `r${name(device.name)}.md`);
+        } else {
+          await device.vault.put(`new-${name(device.name)}.md`, note(`n-new-${names}`, lines(fresh(device.name))));
+        }
+      }
+      if (device.online) await device.sync();
+    }
+  }
+
+  for (const device of all) device.online = true;
+  for (let pass = 0; pass < 6; pass += 1) {
+    await settle(...all);
+    // Settle conflicts by keeping both texts, line by line.
+    let open = 0;
+    for (const device of all) {
+      for (const conflict of device.conflicts) {
+        open += 1;
+        const mine = parseNoteFile((await device.vault.text(conflict.path)) || '');
+        const theirs = parseNoteFile(conflict.theirs.text);
+        const rows = [...new Set([...mine.content.split('\n'), ...theirs.content.split('\n')].filter(Boolean))];
+        await device.engine.resolve(conflict.key, 'text', note(mine.meta.id || theirs.meta.id, lines(...rows)));
+      }
+    }
+    if (!open) break;
+  }
+  await settle(...all);
+  const files = await assertSame(...all);
+  const found = new Set();
+  for (const text of Object.values(files)) for (const row of parseNoteFile(text).content.split('\n')) found.add(row);
+  for (const device of all) for (const item of await device.vault.trashed()) for (const row of parseNoteFile(item.text).content.split('\n')) found.add(row);
+  const lost = [...written].filter((row) => !replaced.has(row) && !found.has(row));
+  assert.deepEqual(lost, []);
+  for (const device of all) assert.equal(device.conflicts.length, 0);
+});

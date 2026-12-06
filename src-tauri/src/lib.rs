@@ -1,4 +1,5 @@
 mod mcp;
+mod sync;
 mod vault;
 
 use serde::Serialize;
@@ -52,7 +53,7 @@ fn quit_app(app: AppHandle) {
 
 // ---- App configuration (settings, themes, workspace) ---------------------------
 
-const CONFIG_FILES: &[&str] = &["settings.json", "themes.json", "workspace.json"];
+const CONFIG_FILES: &[&str] = &["settings.json", "themes.json", "workspace.json", "sync.json"];
 
 fn config_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     if !CONFIG_FILES.contains(&name) {
@@ -274,6 +275,7 @@ pub fn run() {
         .manage(PendingScratchpad::default())
         .manage(VaultState::default())
         .manage(mcp::McpState::default())
+        .manage(sync::SyncHostState::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let registry = vault::load_registry(&handle);
@@ -286,6 +288,7 @@ pub fn run() {
                 }
             }
             mcp::start_at_launch(&handle);
+            sync::start_at_launch(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -322,7 +325,17 @@ pub fn run() {
             vault::vault_pick_icon,
             mcp::mcp_get,
             mcp::mcp_update,
-            mcp::mcp_regenerate_key
+            mcp::mcp_regenerate_key,
+            sync::sync_read_file,
+            sync::sync_hash_files,
+            sync::sync_write_file,
+            sync::sync_remove_file,
+            sync::sync_move_file,
+            sync::sync_state_read,
+            sync::sync_state_write,
+            sync::sync_state_remove,
+            sync::sync_host_get,
+            sync::sync_host_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

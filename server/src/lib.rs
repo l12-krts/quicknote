@@ -66,15 +66,33 @@ pub struct Server {
     state: Arc<api::AppState>,
 }
 
-impl Server {
-    pub async fn bind(config: Config) -> Result<Server, String> {
-        if config.key.len() < MIN_KEY_LENGTH {
-            return Err(format!("The access key must be at least {MIN_KEY_LENGTH} characters"));
+// Why a server couldn't start.
+#[derive(Debug)]
+pub enum StartError {
+    // The key is too short.
+    Key(String),
+    // The data folder can't be used.
+    Data(String),
+    // The address can't be listened on (in use, not allowed, …).
+    Listen(std::io::Error),
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartError::Key(message) | StartError::Data(message) => write!(f, "{message}"),
+            StartError::Listen(error) => write!(f, "Can't listen there: {error}"),
         }
-        let store = store::Store::open(&config.data_dir).map_err(|e| format!("Can't open the data folder: {e}"))?;
-        let listener = TcpListener::bind((config.bind, config.port))
-            .await
-            .map_err(|e| format!("Can't listen on {}:{}: {e}", config.bind, config.port))?;
+    }
+}
+
+impl Server {
+    pub async fn bind(config: Config) -> Result<Server, StartError> {
+        if config.key.len() < MIN_KEY_LENGTH {
+            return Err(StartError::Key(format!("The access key must be at least {MIN_KEY_LENGTH} characters")));
+        }
+        let store = store::Store::open(&config.data_dir).map_err(|e| StartError::Data(format!("Can't open the data folder: {e}")))?;
+        let listener = TcpListener::bind((config.bind, config.port)).await.map_err(StartError::Listen)?;
         let state = Arc::new(api::AppState::new(store, config.key, config.max_file_size, config.retention_days, config.trust_proxy));
         Ok(Server { listener, state })
     }

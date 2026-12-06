@@ -19,7 +19,7 @@ const MAX_TRACKED: usize = 10_000;
 // 32 random bytes, base64url without padding (43 characters).
 pub fn generate_key() -> String {
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).expect("the system has no random source");
+    getrandom::fill(&mut bytes).expect("the system has no random source");
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(43);
     let mut buffer = 0u32;
