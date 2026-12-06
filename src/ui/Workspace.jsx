@@ -298,6 +298,39 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     return () => window.removeEventListener('focus', onFocus);
   }, [store]);
 
+  // Changes an agent made through the MCP server (Settings → Agents), shown
+  // at once. A burst of them is one refresh at a time, plus one after.
+  useEffect(() => {
+    let alive = true;
+    let unlisten = null;
+    let running = false;
+    let again = false;
+    const refresh = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      flushPending();
+      await store.refresh().catch(() => {});
+      running = false;
+      if (again && alive) {
+        again = false;
+        refresh();
+      }
+    };
+    backend.onVaultChanged?.((change) => {
+      if (change?.vault === store.vault.id) refresh();
+    })?.then?.((fn) => {
+      if (alive) unlisten = fn;
+      else fn?.();
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, [store]);
+
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
   const persist = useCallback(() => {

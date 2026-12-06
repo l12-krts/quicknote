@@ -1,3 +1,4 @@
+mod mcp;
 mod vault;
 
 use serde::Serialize;
@@ -272,6 +273,7 @@ pub fn run() {
         })
         .manage(PendingScratchpad::default())
         .manage(VaultState::default())
+        .manage(mcp::McpState::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let registry = vault::load_registry(&handle);
@@ -283,6 +285,7 @@ pub fn run() {
                     *current = registry;
                 }
             }
+            mcp::start_at_launch(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -316,7 +319,10 @@ pub fn run() {
             vault::vault_open,
             vault::vault_reveal,
             vault::vault_import_files,
-            vault::vault_pick_icon
+            vault::vault_pick_icon,
+            mcp::mcp_get,
+            mcp::mcp_update,
+            mcp::mcp_regenerate_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -86,5 +86,7 @@ export {
   TbListTree as IconOutline,
   TbAppWindow as IconNewTab,
   TbClipboardText as IconCopyNote,
-  TbDragDrop as IconDragNote
+  TbDragDrop as IconDragNote,
+  TbRobot as IconAgent,
+  TbEyeOff as IconHide
 } from 'react-icons/tb';
