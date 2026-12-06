@@ -455,6 +455,24 @@ pub async fn vault_exists(state: State<'_, VaultState>, id: String, path: String
     Ok(target.exists())
 }
 
+// `a` and `b` are one file (`a.md` and `A.md` on a file system that ignores
+// case). Where case counts (Linux) they can be two, and a rename from one to
+// the other would replace it.
+#[cfg(unix)]
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+// Windows ignores case (std can't compare file ids there yet).
+#[cfg(not(unix))]
+fn same_file(_: &Path, _: &Path) -> bool {
+    true
+}
+
 // Move or rename a file or folder inside `root`. Refuses to replace anything,
 // except a change of letter case only (same file on Windows / macOS).
 pub(crate) fn move_within(root: &Path, from: &str, to: &str) -> Result<(), String> {
@@ -464,7 +482,7 @@ pub(crate) fn move_within(root: &Path, from: &str, to: &str) -> Result<(), Strin
         return Err("Nothing to move".to_string());
     }
     let case_only = from.to_lowercase() == to.to_lowercase();
-    if target.exists() && !case_only {
+    if target.exists() && !(case_only && same_file(&source, &target)) {
         return Err("Something with that name already exists".to_string());
     }
     if source.is_dir() && target.starts_with(&source) && !case_only {
@@ -692,6 +710,26 @@ mod tests {
         assert_eq!(unique_path(&base.join("a.png")), base.join("a 1.png"));
         assert_eq!(unique_path(&base.join("b.png")), base.join("b.png"));
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn case_renames_never_replace_another_file() {
+        let root = std::env::temp_dir().join(format!("qn-case-{}", now_millis()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "small a").unwrap();
+        fs::write(root.join("A.md"), "big A").unwrap();
+        // Two files where case counts: the rename is refused, both stay.
+        if fs::read(root.join("a.md")).unwrap() != fs::read(root.join("A.md")).unwrap() {
+            assert!(move_within(&root, "a.md", "A.md").is_err());
+            assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "big A");
+            assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "small a");
+        }
+        // One file in another case is still renamed.
+        fs::write(root.join("b.md"), "b").unwrap();
+        move_within(&root, "b.md", "B.md").unwrap();
+        assert!(fs::read_dir(&root).unwrap().flatten().any(|e| e.file_name() == "B.md"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

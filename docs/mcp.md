@@ -125,13 +125,18 @@ metadata comment (a new `n-…` id, created and updated times). Only `.md` files
 - **Key in URL** puts the key into addresses, which end up in logs and histories (the tunnel's,
   the client's). Leave it off unless a client needs it.
 - **Lockouts.** Ten wrong keys from one address within ten minutes lock that address out for a
-  minute, doubling each time up to an hour. All requests together are also capped (about 20 a
-  second).
+  minute, doubling each time up to an hour. Requests with the right key are never locked out,
+  and are capped (about 20 a second) apart from requests without it, so a stranger can't lock
+  your agents out or crowd them out by sending wrong keys, whatever address they claim.
 - **No browsers.** Requests carrying an `Origin` header (web pages) are refused, which stops DNS
   rebinding attacks; there are no CORS headers.
-- **Limits.** Requests up to 4 MiB, notes up to 2 MiB; slow or idle connections are dropped.
+- **Limits.** Requests up to 4 MiB, notes up to 2 MiB; slow or idle connections are dropped, and
+  a request without the key closes its connection.
 - **Inside the vault.** Paths can't use `..`, absolute paths, symlinks, hidden folders or
-  `.trash`. Errors show vault paths, never where the vault is on disk.
+  `.trash` (by any name the file system knows them by). Errors show vault paths, never where the
+  vault is on disk.
+- **Unshared vaults stay unshared**, even one whose folder is inside a shared vault's folder:
+  agents can't list, read, search or change it, nor move or delete a folder holding it.
 - **Nothing is erased.** Deletes move to the vault's `.trash`, where you can restore them.
 - **Read-only** is enforced by the server, not just hidden from the client.
 - Nothing about requests (keys, note contents) is logged.
