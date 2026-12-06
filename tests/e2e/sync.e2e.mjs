@@ -70,7 +70,7 @@ async function device(query) {
 async function connect(page) {
   await page.locator('.settings-nav-item', { hasText: 'Sync' }).click();
   await page.getByRole('switch', { name: 'Sync', exact: true }).click();
-  await page.getByLabel('Server address').fill(server.url);
+  await page.getByLabel('Server address', { exact: true }).fill(server.url);
   await page.getByLabel('Access key', { exact: true }).fill(KEY);
   await page.getByRole('button', { name: 'Test connection' }).click();
   await page.locator('.badge', { hasText: 'Connected' }).waitFor();
