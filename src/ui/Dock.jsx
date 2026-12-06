@@ -27,6 +27,29 @@ const TOOL_ICONS = {
 
 export const isNotePanel = (panel) => Boolean(panel?.id?.startsWith('note-'));
 
+// Panels render in overlays that dockview moves over their group a frame
+// after each layout. This puts the visible ones over their group now, as
+// dockview is about to, so the dock can be measured in the frame it was
+// laid out (see slideFiles in Workspace.jsx).
+export function placeOverlays(api) {
+  const places = [];
+  for (const panel of api?.panels || []) {
+    const overlay = panel.view?.content?.element?.parentElement;
+    const target = panel.group?.element?.querySelector(':scope > .dv-content-container');
+    if (!panel.api.isVisible || !target || !overlay?.classList.contains('dv-render-overlay') || !overlay.parentElement) continue;
+    const box = target.getBoundingClientRect();
+    const root = overlay.parentElement.getBoundingClientRect();
+    if (box.width && box.height) places.push([overlay, box, root]);
+  }
+  // All read, then all written: one layout.
+  for (const [overlay, box, root] of places) {
+    overlay.style.left = `${box.left - root.left}px`;
+    overlay.style.top = `${box.top - root.top}px`;
+    overlay.style.width = `${box.width}px`;
+    overlay.style.height = `${box.height}px`;
+  }
+}
+
 // ---- Panels ---------------------------------------------------------------------
 
 function NotePanel({ params, api }) {
