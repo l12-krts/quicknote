@@ -395,6 +395,8 @@ pub async fn vault_write_text(state: State<'_, VaultState>, id: String, path: St
     if file.is_dir() {
         return Err("A folder has that name".to_string());
     }
+    // Never in the middle of a sync write's check-then-write (sync.rs).
+    let _guard = crate::sync::write_lock();
     write_atomic(&file, text.as_bytes())?;
     Ok(fs::metadata(&file).map(|m| mtime_of(&m)).unwrap_or(0))
 }

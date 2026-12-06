@@ -4,6 +4,7 @@
 // (`npm run dev`, UI tests), so every screen can be developed and checked
 // without the desktop shell.
 import { joinPath, pathKey } from './noteFile.js';
+import { sha256Hex } from './sync/hash.js';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -69,6 +70,23 @@ const tauriBackend = {
   mcpGet: () => invoke('mcp_get'),
   mcpUpdate: (patch) => invoke('mcp_update', { patch }),
   mcpRegenerateKey: () => invoke('mcp_regenerate_key'),
+
+  // Sync (src/lib/sync, src-tauri/src/sync.rs). Writes, deletes and moves
+  // name the content they expect to find (a hash, or null for nothing) and
+  // resolve to { ok: false } when the file holds something else.
+  syncReadFile: async (id, path) => new Uint8Array(await invoke('sync_read_file', { id, path })),
+  syncHashFiles: (id, paths) => invoke('sync_hash_files', { id, paths }),
+  syncWriteFile: (id, path, bytes, expect) => invoke('sync_write_file', bytes, {
+    headers: { 'x-vault': encodeURIComponent(id), 'x-path': encodeURIComponent(path), 'x-expect': expect || '' }
+  }),
+  syncRemoveFile: (id, path, expect) => invoke('sync_remove_file', { id, path, expect }),
+  syncMoveFile: (id, from, to, expect) => invoke('sync_move_file', { id, from, to, expect }),
+  syncStateRead: (name) => invoke('sync_state_read', { name }),
+  syncStateWrite: (name, text) => invoke('sync_state_write', { name, text }),
+  syncStateRemove: (name) => invoke('sync_state_remove', { name }),
+  // Hosting a sync server here: { config: { enabled, port, lan }, status, key }.
+  syncHostGet: () => invoke('sync_host_get'),
+  syncHostUpdate: (patch) => invoke('sync_host_update', { patch }),
 
   async assetUrl(root, path) {
     const { convertFileSrc } = await tauriCore();
@@ -160,7 +178,13 @@ const mockFiles = (id) => {
   state.files[id] ||= {};
   return state.files[id];
 };
-const now = () => Date.now();
+// Strictly increasing, so two writes in one millisecond still differ in time
+// (sync notices changes by size and time).
+let lastNow = 0;
+const now = () => {
+  lastNow = Math.max(Date.now(), lastNow + 1);
+  return lastNow;
+};
 
 // The MCP server can't run in a browser. This stand-in keeps its settings in
 // memory only (the key is a secret: never in localStorage) and "starts" at
@@ -189,6 +213,61 @@ function mockMcpInfo() {
   if (enabled && MOCK_BUSY_PORTS.includes(port)) status = { state: 'error', port, code: 'port-in-use', message: `Port ${port} is in use` };
   else if (enabled) status = { state: 'running', port, code: null, message: null };
   return { config: { ...mockMcp, vaults: [...mockMcp.vaults] }, status };
+}
+
+// A mock file's bytes, and the file for some bytes: text stays text (notes
+// are edited as text), anything else a data URL the preview can show.
+const TEXT_FILE = /\.(md|markdown|txt|csv|json|svg)$/i;
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf' };
+
+function mockBytes(file) {
+  if (typeof file.text === 'string') return new TextEncoder().encode(file.text);
+  const url = file.dataUrl || '';
+  const comma = url.indexOf(',');
+  const data = url.slice(comma + 1);
+  if (url.slice(0, comma).endsWith(';base64')) return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return new TextEncoder().encode(decodeURIComponent(data));
+}
+
+function mockFileFor(path, bytes) {
+  if (TEXT_FILE.test(path)) {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const svg = /\.svg$/i.test(path) ? { dataUrl: `data:image/svg+xml,${encodeURIComponent(text)}` } : {};
+      return { text, ...svg, mtime: now() };
+    } catch {
+      // Not UTF-8 after all: kept as bytes.
+    }
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const ext = path.split('.').pop().toLowerCase();
+  return { dataUrl: `data:${MIME[ext] || 'application/octet-stream'};base64,${btoa(binary)}`, size: bytes.length, mtime: now() };
+}
+
+async function mockHash(id, path) {
+  const files = mockFiles(id);
+  const key = findKey(files, path);
+  if (key === undefined) return null;
+  if (files[key].dir) throw new Error('A folder has that name');
+  return sha256Hex(mockBytes(files[key]));
+}
+
+// No server runs in a browser: the stand-in only keeps its settings and
+// says it runs (in memory).
+let mockHost = null;
+function mockHostInfo() {
+  mockHost ||= { config: { enabled: false, port: 8787, lan: false }, key: null };
+  const { config } = mockHost;
+  if (config.enabled && !mockHost.key) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    mockHost.key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  return {
+    config: { ...config },
+    status: config.enabled ? { state: 'running', port: config.port, message: null } : { state: 'off', port: 0, message: null },
+    key: config.enabled ? mockHost.key : null
+  };
 }
 
 function mockEntries(id) {
@@ -373,6 +452,57 @@ const mockBackend = {
     }
     Object.assign(mockMcp, patch, url != null ? { publicUrl: url } : {});
     return delay(mockMcpInfo());
+  },
+  async syncReadFile(id, path) {
+    const files = mockFiles(id);
+    const key = findKey(files, path);
+    if (key === undefined || files[key].dir) throw new Error(`No such file: ${path}`);
+    return mockBytes(files[key]);
+  },
+  async syncHashFiles(id, paths) {
+    const out = {};
+    for (const path of paths) out[path] = await mockHash(id, path).catch(() => null);
+    return out;
+  },
+  async syncWriteFile(id, path, bytes, expect) {
+    if ((await mockHash(id, path)) !== (expect || null)) return { ok: false };
+    const files = mockFiles(id);
+    const key = findKey(files, path) || path;
+    files[key] = mockFileFor(path, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    persist();
+    return { ok: true, mtime: files[key].mtime };
+  },
+  async syncRemoveFile(id, path, expect) {
+    const hash = await mockHash(id, path);
+    if (hash === null) return { ok: true };
+    if (hash !== (expect || null)) return { ok: false };
+    await mockBackend.trash(id, path);
+    return { ok: true };
+  },
+  async syncMoveFile(id, from, to, expect) {
+    if ((await mockHash(id, from)) !== (expect || null) || findKey(mockFiles(id), to)) return { ok: false };
+    await mockBackend.move(id, from, to);
+    return { ok: true };
+  },
+  syncStateRead: (name) => delay(mockState().syncState?.[name] ?? null),
+  syncStateWrite(name, text) {
+    const state = mockState();
+    state.syncState = { ...state.syncState, [name]: text };
+    persist();
+    return delay(null);
+  },
+  syncStateRemove(name) {
+    const state = mockState();
+    if (state.syncState) delete state.syncState[name];
+    persist();
+    return delay(null);
+  },
+  syncHostGet: () => delay(mockHostInfo()),
+  syncHostUpdate(patch) {
+    mockHostInfo();
+    if (patch.port != null && !(patch.port >= 1024 && patch.port <= 65535)) return Promise.reject(new Error('Choose a port from 1024 to 65535'));
+    Object.assign(mockHost.config, patch);
+    return delay(mockHostInfo());
   },
   mcpRegenerateKey() {
     mockMcpInfo();

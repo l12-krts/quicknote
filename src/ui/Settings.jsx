@@ -54,13 +54,16 @@ import {
   IconImport,
   IconCheck,
   IconUndo,
-  IconWarning
+  IconWarning,
+  IconSync
 } from './icons.js';
+import SyncSettings from './SyncSettings.jsx';
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
   { id: 'editor', label: 'Editor', icon: IconEditor },
   { id: 'vaults', label: 'Vaults', icon: IconSafe },
+  { id: 'sync', label: 'Sync', icon: IconSync },
   { id: 'agents', label: 'Agents', icon: IconAgent },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfo }
@@ -868,6 +871,9 @@ function About() {
   );
 }
 
+// What Settings → Sync builds its rows from.
+const SYNC_PARTS = { Row, CommitInput, useCopy };
+
 const EXIT_MS = 150;
 
 const Nav = memo(function Nav({ section, setSection, vimKeys }) {
@@ -904,7 +910,7 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   );
 });
 
-export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose }) {
+export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose, onResolveConflicts }) {
   const [section, setSection] = useState(initialSection);
   const [leaving, setLeaving] = useState(false);
   const [draft, setDraft] = useState(null);
@@ -982,6 +988,9 @@ export default function Settings({ initialSection = 'appearance', settings, upda
             {section === 'appearance' && <Appearance settings={view} update={change} />}
             {section === 'editor' && <EditorSettings settings={view} update={change} />}
             {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
+            {section === 'sync' && (
+              <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
+            )}
             {section === 'agents' && <Agents vaults={vaults} />}
             {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
             {section === 'about' && <About />}

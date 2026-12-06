@@ -209,6 +209,10 @@ Launch Quicknote with `--scratchpad` (`quicknote.exe --scratchpad` on Windows, `
 
 Only one Quicknote runs at a time. Launching it again brings the window to the front, and `--scratchpad` then opens a new scratchpad there.
 
+## Sync
+
+Settings → **Sync** keeps vaults the same on all your devices through a sync server you run yourself (on its own, in Docker, or inside Quicknote on one of your computers), reached through an HTTPS tunnel such as Tailscale Funnel. Offline edits merge when the device is back; overlapping edits become conflicts you settle side by side. It's off by default. See [docs/sync.md](docs/sync.md).
+
 ## Agents (MCP)
 
 Settings → **Agents** turns on an MCP server, so AI agents such as Claude Code can read, search and change your notes, also from the cloud through an HTTPS tunnel. It's off by default and needs an access key. See [docs/mcp.md](docs/mcp.md).
@@ -219,11 +223,12 @@ See [docs/custom-themes.md](docs/custom-themes.md).
 
 ## Releases
 
-Every push to `main` builds Quicknote on GitHub Actions and publishes a release tagged `v4.0.0-beta.1-build.<n>`. The release has three downloads:
+Every push to `main` builds Quicknote on GitHub Actions and publishes a release tagged `v4.0.0-beta.1-build.<n>`. The release has these downloads:
 
 - the Windows installer (NSIS);
 - a portable Windows `.exe`;
-- a Linux `.AppImage`.
+- a Linux `.AppImage`;
+- the sync server, `quicknote-sync-server`, for Linux (x64) and Windows (x64).
 
 ## Development
 
@@ -259,4 +264,12 @@ Run the Rust tests:
 
 ```bash
 cd src-tauri && cargo test --lib
+cd server && cargo test
+```
+
+Sync against the real server: devices in Node (`test:sync`), and the interface in two browsers with Playwright (`test:e2e`). Both build the server first:
+
+```bash
+npm run test:sync
+npm run test:e2e
 ```

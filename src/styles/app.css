@@ -2861,3 +2861,361 @@ mark {
   place-items: center;
   color: var(--muted);
 }
+
+/* ---- Sync ------------------------------------------------------------------------ */
+
+/* Tones: ok green, busy accent, warn amber, error the danger red. */
+.sync-status,
+.sync-indicator {
+  --sync-ok: color-mix(in srgb, #3fb950 82%, var(--text));
+  --sync-warn: color-mix(in srgb, #d29922 85%, var(--text));
+}
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+.sync-status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.sync-status.is-ok .sync-status-dot { background: var(--sync-ok); }
+.sync-status.is-busy .sync-status-dot { background: var(--accent); }
+.sync-status.is-warn .sync-status-dot { background: var(--sync-warn); }
+.sync-status.is-error .sync-status-dot { background: var(--danger); }
+.sync-status.is-warn .sync-status-label { color: var(--sync-warn); }
+.sync-status.is-error .sync-status-label { color: var(--danger); }
+.sync-status-detail {
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+}
+.sync-status-detail::before {
+  content: "·";
+  margin-right: 6px;
+}
+.sync-url {
+  width: 280px;
+}
+.sync-key {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sync-key-input {
+  width: 220px;
+  margin-right: var(--sp-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.sync-test {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.sync-device {
+  width: 200px;
+}
+.sync-warning {
+  margin-top: var(--sp-2);
+}
+.sync-docs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.sync-docs:hover {
+  text-decoration: underline;
+}
+.sync-docs svg {
+  width: 12px;
+  height: 12px;
+}
+.sync-vaults .vault-item-path {
+  display: flex;
+}
+.badge svg {
+  width: 12px;
+  height: 12px;
+  margin-right: 2px;
+  vertical-align: -2px;
+}
+
+/* The files column's sync button: the cloud's state, a count of conflicts. */
+.sync-indicator {
+  position: relative;
+}
+.sync-indicator.is-ok svg { color: var(--muted); }
+.sync-indicator.is-warn svg { color: var(--sync-warn); }
+.sync-indicator.is-error svg { color: var(--danger); }
+.sync-indicator.is-syncing svg {
+  color: var(--accent);
+  animation: qn-sync-pulse 1.4s ease-in-out infinite;
+}
+@keyframes qn-sync-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+:root[data-motion="reduced"] .sync-indicator.is-syncing svg {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-indicator.is-syncing svg {
+    animation: none;
+  }
+}
+.sync-indicator-count {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--sync-warn);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: #1b1300;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The conflict resolver: the settings panel's frame, conflicts at the left. */
+.resolver {
+  --diff-ours: color-mix(in srgb, var(--accent) 70%, var(--text));
+  --diff-theirs: color-mix(in srgb, #d29922 85%, var(--text));
+  width: min(1040px, 100%);
+  height: min(680px, 100%);
+}
+.resolver-list {
+  width: 236px;
+  overflow-y: auto;
+}
+.settings-nav-item.resolver-item {
+  align-items: flex-start;
+  height: auto;
+  min-height: 44px;
+  padding: var(--sp-2);
+}
+.resolver-item svg {
+  flex: none;
+  margin-top: 2px;
+}
+.resolver-item-text {
+  display: grid;
+  min-width: 0;
+}
+.resolver-item-title,
+.resolver-item-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resolver-item-meta {
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.resolver-empty {
+  margin: 0;
+  padding: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.resolver-detail {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--sp-6) var(--sp-4) var(--sp-8);
+}
+.resolver-detail-header {
+  margin-bottom: var(--sp-3);
+}
+.resolver-detail-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.resolver-detail-path {
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+.resolver-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.resolver-column-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.resolver-column-label::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--diff-ours);
+}
+.resolver-column-label.is-theirs::before {
+  background: var(--diff-theirs);
+}
+.resolver-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.diff {
+  min-width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+.diff-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.diff-cell {
+  min-width: 0;
+  padding: 0 var(--sp-3);
+}
+.diff-cell + .diff-cell {
+  border-left: 1px solid var(--line);
+}
+.diff-row:first-child .diff-cell {
+  padding-top: var(--sp-2);
+}
+.diff-row:last-child .diff-cell {
+  padding-bottom: var(--sp-2);
+}
+.diff-line {
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.diff-cell.is-ours {
+  background: color-mix(in srgb, var(--diff-ours) 12%, transparent);
+  box-shadow: inset 2px 0 var(--diff-ours);
+}
+.diff-cell.is-theirs {
+  background: color-mix(in srgb, var(--diff-theirs) 12%, transparent);
+  box-shadow: inset 2px 0 var(--diff-theirs);
+}
+.diff-line.is-ours,
+.diff-line.is-theirs {
+  color: var(--text);
+}
+.diff-line.is-empty {
+  min-height: 1.6em;
+}
+.diff-fold {
+  margin: 2px 0;
+  color: var(--faint);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+}
+.resolver-edit {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.resolver-textarea {
+  flex: 1;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  resize: none;
+}
+.resolver-textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+.resolver-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-top: var(--sp-4);
+}
+.resolver-actions-spacer {
+  flex: 1;
+}
+.resolver-hint {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* Onboarding: the sync step's two devices and a server between them. */
+.onboarding-sync-art {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  color: var(--muted);
+}
+.onboarding-sync-device,
+.onboarding-sync-hub {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.onboarding-sync-hub {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+.onboarding-sync-device svg,
+.onboarding-sync-hub svg {
+  width: 22px;
+  height: 22px;
+}
+.onboarding-sync-line {
+  width: 36px;
+  border-top: 1.5px dashed var(--border);
+}
+.onboarding-points {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-soft);
+}
+.onboarding-points li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.onboarding-points svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}

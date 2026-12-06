@@ -1,0 +1,34 @@
+[package]
+name = "quicknote-sync"
+version = "4.0.0-beta.1"
+description = "Self-hosted sync server for Quicknote"
+license = "MIT"
+authors = ["lab.krts"]
+edition = "2021"
+
+[lib]
+name = "quicknote_sync"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quicknote-sync-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util", "signal"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.3"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+futures-util = { version = "0.3", default-features = false }

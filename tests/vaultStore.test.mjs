@@ -28,3 +28,66 @@ test('refresh keeps a note that was renamed or moved outside the app', async () 
   await store.refresh();
   assert.equal(store.get('n-other'), null);
 });
+
+test('refresh merges a change on disk into unsaved edits', async () => {
+  const vault = { id: 'vmerge', name: 'Merge', path: '/merge' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-m')}one\ntwo\nthree\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  // Typed here, not saved yet.
+  store.updateContent('n-m', 'ONE\ntwo\nthree\n');
+  assert.ok(store.hasUnsaved('n-m'));
+  // Meanwhile another device's change lands on disk (other lines).
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-m')}one\ntwo\nthree\nfour\n`);
+  await store.refresh();
+  assert.equal(store.get('n-m').content, 'ONE\ntwo\nthree\nfour\n');
+  await store.flush();
+  assert.match(await backend.readText(vault.id, 'Plan.md'), /ONE\ntwo\nthree\nfour\n$/);
+});
+
+test('refresh keeps the user’s text when the change on disk clashes', async () => {
+  const vault = { id: 'vclash', name: 'Clash', path: '/clash' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-c')}line\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  const conflicts = [];
+  store.onConflict = async (conflict) => conflicts.push(conflict);
+  store.updateContent('n-c', 'mine\n');
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-c')}theirs\n`);
+  await store.refresh();
+  assert.equal(store.get('n-c').content, 'mine\n');
+  assert.equal(conflicts.length, 1);
+  assert.match(conflicts[0].theirs, /theirs\n$/);
+  assert.match(conflicts[0].ours, /mine\n$/);
+  assert.match(conflicts[0].base, /line\n$/);
+});
+
+test('without sync, a clashing change on disk is kept as a note of its own', async () => {
+  const vault = { id: 'vcopy', name: 'Copy', path: '/copy' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-p')}line\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  store.updateContent('n-p', 'mine\n');
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-p')}theirs\n`);
+  await store.refresh();
+  await store.flush();
+  const copy = store.list.find((note) => note.title === 'Plan (conflict)');
+  assert.equal(copy?.content, 'theirs\n');
+  assert.notEqual(copy.id, 'n-p');
+  assert.equal(store.get('n-p').content, 'mine\n');
+  assert.match(await backend.readText(vault.id, 'Plan.md'), /mine\n$/);
+});
+
+test('a sync write follows into the open note, merged with unsaved edits', async () => {
+  const vault = { id: 'vadopt', name: 'Adopt', path: '/adopt' };
+  await backend.writeText(vault.id, 'A.md', `${header('n-a')}a\nb\nc\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  await store.exclusive(() => store.adoptDiskText('A.md', `${header('n-a')}a\nb\nC\n`, Date.now()));
+  assert.equal(store.get('n-a').content, 'a\nb\nC\n');
+  assert.equal(store.hasUnsaved('n-a'), false);
+  store.updateContent('n-a', 'A\nb\nC\n');
+  await store.exclusive(() => store.adoptDiskText('A.md', `${header('n-a')}a\nb\nC\nd\n`, Date.now()));
+  assert.equal(store.get('n-a').content, 'A\nb\nC\nd\n');
+  await store.flush();
+});

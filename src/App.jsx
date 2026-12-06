@@ -5,6 +5,7 @@ import { backend } from './lib/backend.js';
 import { applySettings, loadSettings, saveSettings } from './lib/settings.js';
 import { applyTheme, resolveTheme } from './lib/themes.js';
 import { toast } from './lib/toast.js';
+import { syncManager } from './lib/sync/manager.js';
 import Workspace from './ui/Workspace.jsx';
 import Onboarding from './ui/Onboarding.jsx';
 import Toaster from './ui/Toaster.jsx';
@@ -66,6 +67,8 @@ export default function App() {
   const [scratchMode, setScratchMode] = useState(false);
   // The vault on screen while the next one loads underneath (no blank frame).
   const [shown, setShown] = useState(null);
+  // A settings section to open once the vault is up (onboarding's "Set up sync").
+  const [pendingSettings, setPendingSettings] = useState(null);
   const flushRef = useRef(null);
   const scratch = useMemo(createScratchChannel, []);
   const systemDark = useSystemDark();
@@ -101,6 +104,8 @@ export default function App() {
       const scratchLaunch = Boolean(launch?.scratchpad) || new URLSearchParams(location.search).has('scratchpad');
       setScratchMode(scratchLaunch);
       setVaultInfo(info);
+      // Sync starts with the app (it stays off until set up).
+      syncManager.init().catch((error) => console.error('[Sync] Couldn’t start:', error));
       const usable = info.vaults.filter((vault) => vault.exists !== false);
       const last = usable.find((vault) => vault.id === info.last) || usable[0];
       if (!info.vaults.length) {
@@ -218,6 +223,7 @@ export default function App() {
     },
     vaultActions: {
       switchVault: openVault,
+      refreshVaults,
       addVault: () => setMode('new'),
       async relocateVault(id) {
         try {
@@ -269,7 +275,8 @@ export default function App() {
           vaultInfo={vaultInfo}
           settings={settings}
           update={update}
-          onFinish={async (target) => {
+          onFinish={async (target, then) => {
+            if (then) setPendingSettings(then);
             const info = await refreshVaults();
             if (target) openVault(target.id);
             else if (current && info.vaults.some((item) => item.id === current)) setMode(null);
@@ -298,6 +305,8 @@ export default function App() {
                   scratchMode={scratchMode && incoming}
                   onExitScratch={() => setScratchMode(false)}
                   onReady={() => onWorkspaceReady(item.id)}
+                  openSettingsAt={incoming ? pendingSettings : null}
+                  onSettingsOpened={() => setPendingSettings(null)}
                   scratchRequests={scratch}
                 />
               </div>
