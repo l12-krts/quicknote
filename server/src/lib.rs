@@ -1,0 +1,140 @@
+// Quicknote's sync server: keeps vaults (folders of notes) in step across
+// devices. Runs on its own (`quicknote-sync-server`, see main.rs) or inside
+// the desktop app ("Host a sync server on this device").
+//
+//   let server = Server::bind(config).await?;
+//   server.run(shutdown_future).await;
+//
+// See api.rs for the protocol, store.rs for how data is kept and paths.rs for
+// what a client may send.
+pub mod api;
+pub mod auth;
+pub mod paths;
+pub mod store;
+
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+use tower::ServiceExt;
+
+pub use auth::{generate_key, key_path, load_or_create_key, MIN_KEY_LENGTH};
+
+pub const DEFAULT_PORT: u16 = 8787;
+pub const DEFAULT_MAX_FILE_MB: u64 = 100;
+pub const DEFAULT_RETENTION_DAYS: u64 = 60;
+const MAX_CONNECTIONS: usize = 256;
+// A client must send its request headers within this time.
+const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+const GC_EVERY: Duration = Duration::from_secs(60 * 60);
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub bind: IpAddr,
+    pub port: u16,
+    pub key: String,
+    pub max_file_size: u64,
+    pub retention_days: u64,
+    // Believe X-Forwarded-For / CF-Connecting-IP from any peer (behind a
+    // reverse proxy on another machine). Loopback peers are always believed.
+    pub trust_proxy: bool,
+}
+
+impl Config {
+    pub fn new(data_dir: PathBuf, key: String) -> Config {
+        Config {
+            data_dir,
+            bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            port: DEFAULT_PORT,
+            key,
+            max_file_size: DEFAULT_MAX_FILE_MB * 1024 * 1024,
+            retention_days: DEFAULT_RETENTION_DAYS,
+            trust_proxy: false,
+        }
+    }
+}
+
+pub struct Server {
+    listener: TcpListener,
+    state: Arc<api::AppState>,
+}
+
+impl Server {
+    pub async fn bind(config: Config) -> Result<Server, String> {
+        if config.key.len() < MIN_KEY_LENGTH {
+            return Err(format!("The access key must be at least {MIN_KEY_LENGTH} characters"));
+        }
+        let store = store::Store::open(&config.data_dir).map_err(|e| format!("Can't open the data folder: {e}"))?;
+        let listener = TcpListener::bind((config.bind, config.port))
+            .await
+            .map_err(|e| format!("Can't listen on {}:{}: {e}", config.bind, config.port))?;
+        let state = Arc::new(api::AppState::new(store, config.key, config.max_file_size, config.retention_days, config.trust_proxy));
+        Ok(Server { listener, state })
+    }
+
+    pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    // Serve until `shutdown` completes. Requests in flight are dropped then
+    // (each write is a single SQLite transaction, so nothing is half done).
+    pub async fn run(self, shutdown: impl Future<Output = ()>) {
+        let Server { listener, state } = self;
+        let app = api::router(state.clone());
+        let gc = tokio::spawn(collect_garbage(state.clone()));
+        let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        tokio::pin!(shutdown);
+        loop {
+            let permit = tokio::select! {
+                _ = &mut shutdown => break,
+                permit = slots.clone().acquire_owned() => match permit { Ok(p) => p, Err(_) => break },
+            };
+            let (stream, peer) = tokio::select! {
+                _ = &mut shutdown => break,
+                accepted = listener.accept() => match accepted {
+                    Ok(pair) => pair,
+                    Err(_) => {
+                        // Out of file descriptors and the like: let it pass.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    }
+                },
+            };
+            let app = app.clone();
+            tokio::spawn(async move {
+                let _permit = permit;
+                let service = hyper::service::service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
+                    request.extensions_mut().insert(api::Peer(peer));
+                    app.clone().oneshot(request.map(axum::body::Body::new))
+                });
+                let _ = http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(HEADER_TIMEOUT)
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+        gc.abort();
+    }
+}
+
+async fn collect_garbage(state: Arc<api::AppState>) {
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    loop {
+        let before = store::now_ms() - state.retention_days as i64 * DAY_MS;
+        if let Err(error) = state.store.collect_garbage(before) {
+            eprintln!("[quicknote-sync] cleaning up old versions failed: {error}");
+        }
+        tokio::time::sleep(GC_EVERY).await;
+    }
+}
+
+#[cfg(test)]
+mod tests;
