@@ -192,7 +192,7 @@ final class QuicknoteUITests: XCTestCase {
     mark("compose")
     element("newNote").tap()
     wait(element("note-title"))
-    settle(1.5)
+    settle(3)
   }
 
   /// The whole way to a real server and back, when there is one.

@@ -28,8 +28,7 @@ struct HomeView: View {
       }
     }
     .cardList(look)
-    // The vault's name has no glass under it, so rows may not shine through.
-    .scrollEdgeEffectStyle(.hard, for: .top)
+    .overlay(alignment: .top) { BarCover() }
     .animation(look.spring, value: app.store?.version)
     .animation(look.spring, value: app.preferences.list)
     .animation(look.spring, value: app.preferences.home)
@@ -183,6 +182,25 @@ extension Preferences.List.Sort {
     case .created: "Created"
     case .title: "Title"
     }
+  }
+}
+
+/// Hides the rows behind the bar, because the vault's name has no glass under
+/// it. The system's own hard edge would do, but it keeps the status bar and the
+/// buttons in their old colors when the phone changes between light and dark.
+private struct BarCover: View {
+  @Environment(\.look) private var look
+
+  var body: some View {
+    GeometryReader { proxy in
+      VStack(spacing: 0) {
+        look.background.frame(height: proxy.safeAreaInsets.top)
+        LinearGradient(colors: [look.background, look.background.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+      }
+      .offset(y: -proxy.safeAreaInsets.top)
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
 
