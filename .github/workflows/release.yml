@@ -1,6 +1,7 @@
 # Builds Quicknote for Windows (NSIS installer + portable exe) and Linux
 # (AppImage), and the sync server (quicknote-sync-server, Linux and Windows),
-# on every push to main, and publishes them as a new release tagged
+# and the iPhone app (an unsigned .ipa, from ios.yml), on every push to main, and
+# publishes them as a new release tagged
 # v<package.json version>-build.<run number>.
 name: Release
 
@@ -181,9 +182,18 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  ios:
+    name: iPhone app
+    needs: version
+    uses: ./.github/workflows/ios.yml
+    with:
+      version: ${{ needs.version.outputs.full }}
+
   release:
     name: Publish release
-    needs: [version, build, sync-server]
+    needs: [version, build, sync-server, ios]
+    # Trouble with the iPhone app doesn't hold up the others.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sync-server.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -191,6 +201,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: quicknote-*
           merge-multiple: true
 
       - name: Create release

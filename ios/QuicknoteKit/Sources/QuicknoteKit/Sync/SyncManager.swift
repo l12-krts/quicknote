@@ -74,6 +74,15 @@ public final class SyncManager {
     await task.value
   }
 
+  /// Runs `work` while nothing syncs: for moving a vault's folder.
+  public func pausing(_ work: () throws -> Void) async throws {
+    await restarting?.value
+    for vault in Array(runners.keys) { await drop(vault) }
+    let result = Result { try work() }
+    await restart()
+    try result.get()
+  }
+
   private func startRunners() async {
     for vault in Array(runners.keys) { await drop(vault) }
     guard settings.isEnabled, !settings.url.isEmpty else { return }

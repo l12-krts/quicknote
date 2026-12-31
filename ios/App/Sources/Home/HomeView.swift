@@ -1,0 +1,310 @@
+import QuicknoteKit
+import SwiftUI
+
+/// The first screen: the vault's name, then its sections, then every note.
+struct HomeView: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
+  @Environment(\.zoomSpace) private var zoom
+  @State private var search = ""
+  @State private var isTitleHidden = false
+
+  private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+  var body: some View {
+    List {
+      HomeHeader()
+        .bareRow(top: 2, bottom: 0)
+      if let store = app.store, store.isLoaded {
+        if isSearching {
+          SearchResults(query: search, notes: store.list)
+        } else {
+          if let status = app.status, status.needsAttention { AttentionRow(status: status).bareRow(top: 16) }
+          ForEach(app.preferences.home) { section in
+            HomeSectionView(section: section, store: store)
+          }
+          Color.clear.frame(height: 24).bareRow()
+        }
+      }
+    }
+    .cardList(look)
+    .animation(look.spring, value: app.store?.version)
+    .animation(look.spring, value: app.preferences.list)
+    .animation(look.spring, value: app.preferences.home)
+    .overlay {
+      if let store = app.store, store.isLoaded, store.list.isEmpty, !isSearching { EmptyVault() }
+      if app.store?.isLoaded == false { ProgressView().controlSize(.large) }
+    }
+    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 40 } action: { _, isPast in
+      withAnimation(.easeOut(duration: 0.2)) { isTitleHidden = isPast }
+    }
+    .refreshable {
+      app.sync.syncNow(app.store?.id)
+      await app.store?.refresh()
+    }
+    .searchable(text: $search, prompt: "Search")
+    .navigationTitle(app.vaultName)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .principal) {
+        Text(app.vaultName)
+          .font(look.font(.headline))
+          .opacity(isTitleHidden ? 1 : 0)
+          .accessibilityHidden(!isTitleHidden)
+      }
+      if !app.preferences.homeTop.isEmpty {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          ForEach(app.preferences.homeTop) { HomeActionButton(action: $0) }
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Settings and Customize", systemImage: "slider.horizontal.3") { app.sheet = .settings(nil) }
+          .accessibilityIdentifier("settings")
+      }
+      DefaultToolbarItem(kind: .search, placement: .bottomBar)
+      ToolbarSpacer(.flexible, placement: .bottomBar)
+      if app.preferences.homeBar == [.newNote], let zoom {
+        ToolbarItem(placement: .bottomBar) { HomeActionButton(action: .newNote, source: "compose") }
+          .matchedTransitionSource(id: "compose", in: zoom)
+      } else {
+        ToolbarItemGroup(placement: .bottomBar) {
+          ForEach(app.preferences.homeBar) { HomeActionButton(action: $0) }
+        }
+      }
+    }
+    .task(id: app.store?.version) {
+      // The links, tags and tasks follow a little behind the notes.
+      try? await Task.sleep(for: .milliseconds(150))
+      if !Task.isCancelled { await app.store?.updateIndex() }
+    }
+  }
+}
+
+struct HomeActionButton: View {
+  let action: Preferences.HomeAction
+  var source: String?
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    if action == .viewOptions {
+      Menu { ViewOptionsMenu() } label: { Label(action.label, systemImage: action.icon) }
+    } else {
+      Button(action.label, systemImage: action.icon) { run() }
+        .accessibilityIdentifier(action.rawValue)
+    }
+  }
+
+  private func run() {
+    switch action {
+    case .newNote: app.newNote(from: source)
+    case .dailyNote: app.openDailyNote()
+    case .newTask: app.prompt = .newTask
+    case .newFolder: app.prompt = .newFolder(parent: "")
+    case .graph: app.go(.graph)
+    case .viewOptions: break
+    case .syncNow:
+      app.sync.syncNow()
+      app.show(app.status == nil ? "This vault doesn’t sync yet" : "Syncing…", icon: "arrow.triangle.2.circlepath")
+    }
+  }
+}
+
+/// Sorting and layout, right from a bar.
+struct ViewOptionsMenu: View {
+  @Environment(AppModel.self) private var app
+
+  var body: some View {
+    @Bindable var app = app
+    Picker("Layout", selection: $app.preferences.list.layout) {
+      ForEach(Preferences.List.Layout.allCases) { Label($0.label, systemImage: $0.icon).tag($0) }
+    }
+    Picker("Group by", selection: $app.preferences.list.grouping) {
+      ForEach(Preferences.List.Grouping.allCases) { Text($0.label).tag($0) }
+    }
+    .pickerStyle(.menu)
+    Picker("Sort by", selection: $app.preferences.list.sort) {
+      ForEach(Preferences.List.Sort.allCases) { Text($0.label).tag($0) }
+    }
+    .pickerStyle(.menu)
+    Toggle("Reversed", isOn: $app.preferences.list.isReversed)
+  }
+}
+
+extension Preferences.List.Layout {
+  var label: String {
+    switch self {
+    case .list: "List"
+    case .compact: "Compact"
+    case .gallery: "Gallery"
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .list: "list.bullet"
+    case .compact: "list.dash"
+    case .gallery: "square.grid.2x2"
+    }
+  }
+}
+
+extension Preferences.List.Grouping {
+  var label: String {
+    switch self {
+    case .date: "Date"
+    case .folder: "Folder"
+    case .none: "Nothing"
+    }
+  }
+}
+
+extension Preferences.List.Sort {
+  var label: String {
+    switch self {
+    case .modified: "Last edited"
+    case .created: "Created"
+    case .title: "Title"
+    }
+  }
+}
+
+/// The vault's name, which is also the menu that switches vaults.
+private struct HomeHeader: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Menu {
+        Picker("Vault", selection: Binding(get: { app.vaults.openID ?? "" }, set: { app.openVault($0) })) {
+          ForEach(app.vaults.vaults) { vault in
+            Label(vault.name, systemImage: app.sync.settings.links[vault.id] == nil ? "folder" : "folder.badge.gearshape").tag(vault.id)
+          }
+        }
+        .pickerStyle(.inline)
+        Divider()
+        Button("New vault…", systemImage: "plus") { app.prompt = .newVault }
+        Button("Manage vaults…", systemImage: "slider.horizontal.3") { app.sheet = .settings(.vaults) }
+      } label: {
+        HStack(spacing: 10) {
+          Text(app.vaultName)
+            .font(look.font(.largeTitle, .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+          Image(systemName: "chevron.down")
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(look.accent)
+            .frame(width: 28, height: 28)
+            .background(look.surface, in: .circle)
+        }
+        .foregroundStyle(look.text)
+        .contentShape(.rect)
+      }
+      .accessibilityLabel("\(app.vaultName), switch vault")
+      .accessibilityIdentifier("vault-menu")
+      if let store = app.store, store.isLoaded { subtitle(store) }
+    }
+    .padding(.horizontal, 4)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func subtitle(_ store: VaultStore) -> some View {
+    TimelineView(.periodic(from: .now, by: 30)) { context in
+      HStack(spacing: 6) {
+        let count = store.list.count
+        Text("\(count) \(count == 1 ? "Note" : "Notes")").contentTransition(.numericText())
+        if let status = app.status {
+          let summary = status.summary(now: context.date)
+          Text("·")
+          SyncBadge(tone: summary.tone)
+          Text(summary.label).lineLimit(1).contentTransition(.opacity)
+        }
+        if store.saveError != nil { Label("Not saved", systemImage: "exclamationmark.triangle.fill").foregroundStyle(look.danger) }
+      }
+      .font(look.font(.subheadline, .medium))
+      .foregroundStyle(look.muted)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("home-status")
+  }
+}
+
+struct SyncBadge: View {
+  let tone: SyncStatus.Tone
+  @Environment(\.look) private var look
+
+  var body: some View {
+    Image(systemName: icon)
+      .foregroundStyle(color)
+      .symbolEffect(.rotate, options: .repeat(.continuous), isActive: tone == .busy && !look.reducesMotion)
+      .contentTransition(.symbolEffect(.replace))
+      .font(.caption.weight(.semibold))
+      .accessibilityHidden(true)
+  }
+
+  private var icon: String {
+    switch tone {
+    case .ok: "checkmark.circle.fill"
+    case .busy: "arrow.triangle.2.circlepath"
+    case .muted: "icloud.slash"
+    case .warning: "exclamationmark.circle.fill"
+    case .error: "exclamationmark.triangle.fill"
+    }
+  }
+
+  private var color: Color {
+    switch tone {
+    case .ok: .green
+    case .busy, .muted: look.muted
+    case .warning: .orange
+    case .error: look.danger
+    }
+  }
+}
+
+/// Conflicts and held deletes wait for an answer.
+private struct AttentionRow: View {
+  let status: SyncStatus
+  @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
+
+  var body: some View {
+    Button {
+      app.sheet = status.conflicts.isEmpty ? .heldDeletes : .conflicts
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(look.font(.headline))
+          Text(detail).font(look.font(.subheadline)).foregroundStyle(look.muted)
+        }
+        Spacer()
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(look.muted)
+      }
+    }
+    .buttonStyle(CardRowStyle(place: .only))
+  }
+
+  private var title: String {
+    if status.conflicts.isEmpty { return "\(status.held?.count ?? 0) deletes on hold" }
+    return status.conflicts.count == 1 ? "1 note was changed in two places" : "\(status.conflicts.count) notes were changed in two places"
+  }
+
+  private var detail: String { status.conflicts.isEmpty ? "Delete them on every device?" : "Both versions are safe. Choose what to keep." }
+}
+
+private struct EmptyVault: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
+
+  var body: some View {
+    ContentUnavailableView {
+      Label("No Notes", systemImage: "note.text")
+    } description: {
+      Text("Tap the compose button to write your first one.")
+    }
+    .foregroundStyle(look.muted)
+    .allowsHitTesting(false)
+  }
+}
