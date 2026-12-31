@@ -45,6 +45,18 @@ const TOOL_ICONS = ICONS;
 
 const ALIGN_CYCLE = [null, 'center', 'right', 'left'];
 
+// The tables with a cell being written.
+const writing = new Set();
+
+// Hands what is being typed in a table's cell to its note now, in `view` or
+// everywhere: a cell writes only a moment after typing stops.
+export function commitCells(view) {
+  for (const table of [...writing]) if (table.view === view) table.commit({ keepEditing: true });
+}
+export function commitOpenCells() {
+  for (const table of [...writing]) table.commit({ keepEditing: true });
+}
+
 class TableController {
   constructor(view, source) {
     this.view = view;
@@ -251,6 +263,7 @@ class TableController {
     });
     this.active = { r, c };
     this.focus = { r, c };
+    writing.add(this);
     const raw = this.table.rows[r][c];
     const input = el('input', 'cm-cell-input');
     input.value = raw;
@@ -268,7 +281,7 @@ class TableController {
     });
     input.addEventListener('blur', () => {
       setTimeout(() => {
-        if (this.input === input && document.activeElement !== input) this.stopEdit();
+        if (this.active && this.input === input && document.activeElement !== input) this.stopEdit();
       }, 0);
     });
     input.addEventListener('paste', (event) => this.onPaste(event));
@@ -323,6 +336,7 @@ class TableController {
     clearTimeout(this.commitTimer);
     this.commit();
     this.active = null;
+    writing.delete(this);
     this.dom.classList.remove('is-active');
     this.render();
     this.status.classList.remove('is-visible');
@@ -518,8 +532,12 @@ class TableController {
     this.startEdit(r, 0, { caret: 'end' });
   }
 
+  // The view may show another note from now on: nothing more is written.
   destroy() {
     clearTimeout(this.commitTimer);
+    this.active = null;
+    this.input = null;
+    writing.delete(this);
   }
 }
 

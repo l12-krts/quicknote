@@ -1,8 +1,13 @@
-// The note editor: CodeMirror with live preview. One editor view lives for
-// the app's life; opening a note swaps its state (each note keeps its own
-// undo history, caret and scroll while the app runs).
+// The note editor: CodeMirror with live preview. A tab's editor view lives as
+// long as the tab; opening a note swaps its state (each note keeps its own
+// undo history, caret and scroll while the app runs, whichever tab shows it).
+//
+// A state is remembered and may come back in another tab's editor. So nothing
+// in it belongs to one editor: which note it is, is part of the state itself
+// (`noteOf`), and who hears of an edit is asked of the view it's made in
+// (`listeners`).
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Facet } from '@codemirror/state';
 import { EditorView, drawSelection, dropCursor, keymap, placeholder, rectangularSelection, crosshairCursor } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
@@ -17,11 +22,27 @@ import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
 import { blockTrigger, completions } from './completions.js';
 import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, symbolTags, trailingLine } from './interactions.js';
 import { blockMorph } from './blockMorph.js';
+import { commitCells } from './table.js';
 import { mergeText, textChanges } from '../lib/merge3.js';
 
 const onTouch = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 
-const states = new Map(); // note id -> { state, scroll }
+// The id of the note a state is.
+const noteOf = Facet.define({ combine: (values) => values[0] ?? null });
+const listeners = new WeakMap(); // view -> (id, state, view, external) => void
+const compartments = { autoPair: new Compartment(), attributes: new Compartment(), trigger: new Compartment() };
+
+// Per workspace (its editor context): the extensions of its notes' states and
+// the states of the notes left, note id -> { state, scroll }.
+const kits = new WeakMap();
+function kitOf(context) {
+  let kit = kits.get(context);
+  if (!kit) {
+    kit = { extensions: createExtensions(context), states: new Map() };
+    kits.set(context, kit);
+  }
+  return kit;
+}
 
 const markdownSupport = markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: false, extensions: [lineBlocks] });
 
@@ -30,7 +51,7 @@ function triggerExtensions(trigger) {
   return [blockTrigger.of(trigger), placeholder(`Start writing, or type ${trigger} for blocks…`)];
 }
 
-function createExtensions(ctx, compartments, onDocChange) {
+function createExtensions(ctx) {
   return [
     editorContext.of(ctx),
     history(),
@@ -67,7 +88,9 @@ function createExtensions(ctx, compartments, onDocChange) {
       ...defaultKeymap
     ]),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) onDocChange(update);
+      if (!update.docChanged) return;
+      const external = update.transactions.some((tr) => tr.isUserEvent('external'));
+      listeners.get(update.view)?.(update.state.facet(noteOf), update.state, update.view, external);
     })
   ];
 }
@@ -78,19 +101,11 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
   const noteIdRef = useRef(null);
   // The note's text as the editor last matched it (the base for a merge).
   const syncedRef = useRef(null);
-  const compartments = useRef({ autoPair: new Compartment(), attributes: new Compartment(), trigger: new Compartment() }).current;
   const changeRef = useRef(onDocChange);
   changeRef.current = onDocChange;
-  const extensionsRef = useRef(null);
+  const { extensions, states } = kitOf(context);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-
-  if (!extensionsRef.current) {
-    extensionsRef.current = createExtensions(context, compartments, (update) => {
-      const isExternal = update.transactions.some((tr) => tr.isUserEvent('external'));
-      if (!isExternal) changeRef.current?.(noteIdRef.current, update.view);
-    });
-  }
 
   const reconfigure = (view) => {
     const s = settingsRef.current;
@@ -112,15 +127,18 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
   const stateFor = (target) => {
     const cached = states.get(target.id);
     if (cached && cached.state.doc.toString() === target.content) return cached;
-    return { state: EditorState.create({ doc: target.content, extensions: extensionsRef.current }), scroll: 0 };
+    return { state: EditorState.create({ doc: target.content, extensions: [noteOf.of(target.id), extensions] }), scroll: 0 };
   };
 
   useEffect(() => {
-    const view = new EditorView({ parent: hostRef.current, state: EditorState.create({ doc: '', extensions: extensionsRef.current }) });
+    const view = new EditorView({ parent: hostRef.current, state: EditorState.create({ doc: '', extensions }) });
+    listeners.set(view, (...change) => changeRef.current?.(...change));
     viewRef.current = view;
     return () => {
+      commitCells(view);
       view.destroy();
       viewRef.current = null;
+      noteIdRef.current = null;
     };
   }, []);
 
@@ -130,6 +148,8 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
     if (!view || !note) return;
     if (noteIdRef.current === note.id) return;
     const scroller = hostRef.current?.closest('.note-scroll');
+    // A table cell being written goes into the note it's in.
+    commitCells(view);
     if (noteIdRef.current) states.set(noteIdRef.current, { state: view.state, scroll: scroller?.scrollTop || 0 });
     noteIdRef.current = note.id;
     syncedRef.current = note.content;
@@ -153,7 +173,7 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
     const current = view.state.doc.toString();
     if (current === note.content) return;
     let target = note.content;
-    if (view.qnPendingChange && previous != null && current !== previous) {
+    if (view.qnPending === note.id && previous != null && current !== previous) {
       const merged = mergeText(previous, current, note.content);
       if (!merged.clean) {
         context?.keepOtherVersion?.(note.id, note.content, previous);

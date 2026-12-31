@@ -145,6 +145,10 @@ Sync is off until you turn it on in Settings → Sync. The server is on the rele
   </tr>
 </table>
 
+## Backups
+
+The desktop app can keep a compressed copy of your notes every day, in a folder you choose, and bring back any note from it. Off until you pick the folder in Settings → **Backups**. **[How backups work →](docs/backups.md)**
+
 ## In the browser, on your Umbrel
 
 The Quicknote app for [Umbrel](https://umbrel.com) puts Quicknote in every browser on your network: the full window on a computer, and a layout of its own on a phone. The same app is a sync server for the desktop app, and an MCP server for AI agents. **[Quicknote on an Umbrel →](docs/umbrel.md)**

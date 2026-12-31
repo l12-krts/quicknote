@@ -35,6 +35,9 @@ hyper-util = { version = "0.1", features = ["tokio", "service"] }
 sha2 = "0.10"
 # Sync (src/sync.rs): the server, hosted on this device on request.
 quicknote-sync = { path = "../server" }
+# Backups (src/backup.rs): .zip files, named by the local time.
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # The renderer check (src/renderer.rs) hears from WebKit when a page process
 # dies. The same version wry uses.

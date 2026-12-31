@@ -652,8 +652,11 @@ export const livePreviewField = StateField.define({
     return build(tr.state, next, tr);
   },
   provide: (field) => [
-    EditorView.decorations.from(field, (value) => value.decorations),
+    // Of two marks on the same text, the one given first is the inner one. The
+    // moving markers have to be inside the span they belong to: around it, they
+    // would cut inline code or a highlight in three boxes while they move.
     EditorView.decorations.from(field, (value) => value.animDecorations),
+    EditorView.decorations.from(field, (value) => value.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(field).atomic)
   ]
 });

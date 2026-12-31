@@ -3609,3 +3609,56 @@ mark {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
+
+/* ---- Settings → Backups ---- */
+
+.backup-folder {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.backup-path {
+  overflow: hidden;
+  max-width: 260px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.select-button.backup-select {
+  min-width: 0;
+  max-width: none;
+}
+.backup-filter {
+  margin-bottom: var(--sp-2);
+}
+.deleted-files .backup-note {
+  display: block;
+}
+.backup-note-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 48px;
+}
+.backup-note-text {
+  overflow: auto;
+  max-height: 280px;
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--active);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

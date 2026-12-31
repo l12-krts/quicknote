@@ -2,33 +2,21 @@
 // hands what is typed to the store, and picks up changes made elsewhere.
 import { useCallback, useEffect, useRef } from 'react';
 import { backend } from '../lib/backend.js';
+import { createNoteEdits } from '../lib/noteEdits.js';
+import { commitOpenCells } from '../editor/table.js';
 
-const DOC_SYNC_MS = 120;
-
-// `onDocChange(id, view)` goes to the editors; `flushPending()` hands over
-// the last of it at once, before anything else is done to the notes.
+// `onDocChange` goes to the editors; `flushPending()` hands over the last of
+// what was typed at once, before anything else is done to the notes.
 export function useNoteEdits(store) {
-  const pending = useRef(null); // { id, view, timer }
+  const edits = useRef(null);
+  if (edits.current?.store !== store) edits.current = { store, ...createNoteEdits((id, text) => store.updateContent(id, text)) };
+  const { flush, change } = edits.current;
   const flushPending = useCallback(() => {
-    const item = pending.current;
-    if (!item) return;
-    clearTimeout(item.timer);
-    pending.current = null;
-    item.view.qnPendingChange = false;
-    store.updateContent(item.id, item.view.state.doc.toString());
-  }, [store]);
-
-  const onDocChange = useCallback((id, view) => {
-    if (!id) return;
-    if (pending.current && (pending.current.id !== id || pending.current.view !== view)) flushPending();
-    view.qnPendingChange = true;
-    const item = pending.current || { id, view };
-    clearTimeout(item.timer);
-    item.timer = setTimeout(flushPending, DOC_SYNC_MS);
-    pending.current = item;
-  }, [flushPending]);
-
-  return { flushPending, onDocChange };
+    // A table cell being written isn't in its note yet.
+    commitOpenCells();
+    flush();
+  }, [flush]);
+  return { flushPending, onDocChange: change };
 }
 
 export function useOutsideChanges(store, flushPending) {

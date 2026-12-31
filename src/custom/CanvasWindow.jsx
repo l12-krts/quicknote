@@ -10,6 +10,8 @@ import { loadSettings } from '../lib/settings.js';
 import { toast } from '../lib/toast.js';
 import { VaultStore } from '../state/vaultStore.js';
 import { interfaceStore, useInterface } from '../state/interfaceStore.js';
+import { createNoteEdits } from '../lib/noteEdits.js';
+import { commitOpenCells } from '../editor/table.js';
 import { createEditorContext } from '../ui/editorContext.js';
 import { useLook } from '../ui/look.js';
 import { DialogHost } from '../ui/Dialog.jsx';
@@ -21,7 +23,6 @@ import { IconCustomize } from '../ui/icons.js';
 import { Canvas, PieceContext } from './pieces.jsx';
 import { captureText, dailyPath, tickTask } from './noteActions.js';
 
-const DOC_SYNC_MS = 120;
 const CLOSE_FLUSH_MS = 1500;
 const errorText = (error) => String(error?.message || error);
 
@@ -67,25 +68,15 @@ export default function CanvasWindow() {
 
   // ---- Edits in a note it shows (as in Workspace.jsx) ------------------------------
 
-  const pending = useRef(null);
+  const edits = useMemo(() => createNoteEdits((id, text) => latest.current.store?.updateContent(id, text)), []);
   const flushPending = useCallback(() => {
-    const item = pending.current;
-    if (!item) return;
-    clearTimeout(item.timer);
-    pending.current = null;
-    item.view.qnPendingChange = false;
-    if (latest.current.store?.get(item.id)) latest.current.store.updateContent(item.id, item.view.state.doc.toString());
-  }, []);
-  const onDocChange = useCallback((id, view) => {
-    if (!id) return;
-    if (pending.current && (pending.current.id !== id || pending.current.view !== view)) flushPending();
-    view.qnPendingChange = true;
-    const item = pending.current || { id, view };
-    clearTimeout(item.timer);
-    item.timer = setTimeout(flushPending, DOC_SYNC_MS);
-    pending.current = item;
-    setActiveId(id);
-  }, [flushPending]);
+    commitOpenCells();
+    edits.flush();
+  }, [edits]);
+  const onDocChange = useCallback((id, state, view, external) => {
+    edits.change(id, state, view, external);
+    if (id && !external) setActiveId(id);
+  }, [edits]);
 
   useEffect(() => {
     if (!store) return undefined;
