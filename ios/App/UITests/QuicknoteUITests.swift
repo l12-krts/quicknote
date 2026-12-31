@@ -175,33 +175,40 @@ final class QuicknoteUITests: XCTestCase {
     shoot("23 Search")
   }
 
-  /// Opening and closing faster than the screens move.
-  func testFastTaps() {
+  /// Opening and closing faster than the screens move. The simulator is slower
+  /// than a phone, so the gaps are longer than a hand's.
+  func testFastTapsOnBack() { fastTaps("back") }
+  func testFastTapsWithEdgeSwipes() { fastTaps("edge") }
+  func testFastTapsWithDrags() { fastTaps("drag") }
+
+  private func fastTaps(_ how: String) {
     launch()
     settle(1.5)
     func tap(_ element: XCUIElement) -> CGRect { CGRect(x: element.frame.midX, y: element.frame.midY, width: 0, height: 0) }
     let opens = [("new", tap(element("newNote"))), ("row", tap(note("Weekend in the hills")))]
-    note("Weekend in the hills").tap()
-    wait(text)
-    settle(1.5)
-    let closes = [
-      ("back", tap(app.navigationBars.buttons.element(boundBy: 0))),
-      ("edge", CGRect(x: 1, y: 420, width: 330, height: 0)),
-      ("drag", CGRect(x: 200, y: 330, width: 0, height: 380)),
-    ]
-    goBack()
+    // Swipes start where the list has no row.
+    let y = app.staticTexts["Today"].firstMatch.frame.midY
+    let close: CGRect
+    switch how {
+    case "back":
+      note("Weekend in the hills").tap()
+      wait(text)
+      settle(1.5)
+      close = tap(app.navigationBars.buttons.element(boundBy: 0))
+      goBack()
+    case "edge": close = CGRect(x: 1, y: y, width: 330, height: 0)
+    default: close = CGRect(x: 200, y: y, width: 0, height: 300)
+    }
     for (what, open) in opens {
-      for (how, close) in closes {
-        for gap in [0.12, 0.25, 0.4, 0.6] {
-          for count in [3, 4] {
-            let round = "\(what) \(how) \(Int(gap * 1000)) ms x\(count)"
-            let touches = (0..<count).map { NSValue(cgRect: $0.isMultiple(of: 2) ? open : close) }
-            if let problem = FastTaps.play(touches, gap: gap) { return XCTFail(problem) }
-            if !comesToRest(round) {
-              app.terminate()
-              launch()
-              settle(1)
-            }
+      for gap in [0.15, 0.35, 0.6, 0.85, 1.1, 1.4, 1.8] {
+        for count in [2, 3, 4, 6] {
+          let round = "\(what) \(how) \(Int(gap * 1000)) ms x\(count)"
+          let touches = (0..<count).map { NSValue(cgRect: $0.isMultiple(of: 2) ? open : close) }
+          if let problem = FastTaps.play(touches, gap: gap) { return XCTFail(problem) }
+          if !comesToRest(round) {
+            app.terminate()
+            launch()
+            settle(1)
           }
         }
       }
@@ -212,23 +219,29 @@ final class QuicknoteUITests: XCTestCase {
   /// back to the list and into a note.
   private func comesToRest(_ round: String) -> Bool {
     settle(1)
+    struct Bars: Equatable {
+      var list = false, compose = false, note = false, tools = false
+      var isList: Bool { list && compose && !note && !tools }
+      var isNote: Bool { note && !list && !compose }
+    }
     var same = 0
-    var last = (list: false, note: false)
+    var last = Bars()
     let start = Date()
-    while same < 3, Date().timeIntervalSince(start) < 15 {
-      let now = (list: element("settings").exists, note: element("note-menu").exists)
-      same = now == last && now.list != now.note ? same + 1 : 0
+    while same < 3, Date().timeIntervalSince(start) < 12 {
+      let now = Bars(list: element("settings").exists, compose: element("newNote").exists, note: element("note-menu").exists, tools: element("attach").exists)
+      same = now == last && (now.isList || now.isNote) ? same + 1 : 0
       last = now
       settle(0.3)
     }
     let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
-    print("FAST \(round): list \(last.list), note \(last.note), \(seconds) s")
+    print("FAST \(round): \(last.isList ? "list" : last.isNote ? "note" : "\(last)"), \(seconds) s")
     shoot("Fast, \(round)")
     guard same >= 3 else {
-      XCTFail("\(round): \(last.list ? "the bars of the list and of a note" : "no bars")")
+      XCTFail("\(round): \(last)")
+      print(app.debugDescription)
       return false
     }
-    if last.note {
+    if last.isNote {
       app.navigationBars.buttons.element(boundBy: 0).tap()
       guard element("settings").waitForExistence(timeout: 5) else {
         XCTFail("\(round): no way back")
@@ -236,8 +249,8 @@ final class QuicknoteUITests: XCTestCase {
       }
       settle(1)
     }
-    guard note("Weekend in the hills").isHittable else {
-      XCTFail("\(round): the list doesn’t answer")
+    guard note("Weekend in the hills").isHittable, !element("attach").exists else {
+      XCTFail("\(round): the list doesn’t answer, or a note’s bar is still there")
       shoot("Fast, \(round), after")
       return false
     }

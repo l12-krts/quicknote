@@ -87,6 +87,9 @@ final class AppModel {
       folder: support.appendingPathComponent("sync", isDirectory: true), deviceName: UIDevice.current.name,
       keys: isDemo ? MemoryKeyStore() : KeychainKeyStore(folder: support),
       vaultFolder: { vaults.folder($0) })
+    navigator.back = { [weak self] in
+      if let self, !path.isEmpty { path.removeLast() }
+    }
     openStore()
     Task { await sync.start() }
     network.pathUpdateHandler = { [weak self] path in
