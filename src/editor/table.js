@@ -451,6 +451,8 @@ class TableController {
   }
 
   onKey(event) {
+    // Keys that pick a character (Japanese, Chinese…) aren't for the table.
+    if (event.isComposing) return;
     const input = event.target;
     const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
     const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;

@@ -75,6 +75,8 @@ function TitleField({ note, onRename, onFocusEditor, titleRef }) {
       onBlur={commit}
       onKeyDown={(event) => {
         const el = event.currentTarget;
+        // Keys that pick a character (Japanese, Chinese…) aren't for the title.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter') {
           event.preventDefault();
           commit();

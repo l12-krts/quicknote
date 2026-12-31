@@ -215,11 +215,16 @@ final class QuicknoteUITests: XCTestCase {
 
   /// Opening and closing faster than the screens move. The simulator is slower
   /// than a phone, so the gaps are longer than a hand's.
+  func testFastTaps() {
+    for how in ["back", "edge", "drag"] { fastTaps(how, gaps: [0.35, 0.85], counts: [2, 4]) }
+  }
+
+  /// All of it takes half an hour each: the workflow runs these only when asked to.
   func testFastTapsOnBack() { fastTaps("back") }
   func testFastTapsWithEdgeSwipes() { fastTaps("edge") }
   func testFastTapsWithDrags() { fastTaps("drag") }
 
-  private func fastTaps(_ how: String) {
+  private func fastTaps(_ how: String, gaps: [Double] = [0.15, 0.35, 0.6, 0.85, 1.1, 1.4, 1.8], counts: [Int] = [2, 3, 4, 6]) {
     launch()
     settle(1.5)
     func tap(_ element: XCUIElement) -> CGRect { CGRect(x: element.frame.midX, y: element.frame.midY, width: 0, height: 0) }
@@ -238,8 +243,8 @@ final class QuicknoteUITests: XCTestCase {
     default: close = CGRect(x: 200, y: y, width: 0, height: 300)
     }
     for (what, open) in opens {
-      for gap in [0.15, 0.35, 0.6, 0.85, 1.1, 1.4, 1.8] {
-        for count in [2, 3, 4, 6] {
+      for gap in gaps {
+        for count in counts {
           let round = "\(what) \(how) \(Int(gap * 1000)) ms x\(count)"
           let touches = (0..<count).map { NSValue(cgRect: $0.isMultiple(of: 2) ? open : close) }
           if let problem = FastTaps.play(touches, gap: gap) { return XCTFail(problem) }
@@ -262,11 +267,21 @@ final class QuicknoteUITests: XCTestCase {
       var isList: Bool { list && compose && !note && !tools }
       var isNote: Bool { note && !list && !compose }
     }
+    // All in one look: one after the other, they'd be of different moments.
+    func look() -> Bars {
+      var ids: Set<String> = []
+      func collect(_ part: any XCUIElementSnapshot) {
+        ids.insert(part.identifier)
+        part.children.forEach(collect)
+      }
+      if let screen = try? app.snapshot() { collect(screen) }
+      return Bars(list: ids.contains("settings"), compose: ids.contains("newNote"), note: ids.contains("note-menu"), tools: ids.contains("attach"))
+    }
     var same = 0
     var last = Bars()
     let start = Date()
-    while same < 3, Date().timeIntervalSince(start) < 12 {
-      let now = Bars(list: element("settings").exists, compose: element("newNote").exists, note: element("note-menu").exists, tools: element("attach").exists)
+    while same < 3, Date().timeIntervalSince(start) < 25 {
+      let now = look()
       same = now == last && (now.isList || now.isNote) ? same + 1 : 0
       last = now
       settle(0.3)

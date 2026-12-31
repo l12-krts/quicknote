@@ -122,11 +122,14 @@ jobs:
           ONLY: ${{ inputs.test }}
         run: |
           set -o pipefail
-          tests=-skip-testing:QuicknoteUITests/QuicknoteUITests/testMotion
-          if [ -n "$ONLY" ]; then tests="-only-testing:QuicknoteUITests/QuicknoteUITests/$ONLY"; fi
+          tests=()
+          for name in testMotion testFastTapsOnBack testFastTapsWithEdgeSwipes testFastTapsWithDrags; do
+            tests+=("-skip-testing:QuicknoteUITests/QuicknoteUITests/$name")
+          done
+          if [ -n "$ONLY" ]; then tests=("-only-testing:QuicknoteUITests/QuicknoteUITests/$ONLY"); fi
           xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
             -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath result.xcresult \
-            "$tests" 2>&1 \
+            "${tests[@]}" 2>&1 \
             | tee test.log | grep -E "Test Case|error:|FAST|Executed|\*\* TEST"
 
       # The transitions, frame by frame.

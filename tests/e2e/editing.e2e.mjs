@@ -192,6 +192,31 @@ test('a picture shows once it’s there', async (t) => {
   assert.deepEqual(errors, []);
 });
 
+test('a note found by search, or pinned, is renamed where it is in the tree', async (t) => {
+  const { page, errors } = await start(t);
+  const found = page.locator('.search-result').first();
+  await page.locator('.sidebar-search-input').fill('launch plan');
+  await found.waitFor();
+  const old = (await found.locator('.search-result-title').textContent()).trim();
+  await found.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.locator('.tree-rename').waitFor();
+  assert.equal(await page.locator('.tree-rename').inputValue(), old);
+  await page.keyboard.type('Money plan');
+  await page.keyboard.press('Enter');
+  await row(page, 'Money plan').waitFor();
+  // The keyboard still works in the tree.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('.tree-row').nth(1).evaluate((el) => el.classList.contains('is-focused')), true);
+
+  // A letter in a menu with a heading picks its item.
+  await page.getByLabel('Sort', { exact: true }).click();
+  await page.keyboard.press('n');
+  assert.equal(await page.locator('.menu-item.is-active').textContent(), 'Name');
+  assert.deepEqual(errors, []);
+});
+
 test('markers open and close inside their code, highlight and bold', async (t) => {
   const { page } = await start(t);
   await row(page, 'Reading list').click();
