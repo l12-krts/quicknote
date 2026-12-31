@@ -9,6 +9,10 @@ extension AppModel {
   }
 
   func go(_ route: Route) {
+    navigator.whenStill { [self] in push(route) }
+  }
+
+  private func push(_ route: Route) {
     if preferences.reducesMotion || UIAccessibility.isReduceMotionEnabled {
       var transaction = Transaction()
       transaction.disablesAnimations = true
@@ -32,9 +36,18 @@ extension AppModel {
   }
 
   func newNote(from source: String? = nil) {
-    guard let store else { return }
-    let note = store.draft(in: newNoteFolder)
-    go(.note(id: note.id, source: source, isNew: true))
+    navigator.whenStill { [self] in
+      guard let store else { return }
+      let note = store.draft(in: newNoteFolder)
+      push(.note(id: note.id, source: source, isNew: true))
+    }
+  }
+
+  /// Closes a note that isn't there any more, wherever it is among the open
+  /// screens. Its own screen may be on its way out, with another one opening.
+  func leave(_ id: String) {
+    let left = path.filter { if case .note(id, _, _) = $0 { false } else { true } }
+    if left.count != path.count { path = left }
   }
 
   static func day(_ date: Date = Date()) -> String {
@@ -64,7 +77,7 @@ extension AppModel {
 
   func delete(_ note: Note) {
     guard let store else { return }
-    if path.contains(where: { if case .note(note.id, _, _) = $0 { true } else { false } }) { path.removeAll { if case .note(note.id, _, _) = $0 { true } else { false } } }
+    leave(note.id)
     attempt { [self] in
       guard let deleted = try await store.delete(note.id) else { return }
       show("“\(deleted.title)” deleted", icon: "trash", action: "Undo") { [weak self] in

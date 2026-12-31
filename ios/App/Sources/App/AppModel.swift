@@ -52,6 +52,7 @@ final class AppModel {
   @ObservationIgnored private let network = NWPathMonitor()
   @ObservationIgnored private var editors: [WeakEditor] = []
   @ObservationIgnored let rows = RowTexts()
+  @ObservationIgnored let navigator = Navigator()
   let isDemo: Bool
 
   private struct WeakEditor {

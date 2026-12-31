@@ -29,6 +29,7 @@ struct HomeView: View {
     }
     .cardList(look)
     .overlay(alignment: .top) { BarCover() }
+    .background { NavigationReader(navigator: app.navigator).accessibilityHidden(true) }
     .animation(look.spring, value: app.store?.version)
     .animation(look.spring, value: app.preferences.list)
     .animation(look.spring, value: app.preferences.home)

@@ -145,7 +145,6 @@ private struct NoteChrome: ViewModifier {
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
   @Environment(\.zoomSpace) private var zoom
-  @Environment(\.dismiss) private var dismiss
 
   private var note: Note? { editor.note }
   private var preferences: Preferences { app.preferences }
@@ -204,7 +203,7 @@ private struct NoteChrome: ViewModifier {
       .attachments(editor: editor, state: state)
       .onChange(of: isGone) { _, isGone in
         // Deleted on another device, or in the list.
-        if isGone, !app.path.isEmpty { dismiss() }
+        if isGone { app.leave(editor.noteID) }
       }
   }
 
@@ -264,7 +263,7 @@ private struct NoteChrome: ViewModifier {
     case .dailyNote: app.openDailyNote()
     case .rename: editor.focusTitle()
     case .delete:
-      if note.isDraft { dismiss() } else { app.delete(note) }
+      if note.isDraft { app.leave(note.id) } else { app.delete(note) }
     case .pin, .move, .duplicate, .copy:
       editor.flush()
       app.perform(action, on: self.note ?? note) { _ in }
