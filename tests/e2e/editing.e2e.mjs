@@ -192,6 +192,24 @@ test('a picture shows once it’s there', async (t) => {
   assert.deepEqual(errors, []);
 });
 
+test('a note fills its tab, whatever size it was given', async (t) => {
+  const { page, errors } = await start(t);
+  for (const name of ['Ideas', 'Reading list']) {
+    await row(page, name).click();
+    await page.waitForTimeout(500);
+    // Measured too early, as on a busy computer.
+    const heights = await page.evaluate(async () => {
+      const page = [...document.querySelectorAll('.dv-render-overlay')].find((el) => el.style.visibility !== 'hidden');
+      page.style.height = '60px';
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return [page.getBoundingClientRect().height, document.querySelector('.dv-content-container').getBoundingClientRect().height];
+    });
+    assert.ok(heights[1] > 300);
+    assert.equal(heights[0], heights[1]);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('a note found by search, or pinned, is renamed where it is in the tree', async (t) => {
   const { page, errors } = await start(t);
   const found = page.locator('.search-result').first();
