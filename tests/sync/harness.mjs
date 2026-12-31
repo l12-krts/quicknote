@@ -59,10 +59,12 @@ export async function startServer({ dataDir, port = 0, key = KEY, args = [] } = 
 }
 
 // A fetch that fails like a network does while `device.online` is false.
+// `device.intercept(send, url, init)` can do worse.
 function switchableFetch(device) {
   return (url, init) => {
     if (!device.online) return Promise.reject(new TypeError('Failed to fetch'));
-    return fetch(url, init);
+    const send = () => fetch(url, init);
+    return device.intercept ? device.intercept(send, url, init) : send();
   };
 }
 
@@ -72,6 +74,7 @@ export class Device {
     this.server = server;
     this.vaultId = vaultId;
     this.online = true;
+    this.intercept = null;
     this.id = `dev-${randomBytes(6).toString('hex')}`;
     this.saved = null;
     this.conflictEvents = [];
@@ -89,6 +92,7 @@ export class Device {
       api: client.vault(this.vaultId, { id: this.id, name: this.name }),
       io: this.vault,
       device: { id: this.id, name: this.name },
+      vault: this.vaultId,
       store: {
         load: async () => (this.saved ? JSON.parse(this.saved) : null),
         save: async (state) => {

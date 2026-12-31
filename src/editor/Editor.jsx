@@ -17,7 +17,7 @@ import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
 import { blockTrigger, completions } from './completions.js';
 import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, symbolTags, trailingLine } from './interactions.js';
 import { blockMorph } from './blockMorph.js';
-import { merge3, textChange } from '../lib/merge3.js';
+import { mergeText, textChanges } from '../lib/merge3.js';
 
 const states = new Map(); // note id -> { state, scroll }
 
@@ -151,14 +151,14 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
     if (current === note.content) return;
     let target = note.content;
     if (view.qnPendingChange && previous != null && current !== previous) {
-      const merged = merge3(previous, current, note.content);
+      const merged = mergeText(previous, current, note.content);
       if (!merged.clean) {
-        context?.keepOtherVersion?.(note.id, note.content);
+        context?.keepOtherVersion?.(note.id, note.content, previous);
         return;
       }
       target = merged.text;
     }
-    view.dispatch({ changes: textChange(current, target), userEvent: 'external' });
+    view.dispatch({ changes: textChanges(current, target), userEvent: 'external' });
   }, [note?.content]);
 
   useEffect(() => {

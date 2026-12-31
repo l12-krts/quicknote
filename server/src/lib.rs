@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tower::ServiceExt;
 
 pub use auth::{generate_key, key_path, load_or_create_key, MIN_KEY_LENGTH};
@@ -101,15 +102,20 @@ impl Server {
         self.listener.local_addr()
     }
 
-    // Serve until `shutdown` completes. Requests in flight are dropped then
-    // (each write is a single SQLite transaction, so nothing is half done).
+    // Serve until `shutdown` completes. Requests in flight are dropped then,
+    // and every connection closed: hosted inside the app, a kept-alive one
+    // would otherwise go on using a server that was turned off (each write is
+    // a single SQLite transaction, so nothing is half done).
     pub async fn run(self, shutdown: impl Future<Output = ()>) {
         let Server { listener, state } = self;
         let app = api::router(state.clone());
         let gc = tokio::spawn(collect_garbage(state.clone()));
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+        let mut connections = JoinSet::new();
         tokio::pin!(shutdown);
         loop {
+            // Forget the connections that ended.
+            while connections.try_join_next().is_some() {}
             let permit = tokio::select! {
                 _ = &mut shutdown => break,
                 permit = slots.clone().acquire_owned() => match permit { Ok(p) => p, Err(_) => break },
@@ -126,7 +132,7 @@ impl Server {
                 },
             };
             let app = app.clone();
-            tokio::spawn(async move {
+            connections.spawn(async move {
                 let _permit = permit;
                 let service = hyper::service::service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
                     request.extensions_mut().insert(api::Peer(peer));
@@ -140,6 +146,7 @@ impl Server {
             });
         }
         gc.abort();
+        connections.shutdown().await;
     }
 }
 

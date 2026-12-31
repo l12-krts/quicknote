@@ -253,6 +253,17 @@ async function mockHash(id, path) {
   return sha256Hex(mockBytes(files[key]));
 }
 
+// Folders a sync left empty go, as in src-tauri/src/sync.rs.
+function mockPrune(id, path) {
+  const files = mockFiles(id);
+  for (let folder = path.replace(/\/?[^/]*$/, ''); folder; folder = folder.replace(/\/?[^/]*$/, '')) {
+    const key = findKey(files, folder);
+    if (Object.keys(files).some((other) => pathKey(other).startsWith(`${pathKey(folder)}/`))) return;
+    if (key !== undefined) delete files[key];
+  }
+  persist();
+}
+
 // No server runs in a browser: the stand-in only keeps its settings and
 // says it runs (in memory).
 let mockHost = null;
@@ -477,11 +488,13 @@ const mockBackend = {
     if (hash === null) return { ok: true };
     if (hash !== (expect || null)) return { ok: false };
     await mockBackend.trash(id, path);
+    mockPrune(id, path);
     return { ok: true };
   },
   async syncMoveFile(id, from, to, expect) {
-    if ((await mockHash(id, from)) !== (expect || null) || findKey(mockFiles(id), to)) return { ok: false };
+    if ((await mockHash(id, from)) !== (expect || null) || (pathKey(from) !== pathKey(to) && findKey(mockFiles(id), to))) return { ok: false };
     await mockBackend.move(id, from, to);
+    mockPrune(id, from);
     return { ok: true };
   },
   syncStateRead: (name) => delay(mockState().syncState?.[name] ?? null),
