@@ -1,5 +1,6 @@
 import QuicknoteKit
 import SwiftUI
+import UIKit
 
 /// The notes and the links between them, as a map that settles by itself.
 struct GraphScreen: View {

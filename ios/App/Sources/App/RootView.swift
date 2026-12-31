@@ -1,6 +1,7 @@
 import QuickLook
 import QuicknoteKit
 import SwiftUI
+import UIKit
 
 struct RootView: View {
   @Environment(AppModel.self) private var app
@@ -179,7 +180,7 @@ struct ToastView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, 68)
         .onTapGesture { app.hideToast() }
-        .transition(look.reducesMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(0.9, anchor: .bottom)))
+        .transition(look.reducesMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .bottom)))
         .id(toast.id)
       }
     }

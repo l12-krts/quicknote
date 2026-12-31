@@ -1,5 +1,6 @@
 import QuicknoteKit
 import SwiftUI
+import UIKit
 import WebKit
 
 struct SpoilerBlock: View {

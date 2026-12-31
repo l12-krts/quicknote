@@ -1,4 +1,5 @@
 import QuicknoteKit
+import SwiftUI
 import UIKit
 
 /// A table: every cell in its place, formulas worked out, and one cell at a time

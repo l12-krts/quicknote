@@ -1,4 +1,5 @@
 import QuicknoteKit
+import SwiftUI
 import UIKit
 
 extension NSAttributedString.Key {

@@ -1,5 +1,6 @@
 import QuicknoteKit
 import SwiftUI
+import UIKit
 
 /// One note, open for writing.
 struct NoteScreen: View {

@@ -3,6 +3,7 @@ import OSLog
 import PhotosUI
 import QuicknoteKit
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import VisionKit
 
