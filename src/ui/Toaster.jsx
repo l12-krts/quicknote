@@ -17,7 +17,8 @@ function ToastItem({ toast, onDone }) {
   const start = () => {
     started.current = Date.now();
     clearTimeout(timer.current);
-    timer.current = setTimeout(leave, remaining.current);
+    // Some stay until what they say is over.
+    if (Number.isFinite(remaining.current)) timer.current = setTimeout(leave, remaining.current);
   };
   const pause = () => {
     clearTimeout(timer.current);

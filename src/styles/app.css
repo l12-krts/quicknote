@@ -3564,3 +3564,43 @@ mark {
   height: 18px;
   color: var(--accent);
 }
+
+/* ---- The web app's own settings (ui/ServerSettings.jsx) ------------------------ */
+
+.settings-steps {
+  display: grid;
+  gap: var(--sp-1);
+  margin: var(--sp-4) 0;
+  padding-left: var(--sp-5);
+  color: var(--text-soft);
+}
+.deleted-files {
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+.deleted-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+}
+.deleted-file-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.deleted-file-name,
+.deleted-file-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deleted-file-name {
+  font-weight: 500;
+}
+.deleted-file-detail {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}

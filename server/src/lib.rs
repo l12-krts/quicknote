@@ -6,11 +6,14 @@
 //   server.run(shutdown_future).await;
 //
 // See api.rs for the protocol, store.rs for how data is kept and paths.rs for
-// what a client may send.
+// what a client may send. With `Config::web` the same server also has the web
+// app and an MCP endpoint for agents (web.rs, agents/).
+pub mod agents;
 pub mod api;
 pub mod auth;
 pub mod paths;
 pub mod store;
+pub mod web;
 
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -46,6 +49,9 @@ pub struct Config {
     // Believe X-Forwarded-For / CF-Connecting-IP from any peer (behind a
     // reverse proxy on another machine). Loopback peers are always believed.
     pub trust_proxy: bool,
+    // The built web app's folder: serve it, and the agents' endpoint. The web
+    // app asks for no key, so the server must then sit behind a login.
+    pub web: Option<PathBuf>,
 }
 
 impl Config {
@@ -58,6 +64,7 @@ impl Config {
             max_file_size: DEFAULT_MAX_FILE_MB * 1024 * 1024,
             retention_days: DEFAULT_RETENTION_DAYS,
             trust_proxy: false,
+            web: None,
         }
     }
 }
@@ -65,6 +72,7 @@ impl Config {
 pub struct Server {
     listener: TcpListener,
     state: Arc<api::AppState>,
+    app: axum::Router,
 }
 
 // Why a server couldn't start.
@@ -94,8 +102,14 @@ impl Server {
         }
         let store = store::Store::open(&config.data_dir).map_err(|e| StartError::Data(format!("Can't open the data folder: {e}")))?;
         let listener = TcpListener::bind((config.bind, config.port)).await.map_err(StartError::Listen)?;
-        let state = Arc::new(api::AppState::new(store, config.key, config.max_file_size, config.retention_days, config.trust_proxy));
-        Ok(Server { listener, state })
+        let mut state = api::AppState::new(store, config.key, config.max_file_size, config.retention_days, config.trust_proxy);
+        state.shared_address = config.web.is_some();
+        let state = Arc::new(state);
+        let app = match &config.web {
+            Some(files) => web::router(state.clone(), files, &config.data_dir).map_err(StartError::Data)?,
+            None => api::router(state.clone()),
+        };
+        Ok(Server { listener, state, app })
     }
 
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
@@ -107,8 +121,7 @@ impl Server {
     // would otherwise go on using a server that was turned off (each write is
     // a single SQLite transaction, so nothing is half done).
     pub async fn run(self, shutdown: impl Future<Output = ()>) {
-        let Server { listener, state } = self;
-        let app = api::router(state.clone());
+        let Server { listener, state, app } = self;
         let gc = tokio::spawn(collect_garbage(state.clone()));
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut connections = JoinSet::new();

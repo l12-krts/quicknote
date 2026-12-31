@@ -2,8 +2,13 @@
 <html lang="en" data-scheme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="dark light" />
+    <!-- Follows the theme once it's known (lib/themes.js). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151517" />
+    <link rel="icon" type="image/png" href="/src/assets/logo.png" />
+    <link rel="apple-touch-icon" href="/src-tauri/icons/ios/AppIcon-60x60@3x.png" />
     <title>Quicknote</title>
     <style>
       html, body { background: #151517; margin: 0; }

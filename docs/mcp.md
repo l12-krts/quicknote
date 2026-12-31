@@ -4,7 +4,9 @@ Quicknote can run a small [Model Context Protocol](https://modelcontextprotocol.
 agents (Claude Code, Claude Desktop, Cursor, any MCP client) can list, read, search, write,
 rename, move and delete your notes and folders. The open app shows every change at once.
 
-It is **off** until you turn it on. It runs inside the app, only while the app is open.
+It is **off** until you turn it on. It runs inside the app, only while the app is open. A sync server
+with the web app, as on an [Umbrel](umbrel.md), has the same MCP server of its own, which is always
+there: see [On a sync server](#on-a-sync-server).
 
 ## Turn it on
 
@@ -87,6 +89,23 @@ If the environment limits network access, allow your tunnel's domain (`*.ts.net`
 
 Most clients read the same `mcpServers` entry (the **JSON** setup under **Connect**). A client
 that can't send headers can use **Key in URL** and the address `https://…/mcp/<your key>`.
+
+## On a sync server
+
+Where Quicknote runs in the browser (on an [Umbrel](umbrel.md), or a sync server started with `--web`),
+agents connect to that server at `/mcp`, on the web app's own address. Turn it on in the web app's
+Settings → **Agents**; the setup under **Connect** has the right address already. There is no port or
+public URL to set.
+
+The tools, the key and the choices (vaults, read-only, key in URL) are the same, with these differences:
+
+- Agents work on the vaults kept on the server. Their changes reach the browsers and every device that
+  syncs, like anyone else's.
+- Deleted notes don't go to a `.trash` folder: the server keeps them for its retention period (60 days
+  unless set otherwise), and the web app brings them back under Settings → Vaults. Devices that sync
+  still move their copy to their own `.trash`.
+- The server listens where you let it, not only on `127.0.0.1`. The key is what protects your notes,
+  so use `https://` on networks you don't trust.
 
 ## Tools
 

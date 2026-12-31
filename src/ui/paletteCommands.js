@@ -1,6 +1,7 @@
 // What the command palette lists: notes, commands, blocks to insert, and the
 // pages one level down. `env` is the workspace (store, actions, settings…).
 import { BLOCKS } from '../editor/commands.js';
+import { hosted } from '../lib/backend.js';
 import { searchNotes } from '../lib/search.js';
 import { BUILTIN_THEMES } from '../lib/themes.js';
 import { SHORTCUTS } from '../lib/shortcuts.js';
@@ -71,7 +72,7 @@ import {
   IconWindow
 } from './icons.js';
 
-const BLOCK_ICONS = {
+export const BLOCK_ICONS = {
   h1: IconH1,
   h2: IconH2,
   h3: IconH3,
@@ -123,7 +124,7 @@ function commandList(env) {
         active?.scratch && { id: 'cmd:keep', label: 'Keep scratchpad as a note', icon: IconScratch, keywords: 'save', run: () => env.actions.keepScratch(active.id) },
         { id: 'cmd:import', label: 'Import Markdown file…', icon: IconImport, keywords: 'open md', run: () => env.actions.importMarkdown() },
         has && { id: 'cmd:export', label: 'Export note as Markdown…', icon: IconExport, keywords: 'save md download', run: () => env.actions.exportNote(active.id) },
-        real && { id: 'cmd:reveal', label: 'Show note in folder', icon: IconFolder, keywords: 'reveal explorer finder files', run: () => env.actions.reveal(active.path) },
+        real && !hosted && { id: 'cmd:reveal', label: 'Show note in folder', icon: IconFolder, keywords: 'reveal explorer finder files', run: () => env.actions.reveal(active.path) },
         has && { id: 'cmd:delete', label: active.scratch ? 'Discard scratchpad' : 'Delete note', icon: IconTrash, danger: true, keywords: 'remove trash', run: () => env.actions.deleteNote(active.id) }
       ]
     },
@@ -160,8 +161,8 @@ function commandList(env) {
       items: [
         { id: 'cmd:switch-vault', label: 'Switch vault…', icon: IconVault, keywords: 'open change', page: { id: 'vaults', title: 'Vaults', placeholder: 'Choose a vault…' } },
         { id: 'cmd:add-vault', label: 'Add vault…', icon: IconPlus, keywords: 'new create open folder', run: () => env.actions.addVault() },
-        { id: 'cmd:vault-folder', label: 'Show vault in folder', icon: IconFolder, keywords: 'reveal explorer finder', run: () => env.actions.reveal('') },
-        { id: 'cmd:reload', label: 'Reload notes from disk', icon: IconRefresh, keywords: 'refresh rescan sync', run: () => env.actions.reload() },
+        !hosted && { id: 'cmd:vault-folder', label: 'Show vault in folder', icon: IconFolder, keywords: 'reveal explorer finder', run: () => env.actions.reveal('') },
+        { id: 'cmd:reload', label: hosted ? 'Reload notes' : 'Reload notes from disk', icon: IconRefresh, keywords: 'refresh rescan sync', run: () => env.actions.reload() },
         syncManager.status(env.vault.id) && { id: 'cmd:sync-now', label: 'Sync now', icon: IconSync, keywords: 'server upload download', run: () => syncManager.syncNow(env.vault.id) },
         syncManager.status(env.vault.id)?.conflicts > 0 && { id: 'cmd:sync-conflicts', label: 'Resolve sync conflicts…', icon: IconMerge, keywords: 'merge versions', run: () => env.actions.resolveConflicts() },
         { id: 'cmd:sync-settings', label: 'Sync settings', icon: IconSync, keywords: 'server devices self-hosted', run: () => env.actions.openSettings('sync') }
@@ -261,7 +262,7 @@ export function createPaletteSource(env) {
       const items = env.vaults.map((vault) => ({
         id: `vault:${vault.id}`,
         label: vault.name,
-        detail: vault.exists === false ? 'Folder not found' : vault.path,
+        detail: vault.exists === false ? 'Folder not found' : hosted ? '' : vault.path,
         icon: vaultIconComponent(vault),
         checked: vault.id === env.vault.id,
         disabled: vault.exists === false,

@@ -23,6 +23,12 @@ On the computer that is on most often: Settings (`Ctrl+,`) → **Sync** → **Ho
 this device**. It runs while Quicknote is open, keeps its data in Quicknote's app data folder,
 and shows its **access key**. Press **Use this server** so this computer syncs through it too.
 
+### On an Umbrel
+
+Install the Quicknote app, which has the server, Quicknote in the browser and an MCP server for
+agents: see [Quicknote on an Umbrel](umbrel.md). Its Settings → **Sync** shows the address and key to
+enter on your devices.
+
 ### On its own
 
 Download `quicknote-sync-server` for your system from the
@@ -45,6 +51,7 @@ it once. Keep it: every device needs it. (Or set your own, at least 16 character
 | `--max-file-mb <n>` | `100` | Larger files aren't synced (they stay on the device). |
 | `--retention-days <n>` | `60` | How long replaced versions are kept, so devices that were away can still merge. |
 | `--trust-proxy` | off | Take client addresses from `X-Forwarded-For` from any peer (a reverse proxy on another machine). |
+| `--web <dir>` | off | Also serve the web app in `<dir>`, and agents at `/mcp`. It asks for no key: only behind a login, see [Quicknote on an Umbrel](umbrel.md#without-an-umbrel). |
 
 To keep it running, use your system's service manager (systemd, launchd, a Windows service) or
 Docker.

@@ -1,0 +1,713 @@
+/* Quicknote on a phone (src/phone). Everything here is under [data-phone],
+   which usePhone.js sets, so a computer's window never sees it.
+
+   Rows and buttons are at least 44px high, inputs have 16px text (iOS zooms
+   the page into smaller ones), and presses show at once through :active, as
+   there is no hover to rely on. */
+
+[data-phone] {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  --phone-pad: var(--sp-4);
+}
+[data-phone] body {
+  overscroll-behavior: none;
+}
+[data-phone] :is(button, a, [role="button"]) {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+[data-phone] :is(input, textarea, select),
+[data-phone] .input {
+  font-size: 16px;
+}
+[data-phone] .input {
+  height: 44px;
+}
+[data-phone] .button {
+  height: 40px;
+  font-size: var(--fs-md);
+}
+
+/* In the part of the screen the keyboard leaves (useSeenArea). */
+.phone {
+  position: fixed;
+  top: var(--seen-top, 0px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  height: var(--seen-height, 100dvh);
+  background: var(--bg);
+}
+
+/* ---- Header ------------------------------------------------------------------ */
+
+.phone-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: calc(52px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(var(--sp-2), env(safe-area-inset-right, 0px)) 0 max(var(--sp-2), env(safe-area-inset-left, 0px));
+}
+.phone-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--text-soft);
+}
+.phone-button svg {
+  width: 24px;
+  height: 24px;
+}
+.phone-button:active {
+  background: var(--active);
+}
+.phone-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  padding: 0 var(--sp-1);
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-header > .phone-title:first-child {
+  padding-left: var(--sp-2);
+}
+.phone-vault {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  height: 44px;
+  margin-right: auto;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.phone-vault > span:not(.vault-icon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-vault > svg:last-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.phone-vault:active {
+  background: var(--active);
+}
+.phone-saved {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-align: right;
+}
+.phone-saved .status-item {
+  justify-content: flex-end;
+}
+
+/* ---- Lists ---------------------------------------------------------------------- */
+
+.phone-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 max(0px, env(safe-area-inset-right, 0px)) var(--sp-6) max(0px, env(safe-area-inset-left, 0px));
+}
+.phone-find {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-1) var(--phone-pad) var(--sp-2);
+}
+.phone-search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 44px;
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--muted);
+}
+.phone-search:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.phone-search > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.phone-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  appearance: none;
+}
+.phone-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.phone-search input::placeholder {
+  color: var(--muted);
+}
+.phone-search input:focus-visible {
+  box-shadow: none;
+}
+.phone-search button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.phone-search button svg {
+  width: 18px;
+  height: 18px;
+}
+.phone-lists.segmented {
+  display: flex;
+}
+.phone-lists.segmented > button {
+  flex: 1;
+  height: 34px;
+  font-size: var(--fs-md);
+}
+.phone-heading {
+  margin: var(--sp-4) var(--phone-pad) var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.phone-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--sp-3) var(--phone-pad);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.phone-row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: var(--phone-pad);
+  height: 1px;
+  background: var(--line);
+}
+.phone-row:active {
+  background: var(--hover);
+}
+.phone-row:focus-visible {
+  box-shadow: inset var(--focus-ring);
+}
+.phone-row.is-note {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}
+.phone-row-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.phone-row-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.phone-row-title > span,
+.phone-row-snippet,
+.phone-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-row:not(.is-note) .phone-row-title {
+  font-weight: 500;
+}
+.phone-row-pin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.phone-row-snippet {
+  color: var(--text-soft);
+  font-size: 14px;
+}
+.phone-row-meta {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.phone-row mark {
+  background: var(--accent-bg);
+  color: var(--accent-soft);
+}
+.phone-row-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+.phone-row-count {
+  color: var(--muted);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.phone-row-more {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--faint);
+}
+.phone-more {
+  display: block;
+  width: 100%;
+  height: 52px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+}
+.phone-loading {
+  margin: var(--sp-10) var(--phone-pad);
+  color: var(--muted);
+  font-size: var(--fs-md);
+  text-align: center;
+  /* Only when it takes a moment. */
+  animation: phone-late 200ms ease 400ms backwards;
+}
+@keyframes phone-late {
+  from {
+    opacity: 0;
+  }
+}
+.phone-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  margin: 18vh auto 0;
+  padding: 0 var(--sp-8);
+  color: var(--muted);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+.phone-empty p {
+  margin: 0;
+}
+.phone-empty .phone-empty-title {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+.phone-empty .button {
+  margin-top: var(--sp-4);
+}
+
+/* ---- Tasks ------------------------------------------------------------------------ */
+
+.phone-add {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--phone-pad) var(--sp-3);
+}
+[data-phone] .phone-add .button {
+  height: 44px;
+}
+.phone-tasks {
+  padding: var(--sp-2) 0 var(--sp-3);
+}
+.phone-tasks ul {
+  margin: 0;
+  padding: 0 var(--phone-pad);
+  list-style: none;
+}
+.phone-tasks-note {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 var(--phone-pad);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.phone-tasks-note span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-tasks-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.phone-task {
+  display: flex;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 22px;
+  text-align: left;
+}
+.phone-task-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.phone-task-box svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+.phone-task:active .phone-task-box {
+  background: var(--active);
+}
+.phone-task[aria-checked="true"] .phone-task-box {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--bg);
+}
+.phone-task[aria-checked="true"] .phone-task-label {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.phone-task-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- The bar at the bottom ---------------------------------------------------------- */
+
+.phone-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+/* Out of the way of what is being typed. */
+[data-keyboard] .phone-tabs {
+  display: none;
+}
+.phone-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.phone-tabs button svg {
+  width: 24px;
+  height: 24px;
+}
+.phone-tabs button[aria-current="page"] {
+  color: var(--text);
+}
+.phone-tabs button:active {
+  color: var(--text);
+}
+.phone-tabs button:disabled {
+  opacity: 0.4;
+}
+.phone-tabs .phone-new {
+  place-self: center;
+  place-items: center;
+  width: 52px;
+  height: 40px;
+  padding: 0;
+  border-radius: var(--r-xl);
+  background: var(--accent);
+  color: color-mix(in srgb, var(--bg) 92%, black);
+  transition: transform 120ms var(--ease-out);
+}
+.phone-tabs .phone-new:active {
+  color: color-mix(in srgb, var(--bg) 92%, black);
+  transform: scale(0.94);
+}
+
+/* ---- A note -------------------------------------------------------------------------- */
+
+.phone-note {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.phone-note .note-scroll {
+  overscroll-behavior: contain;
+  scrollbar-gutter: auto;
+}
+.phone-note .note-column {
+  padding: var(--sp-2) max(var(--sp-5), env(safe-area-inset-right, 0px)) 0 max(var(--sp-5), env(safe-area-inset-left, 0px));
+  transition: none;
+}
+.phone-note .note-title {
+  margin-bottom: var(--sp-3);
+  font-size: 28px;
+}
+/* Smaller, and iOS zooms in on it. */
+.phone-note .cm-editor {
+  font-size: max(16px, var(--editor-size));
+}
+/* The system's own menu is there for a selection. */
+.phone-note .cm-format-toolbar {
+  display: none;
+}
+.phone-note .backlinks {
+  margin-bottom: calc(var(--sp-8) + env(safe-area-inset-bottom, 0px));
+}
+.phone-note .backlink {
+  padding-block: var(--sp-3);
+}
+.phone-format {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.phone-format-scroll {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.phone-format-scroll::-webkit-scrollbar {
+  display: none;
+}
+.phone-format button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-soft);
+}
+.phone-format button:active {
+  background: var(--active);
+  color: var(--text);
+}
+.phone-format button svg {
+  width: 21px;
+  height: 21px;
+}
+.phone-format .phone-format-done {
+  width: 52px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--muted);
+}
+
+/* ---- Settings on a phone --------------------------------------------------------------- */
+
+[data-phone] .settings-tab {
+  height: auto;
+}
+[data-phone] .settings-scroll {
+  padding: 0 var(--phone-pad) var(--sp-6);
+}
+[data-phone] .settings-row {
+  min-height: 52px;
+}
+[data-phone] .settings-row-label,
+[data-phone] .settings-tab .segmented > button {
+  font-size: var(--fs-md);
+}
+[data-phone] .settings-info {
+  width: 32px;
+  height: 32px;
+}
+[data-phone] .settings-tab .icon-button {
+  width: 40px;
+  height: 40px;
+}
+[data-phone] .settings-tab .icon-button svg {
+  width: 20px;
+  height: 20px;
+}
+[data-phone] .switch {
+  /* 30 × 18, tapped on 44 × 44. */
+  margin: 4px;
+}
+[data-phone] .switch::before {
+  content: "";
+  position: absolute;
+  inset: -13px -7px;
+}
+/* A key takes the row under its label. */
+[data-phone] .settings-row:has(.mcp-key) {
+  flex-wrap: wrap;
+  padding-block: var(--sp-3);
+}
+[data-phone] .settings-row:has(.mcp-key) > * {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+}
+[data-phone] .mcp-key-value {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* ---- Menus, dialogs, toasts --------------------------------------------------------------- */
+
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 199;
+  background: rgb(0 0 0 / 0.4);
+  animation: phone-late 160ms ease;
+  touch-action: none;
+}
+[data-phone] .menu {
+  top: auto !important;
+  right: 0;
+  bottom: 0;
+  left: 0 !important;
+  max-width: none;
+  max-height: 75dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-2) var(--sp-2) calc(var(--sp-2) + env(safe-area-inset-bottom, 0px));
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  transform-origin: 50% 100% !important;
+  animation: phone-sheet 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes phone-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+[data-phone] .menu-item {
+  gap: var(--sp-3);
+  height: 48px;
+  padding: 0 var(--sp-3);
+  font-size: 16px;
+}
+[data-phone] .menu-item:active {
+  background: var(--active);
+}
+[data-phone] .menu-icon {
+  width: 22px;
+  height: 22px;
+}
+[data-phone] .menu-icon svg {
+  width: 20px;
+  height: 20px;
+}
+[data-phone] .menu-shortcut {
+  display: none;
+}
+[data-phone] .menu-heading {
+  overflow: hidden;
+  padding: var(--sp-3) var(--sp-3) var(--sp-2);
+  font-size: var(--fs-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Above where the keyboard will be. */
+[data-phone] .dialog-backdrop {
+  place-items: start center;
+  padding: calc(12dvh + env(safe-area-inset-top, 0px)) var(--sp-4) var(--sp-4);
+}
+[data-phone] .dialog-actions .button {
+  flex: 1;
+  height: 44px;
+}
+[data-phone] .toaster {
+  right: var(--sp-3);
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  left: var(--sp-3);
+  align-items: stretch;
+}
+[data-phone] .toast {
+  max-width: none;
+  min-height: 48px;
+  font-size: var(--fs-md);
+}
+[data-phone] .toast-action {
+  height: 36px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-md);
+}
+
+/* First run. */
+[data-phone] .onboarding {
+  height: 100dvh;
+}
+[data-phone] .onboarding-titlebar {
+  display: none;
+}
+[data-phone] .onboarding-body {
+  padding: calc(var(--sp-6) + env(safe-area-inset-top, 0px)) var(--sp-5) calc(var(--sp-5) + env(safe-area-inset-bottom, 0px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-phone] .menu,
+  .menu-backdrop,
+  .phone-loading {
+    animation-duration: 1ms;
+  }
+}

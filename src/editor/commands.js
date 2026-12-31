@@ -92,6 +92,15 @@ export function insertWikiLink(view) {
   return true;
 }
 
+// The changes of a line prefix, with the caret after what was put in where it
+// is (on an empty line, too).
+function changePrefixes(view, changes) {
+  const set = view.state.changes(changes);
+  view.dispatch({ changes: set, selection: view.state.selection.map(set, 1), userEvent: 'input.format' });
+  view.focus();
+  return true;
+}
+
 // Set every selected line's heading level (0: plain text). The same level
 // again turns it back into text.
 export function setHeading(view, level) {
@@ -113,9 +122,7 @@ export function setHeading(view, level) {
     const prefix = next ? `${'#'.repeat(next)} ` : '';
     changes.push({ from: line.from, to: line.from + (match ? match[0].length : 0), insert: prefix });
   }
-  view.dispatch({ changes, userEvent: 'input.format' });
-  view.focus();
-  return true;
+  return changePrefixes(view, changes);
 }
 
 // Toggle a line prefix (`- `, `1. `, `- [ ] `, `> `) on every selected line.
@@ -146,9 +153,7 @@ export function toggleLinePrefix(view, kind) {
       index += 1;
     }
   }
-  view.dispatch({ changes, userEvent: 'input.format' });
-  view.focus();
-  return true;
+  return changePrefixes(view, changes);
 }
 
 // Toggle the task checkbox on the caret's line (or make it a task).

@@ -1,0 +1,125 @@
+# The container image of the sync server and web app (server/Dockerfile), for
+# x86-64 and ARM (a Raspberry Pi). A pull request that touches it only builds and
+# tries it; the release workflow calls this one with `push` to publish it as
+# ghcr.io/<owner>/quicknote-server:<version>.
+name: Container image
+
+on:
+  pull_request:
+    paths:
+      - server/**
+      - src/**
+      - src-tauri/icons/ios/**
+      - index.html
+      - vite.config.js
+      - package.json
+      - package-lock.json
+      - .dockerignore
+      - .github/workflows/image.yml
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build, and to tag the image with
+        required: true
+        type: string
+      push:
+        description: Publish the image
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/quicknote-server
+
+jobs:
+  build:
+    name: Image (${{ matrix.arch }})
+    strategy:
+      matrix:
+        # Each on its own kind of machine: Rust under emulation takes ages.
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          load: true
+          tags: quicknote-server:test
+          build-args: QUICKNOTE_VERSION=${{ inputs.version }}
+          provenance: false
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
+
+      # As an Umbrel runs it: another user, a folder of the host, the web app on.
+      - name: Try it
+        run: |
+          mkdir data && sudo chown 1000:1000 data
+          docker run -d --name quicknote --user 1000:1000 -p 127.0.0.1:8787:8787 -v "$PWD/data:/data" \
+            quicknote-server:test --web /usr/share/quicknote/web
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/v1/health
+          curl -fsS http://127.0.0.1:8787/ | grep -q '<div id="root">'
+          script=$(curl -fsS http://127.0.0.1:8787/ | grep -o '/assets/[^"]*\.js' | head -n 1)
+          curl -fsS -o /dev/null -D - -H 'Accept-Encoding: gzip' "http://127.0.0.1:8787$script" | grep -i '^content-encoding: gzip'
+          # Sync and agents only with a key.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/v1/vaults)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8787/mcp)" = 401
+          curl -fsS -H "Authorization: Bearer $(sudo cat data/access-key)" http://127.0.0.1:8787/v1/vaults
+          docker stop --time 10 quicknote
+          test "$(docker inspect -f '{{.State.ExitCode}}' quicknote)" = 0
+
+      - name: Log
+        if: failure()
+        run: docker logs quicknote || true
+
+      - name: Sign in to the registry
+        if: inputs.push
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push
+        if: inputs.push
+        run: |
+          docker tag quicknote-server:test "$IMAGE:${{ inputs.version }}-${{ matrix.arch }}"
+          docker push "$IMAGE:${{ inputs.version }}-${{ matrix.arch }}"
+
+  publish:
+    name: Publish image
+    if: inputs.push
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Sign in to the registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # One name for both; each machine takes its own.
+      - name: Join both under the version
+        env:
+          TAG: ${{ inputs.version }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$TAG" -t "$IMAGE:latest" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
+          echo "Published \`$IMAGE:$TAG@$digest\`" >> "$GITHUB_STEP_SUMMARY"

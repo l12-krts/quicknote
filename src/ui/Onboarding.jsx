@@ -2,7 +2,7 @@
 // Quicknote 3.0 if there are any, and a word about sync (off unless set up). Also shown when no vault can be opened
 // (every vault's folder is gone), to locate one or start another.
 import React, { useEffect, useState } from 'react';
-import { backend } from '../lib/backend.js';
+import { backend, hosted } from '../lib/backend.js';
 import { legacyNoteCount, migrateLegacyNotes } from '../lib/migrate.js';
 import { BUILTIN_THEMES } from '../lib/themes.js';
 import { toast } from '../lib/toast.js';
@@ -26,7 +26,7 @@ function Welcome({ onNext }) {
     <div className="onboarding-panel is-centered">
       <Logo className="onboarding-logo" size={72} />
       <h1 className="onboarding-title">Welcome to Quicknote</h1>
-      <p className="onboarding-lead">Fast notes in plain Markdown files, kept in a folder you choose.</p>
+      <p className="onboarding-lead">{hosted ? 'Fast notes in Markdown, kept on your own server.' : 'Fast notes in plain Markdown files, kept in a folder you choose.'}</p>
       <button type="button" className="button button-primary button-large" onClick={onNext} autoFocus>
         Get started
       </button>
@@ -103,6 +103,38 @@ function Location({ defaultPath, onCreated, existing }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// In the web app a vault is on the server: all it needs is a name.
+function NameVault({ onCreated, existing }) {
+  const [name, setName] = useState('Notes');
+  const [busy, setBusy] = useState(false);
+  const create = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      onCreated(await backend.addVault(name));
+    } catch (error) {
+      toast(`Couldn’t create the vault: ${error?.message || error}`, { tone: 'error' });
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="onboarding-panel" onSubmit={create}>
+      <h1 className="onboarding-title">Name your vault</h1>
+      <p className="onboarding-lead">A vault holds your notes on this server, for everyone who can sign in here. You can add more later.</p>
+      <label className="field">
+        <span className="field-label">Vault name</span>
+        <input className="input" value={name} onChange={(event) => setName(event.target.value)} spellCheck={false} enterKeyHint="done" />
+      </label>
+      <div className="onboarding-actions">
+        {existing}
+        <button type="submit" className="button button-primary button-large" disabled={busy || !name.trim()}>
+          {busy ? 'Creating…' : 'Continue'}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -287,7 +319,7 @@ export default function Onboarding({ mode, vaultInfo, settings, update, onFinish
     legacyNoteCount().then(setLegacy);
   }, []);
 
-  const steps = firstRun ? ['welcome', 'location', 'theme', ...(legacy ? ['migrate'] : []), 'sync'] : [];
+  const steps = firstRun ? ['welcome', 'location', 'theme', ...(legacy ? ['migrate'] : []), ...(hosted ? [] : ['sync'])] : [];
   const finish = (target, then) => {
     update({ onboarded: true });
     onFinish(target, then);
@@ -310,14 +342,17 @@ export default function Onboarding({ mode, vaultInfo, settings, update, onFinish
       <div className="onboarding-body">
         <div className="onboarding-card" key={step}>
           {step === 'welcome' && <Welcome onNext={() => setStep('location')} />}
-          {step === 'location' && (
+          {step === 'location' && hosted && (
+            <NameVault onCreated={afterVault} existing={mode === 'new' ? <button type="button" className="button button-large" onClick={() => onFinish(null)}>Cancel</button> : null} />
+          )}
+          {step === 'location' && !hosted && (
             <Location
               defaultPath={vaultInfo.default_path}
               onCreated={afterVault}
               existing={mode === 'new' ? <button type="button" className="button button-large" onClick={() => onFinish(null)}>Cancel</button> : null}
             />
           )}
-          {step === 'theme' && <ThemeStep settings={settings} update={update} onNext={() => setStep(legacy ? 'migrate' : 'sync')} />}
+          {step === 'theme' && <ThemeStep settings={settings} update={update} onNext={() => (hosted ? finish(vault) : setStep(legacy ? 'migrate' : 'sync'))} />}
           {step === 'migrate' && vault && <Migrate vault={vault} count={legacy} onDone={() => (firstRun ? setStep('sync') : finish(vault))} />}
           {step === 'sync' && <SyncStep onSetUp={() => finish(vault, 'sync')} onSkip={() => finish(vault)} />}
           {step === 'pick' && <PickVault vaults={vaultInfo.vaults} onOpen={finish} onNew={() => setStep('location')} />}

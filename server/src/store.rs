@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS versions (
   PRIMARY KEY (vault, key, rev)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS versions_by_updated ON versions (updated);
+CREATE INDEX IF NOT EXISTS versions_by_rev ON versions (vault, rev);
 CREATE TABLE IF NOT EXISTS epochs (
   n INTEGER PRIMARY KEY AUTOINCREMENT,
   vault TEXT NOT NULL,
@@ -147,6 +148,19 @@ pub struct Change<'a> {
 pub struct Source<'a> {
     pub key: &'a str,
     pub base: i64,
+}
+
+// A deleted file whose content is still kept.
+#[derive(Debug, Serialize)]
+pub struct DeletedFile {
+    pub path: String,
+    pub hash: String,
+    pub size: i64,
+    // The tombstone's rev: the base to write the file back over.
+    pub rev: i64,
+    #[serde(rename = "deviceName")]
+    pub device_name: String,
+    pub updated: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -253,6 +267,48 @@ impl Store {
         tx.execute("INSERT INTO epochs (vault, epoch, start) VALUES (?1, ?2, 0)", params![vault.id, self.epoch]).map_err(err)?;
         tx.commit().map_err(err)?;
         Ok(vault)
+    }
+
+    // The vault under a new name (None: there's no such vault).
+    pub fn rename_vault(&self, id: &str, name: &str) -> StoreResult<Option<VaultInfo>> {
+        self.lock().execute("UPDATE vaults SET name = ?2 WHERE id = ?1", [id, name]).map_err(err)?;
+        self.vault(id)
+    }
+
+    // Every file of a vault that isn't deleted.
+    pub fn live(&self, vault: &str) -> StoreResult<Vec<Record>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!("SELECT {RECORD_COLUMNS} FROM files WHERE vault = ?1 AND deleted = 0 ORDER BY key"))
+            .map_err(err)?;
+        let rows = stmt.query_map([vault], row_record).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    // Files deleted lately whose content is still kept, latest first. Not the
+    // old names of files that were renamed: the write just before that delete
+    // was the same device's, in the same step, of another path.
+    pub fn deleted(&self, vault: &str, limit: usize) -> StoreResult<Vec<DeletedFile>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT f.path, v.hash, b.size, f.rev, f.device_name, f.updated
+                 FROM files f
+                 JOIN versions v ON v.vault = f.vault AND v.key = f.key
+                   AND v.rev = (SELECT MAX(rev) FROM versions WHERE vault = f.vault AND key = f.key AND hash IS NOT NULL)
+                 JOIN blobs b ON b.hash = v.hash
+                 WHERE f.vault = ?1 AND f.deleted = 1
+                   AND NOT EXISTS (SELECT 1 FROM versions m WHERE m.vault = f.vault AND m.rev = f.rev - 1
+                     AND m.key <> f.key AND m.hash IS NOT NULL AND m.updated = f.updated AND m.device = f.device)
+                 ORDER BY f.rev DESC LIMIT ?2",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(params![vault, limit as i64], |row| {
+                Ok(DeletedFile { path: row.get(0)?, hash: row.get(1)?, size: row.get(2)?, rev: row.get(3)?, device_name: row.get(4)?, updated: row.get(5)? })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
     // How much of the history a client has seen (`since`, in `epoch`) this

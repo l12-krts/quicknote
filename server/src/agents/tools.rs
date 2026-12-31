@@ -1,14 +1,18 @@
 // The MCP tools and resources: what an agent can see and do in the exposed
 // vaults. Each tool's description and input schema is all an agent knows
 // about it, so they say exactly what goes in and what comes back.
-use super::store::{self, Note, VaultDir};
+use super::notebook::{normalize, Note, Notebook, MAX_NOTE_BYTES};
+use crate::paths::percent_decode;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub struct Context {
-    pub vaults: Vec<VaultDir>,
+    pub vaults: Vec<Box<dyn Notebook>>,
     pub read_only: bool,
+    // Folders exist on their own. Where they don't (the sync server), one
+    // comes with its first note, and there's no tool that makes one.
+    pub empty_folders: bool,
 }
 
 // A finished call: its result, and the files it changed per vault (for the
@@ -63,6 +67,8 @@ struct Tool {
     idempotent: bool,
     schema: fn() -> Value,
 }
+
+const CREATE_FOLDER: &str = "create_folder";
 
 const TOOLS: &[Tool] = &[
     Tool {
@@ -202,14 +208,14 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "delete_note",
         title: "Delete a note",
-        description: "Delete a note: it's moved to the vault's .trash folder (the user can restore it from there), never erased. Links to it are left as they are. Returns JSON with its old path.",
+        description: "Delete a note: it's moved to the trash (the user can restore it), never erased at once. Links to it are left as they are. Returns JSON with its old path.",
         writes: true,
         destructive: true,
         idempotent: false,
         schema: || schema(note_props(), &[]),
     },
     Tool {
-        name: "create_folder",
+        name: CREATE_FOLDER,
         title: "Create a folder",
         description: "Create a folder (and any missing parents). Nothing happens if it already exists. Returns JSON with its path.",
         writes: true,
@@ -240,7 +246,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "delete_folder",
         title: "Delete a folder",
-        description: "Delete a folder and everything in it: moved to the vault's .trash folder (restorable), never erased. Returns JSON with its old path.",
+        description: "Delete a folder and everything in it: moved to the trash (restorable), never erased at once. Returns JSON with its old path.",
         writes: true,
         destructive: true,
         idempotent: false,
@@ -254,10 +260,11 @@ const TOOLS: &[Tool] = &[
 ];
 
 // The tools an agent may use (only the reading ones when read-only).
-pub fn definitions(read_only: bool) -> Vec<Value> {
+// Without `empty_folders`, none that makes a folder on its own.
+pub fn definitions(read_only: bool, empty_folders: bool) -> Vec<Value> {
     TOOLS
         .iter()
-        .filter(|tool| !(read_only && tool.writes))
+        .filter(|tool| !(read_only && tool.writes) && (empty_folders || tool.name != CREATE_FOLDER))
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -301,19 +308,19 @@ fn parse<T: DeserializeOwned>(args: Value) -> Result<T, String> {
 
 impl Context {
     // A vault by id, or by name (ignoring case); the only one when left out.
-    fn vault(&self, wanted: Option<&str>) -> Result<&VaultDir, String> {
-        let names = || self.vaults.iter().map(|v| format!("“{}” ({})", v.name, v.id)).collect::<Vec<_>>().join(", ");
+    fn vault(&self, wanted: Option<&str>) -> Result<&dyn Notebook, String> {
+        let names = || self.vaults.iter().map(|v| format!("“{}” ({})", v.name(), v.id())).collect::<Vec<_>>().join(", ");
         match wanted.map(str::trim).filter(|w| !w.is_empty()) {
-            None if self.vaults.len() == 1 => Ok(&self.vaults[0]),
+            None if self.vaults.len() == 1 => Ok(self.vaults[0].as_ref()),
             None if self.vaults.is_empty() => Err("No vaults are shared".to_string()),
             None => Err(format!("Say which vault: {}", names())),
             Some(wanted) => {
-                if let Some(vault) = self.vaults.iter().find(|v| v.id == wanted) {
-                    return Ok(vault);
+                if let Some(vault) = self.vaults.iter().find(|v| v.id() == wanted) {
+                    return Ok(vault.as_ref());
                 }
-                let named: Vec<&VaultDir> = self.vaults.iter().filter(|v| v.name.to_lowercase() == wanted.to_lowercase()).collect();
+                let named: Vec<&dyn Notebook> = self.vaults.iter().map(|v| v.as_ref()).filter(|v| v.name().to_lowercase() == wanted.to_lowercase()).collect();
                 match named.as_slice() {
-                    [one] => Ok(one),
+                    [one] => Ok(*one),
                     [] => Err(format!("No shared vault “{wanted}”. Shared: {}", names())),
                     _ => Err(format!("Several vaults are named “{wanted}”; use the id: {}", names())),
                 }
@@ -331,20 +338,20 @@ struct NoteArgs {
 }
 
 // The note's path, from `path` or `id`.
-fn note_path(vault: &VaultDir, path: Option<&str>, id: Option<&str>) -> Result<String, String> {
+fn note_path(vault: &dyn Notebook, path: Option<&str>, id: Option<&str>) -> Result<String, String> {
     match (path.filter(|p| !p.trim().is_empty()), id.filter(|i| !i.trim().is_empty())) {
-        (Some(path), _) => store::note_rel(path),
-        (None, Some(id)) => store::find_by_id(vault, id.trim()),
+        (Some(path), _) => Ok(path.to_string()),
+        (None, Some(id)) => vault.find_by_id(id.trim()),
         (None, None) => Err("Give the note's path or id".to_string()),
     }
 }
 
-fn read(vault: &VaultDir, args: &NoteArgs) -> Result<Note, String> {
-    store::read_note(vault, &note_path(vault, args.path.as_deref(), args.id.as_deref())?)
+fn read(vault: &dyn Notebook, args: &NoteArgs) -> Result<Note, String> {
+    vault.read_note(&note_path(vault, args.path.as_deref(), args.id.as_deref())?)
 }
 
-fn changed(vault: &VaultDir, paths: Vec<String>, result: Value) -> ToolResult {
-    Ok(Outcome { result, changed: vec![(vault.id.clone(), paths)] })
+fn changed(vault: &dyn Notebook, paths: Vec<String>, result: Value) -> ToolResult {
+    Ok(Outcome { result, changed: vec![(vault.id().to_string(), paths)] })
 }
 
 fn unchanged(result: Value) -> ToolResult {
@@ -355,8 +362,8 @@ pub fn call(ctx: &Context, name: &str, args: Value, now_ms: u64) -> Result<Outco
     let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) else {
         return Err(CallError::UnknownTool(name.to_string()));
     };
-    if ctx.read_only && tool.writes {
-        // Not listed when read-only; refused here too.
+    if (ctx.read_only && tool.writes) || (!ctx.empty_folders && tool.name == CREATE_FOLDER) {
+        // Not listed then; refused here too.
         return Err(CallError::UnknownTool(name.to_string()));
     }
     let outcome = match name {
@@ -370,7 +377,7 @@ pub fn call(ctx: &Context, name: &str, args: Value, now_ms: u64) -> Result<Outco
         "edit_note" => edit_note(ctx, args, now_ms),
         "move_note" => move_note(ctx, args),
         "delete_note" => delete(ctx, args, true),
-        "create_folder" => create_folder(ctx, args),
+        CREATE_FOLDER => create_folder(ctx, args),
         "move_folder" => move_folder(ctx, args),
         "delete_folder" => delete(ctx, args, false),
         _ => return Err(CallError::UnknownTool(name.to_string())),
@@ -383,7 +390,7 @@ fn list_vaults(ctx: &Context, args: Value) -> ToolResult {
     #[serde(deny_unknown_fields)]
     struct Args {}
     let _: Args = parse(args)?;
-    let vaults: Vec<Value> = ctx.vaults.iter().map(|v| json!({ "id": v.id, "name": v.name })).collect();
+    let vaults: Vec<Value> = ctx.vaults.iter().map(|v| json!({ "id": v.id(), "name": v.name() })).collect();
     unchanged(json_result(json!({ "vaults": vaults, "readOnly": ctx.read_only })))
 }
 
@@ -399,7 +406,7 @@ fn list_folder(ctx: &Context, args: Value) -> ToolResult {
     }
     let args: Args = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
-    let listing = store::list(vault, &args.folder, args.recursive)?;
+    let listing = vault.list(&args.folder, args.recursive)?;
     unchanged(json_result(serde_json::to_value(listing).map_err(|e| e.to_string())?))
 }
 
@@ -407,7 +414,7 @@ fn read_note(ctx: &Context, args: Value) -> ToolResult {
     let args: NoteArgs = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
     let note = read(vault, &args)?;
-    let meta = serde_json::to_string_pretty(&note.summary(vault)).unwrap_or_default();
+    let meta = serde_json::to_string_pretty(&note.summary(vault.id())).unwrap_or_default();
     unchanged(json!({ "content": [text(meta), text(note.file.body.clone())] }))
 }
 
@@ -433,14 +440,14 @@ fn search_notes(ctx: &Context, args: Value) -> ToolResult {
         return Err(format!("At most {MAX_TERMS} words at once"));
     }
     let limit = args.limit.unwrap_or(20).clamp(1, 100);
-    let vaults: Vec<&VaultDir> = match args.vault.as_deref() {
+    let vaults: Vec<&dyn Notebook> = match args.vault.as_deref() {
         Some(wanted) => vec![ctx.vault(Some(wanted))?],
-        None => ctx.vaults.iter().collect(),
+        None => ctx.vaults.iter().map(|vault| vault.as_ref()).collect(),
     };
     let mut hits = Vec::new();
     let mut more = false;
     for vault in vaults {
-        more |= store::search(vault, &terms, &args.folder, limit, &mut hits)?;
+        more |= vault.search(&terms, &args.folder, limit, &mut hits)?;
     }
     unchanged(json_result(json!({ "hits": hits, "more": more })))
 }
@@ -449,7 +456,7 @@ fn get_links(ctx: &Context, args: Value) -> ToolResult {
     let args: NoteArgs = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
     let path = note_path(vault, args.path.as_deref(), args.id.as_deref())?;
-    let found = store::note_links(vault, &path)?;
+    let found = vault.note_links(&path)?;
     unchanged(json_result(serde_json::to_value(found).map_err(|e| e.to_string())?))
 }
 
@@ -469,8 +476,8 @@ fn create_note(ctx: &Context, args: Value, now_ms: u64) -> ToolResult {
     if args.title.trim().is_empty() {
         return Err("Give the note a title".to_string());
     }
-    let note = store::create_note(vault, &args.folder, &args.title, &store::normalize(&args.content), now_ms)?;
-    changed(vault, vec![note.path.clone()], json_result(note.summary(vault)))
+    let note = vault.create_note(&args.folder, &args.title, &normalize(&args.content), now_ms)?;
+    changed(vault, vec![note.path.clone()], json_result(note.summary(vault.id())))
 }
 
 fn update_note(ctx: &Context, args: Value, now_ms: u64) -> ToolResult {
@@ -485,9 +492,9 @@ fn update_note(ctx: &Context, args: Value, now_ms: u64) -> ToolResult {
     }
     let args: Args = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
-    let note = store::read_note(vault, &note_path(vault, args.path.as_deref(), args.id.as_deref())?)?;
-    let written = store::write_body(vault, &note, &store::normalize(&args.content), args.expected_version.as_deref(), now_ms)?;
-    changed(vault, vec![written.path.clone()], json_result(written.summary(vault)))
+    let note = vault.read_note(&note_path(vault, args.path.as_deref(), args.id.as_deref())?)?;
+    let written = vault.write_body(&note, &normalize(&args.content), args.expected_version.as_deref(), now_ms)?;
+    changed(vault, vec![written.path.clone()], json_result(written.summary(vault.id())))
 }
 
 #[derive(Deserialize)]
@@ -511,8 +518,8 @@ fn apply_edits(body: &str, edits: &[Replace], append: Option<&str>, prepend: Opt
     }
     let mut out = body.to_string();
     for (n, edit) in edits.iter().enumerate() {
-        let old = store::normalize(&edit.old_text);
-        let new = store::normalize(&edit.new_text);
+        let old = normalize(&edit.old_text);
+        let new = normalize(&edit.new_text);
         if old.is_empty() {
             return Err(format!("Edit {}: old_text is empty", n + 1));
         }
@@ -520,8 +527,8 @@ fn apply_edits(body: &str, edits: &[Replace], append: Option<&str>, prepend: Opt
         // Checked before replacing: a few replace_all edits that each
         // multiply the text would otherwise need more memory than there is.
         let len = out.len() - count * old.len() + count.saturating_mul(new.len());
-        if count > 0 && len > store::MAX_NOTE_BYTES {
-            return Err(format!("Edit {}: the note would be larger than {} MiB", n + 1, store::MAX_NOTE_BYTES / 1024 / 1024));
+        if count > 0 && len > MAX_NOTE_BYTES {
+            return Err(format!("Edit {}: the note would be larger than {} MiB", n + 1, MAX_NOTE_BYTES / 1024 / 1024));
         }
         out = match count {
             0 => return Err(format!("Edit {}: old_text wasn't found. Read the note again and copy the text exactly.", n + 1)),
@@ -530,11 +537,11 @@ fn apply_edits(body: &str, edits: &[Replace], append: Option<&str>, prepend: Opt
             _ => return Err(format!("Edit {}: old_text matches {count} places. Include more of the text around it, or set replace_all.", n + 1)),
         };
     }
-    if let Some(prepend) = prepend.map(store::normalize).filter(|p| !p.is_empty()) {
+    if let Some(prepend) = prepend.map(normalize).filter(|p| !p.is_empty()) {
         let gap = if prepend.ends_with('\n') || out.is_empty() { "" } else { "\n" };
         out = format!("{prepend}{gap}{out}");
     }
-    if let Some(append) = append.map(store::normalize).filter(|a| !a.is_empty()) {
+    if let Some(append) = append.map(normalize).filter(|a| !a.is_empty()) {
         let gap = if out.is_empty() || out.ends_with('\n') { "" } else { "\n" };
         out = format!("{out}{gap}{append}");
     }
@@ -556,10 +563,10 @@ fn edit_note(ctx: &Context, args: Value, now_ms: u64) -> ToolResult {
     }
     let args: Args = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
-    let note = store::read_note(vault, &note_path(vault, args.path.as_deref(), args.id.as_deref())?)?;
+    let note = vault.read_note(&note_path(vault, args.path.as_deref(), args.id.as_deref())?)?;
     let body = apply_edits(&note.file.body, &args.edits, args.append.as_deref(), args.prepend.as_deref())?;
-    let written = store::write_body(vault, &note, &body, args.expected_version.as_deref(), now_ms)?;
-    changed(vault, vec![written.path.clone()], json_result(written.summary(vault)))
+    let written = vault.write_body(&note, &body, args.expected_version.as_deref(), now_ms)?;
+    changed(vault, vec![written.path.clone()], json_result(written.summary(vault.id())))
 }
 
 fn move_note(ctx: &Context, args: Value) -> ToolResult {
@@ -578,7 +585,7 @@ fn move_note(ctx: &Context, args: Value) -> ToolResult {
         return Err("Give a new title, a folder, or both".to_string());
     }
     let path = note_path(vault, args.path.as_deref(), args.id.as_deref())?;
-    let moved = store::move_note(vault, &path, args.folder.as_deref(), args.title.as_deref())?;
+    let moved = vault.move_note(&path, args.folder.as_deref(), args.title.as_deref())?;
     let mut paths = vec![moved.from.clone(), moved.to.clone()];
     paths.extend(moved.relinked.iter().cloned());
     changed(vault, paths, json_result(serde_json::to_value(&moved).map_err(|e| e.to_string())?))
@@ -594,7 +601,7 @@ struct FolderArgs {
 fn create_folder(ctx: &Context, args: Value) -> ToolResult {
     let args: FolderArgs = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
-    let (path, created) = store::create_folder(vault, &args.path)?;
+    let (path, created) = vault.create_folder(&args.path)?;
     let result = json_result(json!({ "path": path, "created": created }));
     if created { changed(vault, vec![path], result) } else { unchanged(result) }
 }
@@ -609,7 +616,7 @@ fn move_folder(ctx: &Context, args: Value) -> ToolResult {
     }
     let args: Args = parse(args)?;
     let vault = ctx.vault(args.vault.as_deref())?;
-    let moved = store::move_folder(vault, &args.path, &args.to)?;
+    let moved = vault.move_folder(&args.path, &args.to)?;
     let mut paths = vec![moved.from.clone(), moved.to.clone()];
     paths.extend(moved.relinked.iter().cloned());
     changed(vault, paths, json_result(serde_json::to_value(&moved).map_err(|e| e.to_string())?))
@@ -624,7 +631,7 @@ fn delete(ctx: &Context, args: Value, note: bool) -> ToolResult {
         let args: FolderArgs = parse(args)?;
         (ctx.vault(args.vault.as_deref())?, args.path)
     };
-    let (path, trashed) = store::trash(vault, &path, note)?;
+    let (path, trashed) = vault.trash(&path, note)?;
     changed(vault, vec![path.clone()], json_result(json!({ "deleted": path, "trash": trashed })))
 }
 
@@ -651,8 +658,8 @@ pub fn note_uri(vault: &str, path: &str) -> String {
 fn parse_uri(uri: &str) -> Option<(String, String)> {
     let rest = uri.strip_prefix("quicknote://")?;
     let (vault, path) = rest.split_once('/')?;
-    let path = path.split('/').map(crate::vault::percent_decode).collect::<Vec<_>>().join("/");
-    Some((crate::vault::percent_decode(vault), path))
+    let path = path.split('/').map(percent_decode).collect::<Vec<_>>().join("/");
+    Some((percent_decode(vault), path))
 }
 
 pub fn resource_templates() -> Value {
@@ -674,7 +681,7 @@ pub fn list_resources(ctx: &Context, cursor: Option<&str>) -> Result<Value, Stri
     };
     let mut all = Vec::new();
     for vault in &ctx.vaults {
-        let mut notes = store::all_notes(vault);
+        let mut notes = vault.all_notes();
         notes.sort_by_key(|entry| entry.path.to_lowercase());
         all.extend(notes.into_iter().map(|entry| (vault, entry)));
     }
@@ -684,9 +691,9 @@ pub fn list_resources(ctx: &Context, cursor: Option<&str>) -> Result<Value, Stri
         .take(RESOURCE_PAGE)
         .map(|(vault, entry)| {
             json!({
-                "uri": note_uri(&vault.id, &entry.path),
+                "uri": note_uri(vault.id(), &entry.path),
                 "name": entry.path,
-                "title": format!("{} — {}", super::links::strip_md(&entry.path), vault.name),
+                "title": format!("{} — {}", super::links::strip_md(&entry.path), vault.name()),
                 "mimeType": "text/markdown",
                 "size": entry.size
             })
@@ -702,10 +709,10 @@ pub fn list_resources(ctx: &Context, cursor: Option<&str>) -> Result<Value, Stri
 
 pub fn read_resource(ctx: &Context, uri: &str) -> Option<Value> {
     let (vault_id, path) = parse_uri(uri)?;
-    let vault = ctx.vaults.iter().find(|v| v.id == vault_id)?;
-    let note = store::read_note(vault, &path).ok()?;
+    let vault = ctx.vaults.iter().find(|v| v.id() == vault_id)?;
+    let note = vault.read_note(&path).ok()?;
     Some(json!({ "contents": [{
-        "uri": note_uri(&vault.id, &note.path),
+        "uri": note_uri(vault.id(), &note.path),
         "mimeType": "text/markdown",
         "text": note.file.body
     }] }))
@@ -747,14 +754,14 @@ mod tests {
 
     #[test]
     fn cursors_past_the_end_are_empty() {
-        let ctx = Context { vaults: Vec::new(), read_only: true };
+        let ctx = Context { vaults: Vec::new(), read_only: true, empty_folders: true };
         let page = list_resources(&ctx, Some(&usize::MAX.to_string())).unwrap();
         assert_eq!(page, json!({ "resources": [] }));
     }
 
     #[test]
     fn searches_take_few_words() {
-        let ctx = Context { vaults: Vec::new(), read_only: true };
+        let ctx = Context { vaults: Vec::new(), read_only: true, empty_folders: true };
         let outcome = search_notes(&ctx, json!({ "query": "a ".repeat(MAX_TERMS + 1) }));
         assert!(outcome.err().unwrap().starts_with("At most"));
     }
@@ -776,12 +783,13 @@ mod tests {
 
     #[test]
     fn read_only_hides_writes() {
-        let all = definitions(false);
-        let read = definitions(true);
+        let all = definitions(false, true);
+        let read = definitions(true, true);
         assert_eq!(all.len(), TOOLS.len());
         assert!(read.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
         assert_eq!(read.len(), 5);
-        let ctx = Context { vaults: Vec::new(), read_only: true };
+        assert!(definitions(false, false).iter().all(|tool| tool["name"] != CREATE_FOLDER));
+        let ctx = Context { vaults: Vec::new(), read_only: true, empty_folders: true };
         assert!(matches!(call(&ctx, "delete_note", json!({ "path": "x" }), 0), Err(CallError::UnknownTool(_))));
         assert!(matches!(call(&ctx, "nope", json!({}), 0), Err(CallError::UnknownTool(_))));
     }
