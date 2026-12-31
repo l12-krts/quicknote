@@ -4,11 +4,11 @@ pub mod renderer;
 mod sync;
 mod vault;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use vault::{join_relative, unique_path, write_atomic, VaultState};
 
@@ -69,7 +69,7 @@ fn quit_app(app: AppHandle) {
 
 // ---- App configuration (settings, themes, workspace) ---------------------------
 
-const CONFIG_FILES: &[&str] = &["settings.json", "themes.json", "workspace.json", "sync.json"];
+const CONFIG_FILES: &[&str] = &["settings.json", "themes.json", "workspace.json", "interface.json", "sync.json"];
 
 fn config_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     if !CONFIG_FILES.contains(&name) {
@@ -242,6 +242,94 @@ async fn markdown_export(app: AppHandle, name: String, text: String) -> Result<b
     Ok(true)
 }
 
+// A theme, layout, component or window as a file.
+#[tauri::command]
+async fn json_export(app: AppHandle, name: String, text: String) -> Result<bool, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Export")
+        .set_file_name(format!("{name}.json"))
+        .add_filter("JSON", &["json"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.save_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    let Some(Some(path)) = wait_for(rx).await? else { return Ok(false) };
+    write_atomic(&path, text.as_bytes())?;
+    Ok(true)
+}
+
+// ---- The user's own windows (src/custom/CanvasWindow.jsx) -----------------------
+
+const CANVAS_LABEL: &str = "canvas-";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CanvasWindow {
+    id: String,
+    vault: String,
+    title: String,
+    width: f64,
+    height: f64,
+    on_top: bool,
+}
+
+// Ids the page makes up: letters, digits, - and _. They go into a window's
+// label and address.
+fn is_plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn canvas_address(options: &CanvasWindow, software: bool) -> Result<String, String> {
+    if !is_plain_id(&options.id) || !is_plain_id(&options.vault) {
+        return Err("Unknown window".to_string());
+    }
+    Ok(format!(
+        "index.html?canvas={}&vault={}&platform={}{}",
+        options.id,
+        options.vault,
+        std::env::consts::OS,
+        if software { "&software" } else { "" }
+    ))
+}
+
+// Async: on Windows, making a window from a synchronous command locks up.
+#[tauri::command]
+async fn canvas_window_open(app: AppHandle, options: CanvasWindow) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let software = renderer::is_software();
+    #[cfg(not(target_os = "linux"))]
+    let software = false;
+    let address = canvas_address(&options, software)?;
+    let label = format!("{CANVAS_LABEL}{}", options.id);
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        return window.set_focus().map_err(err);
+    }
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::App(address.into()))
+        .title(options.title)
+        .inner_size(options.width.clamp(200.0, 2400.0), options.height.clamp(120.0, 2400.0))
+        .min_inner_size(200.0, 120.0)
+        .decorations(false)
+        .shadow(true)
+        .always_on_top(options.on_top)
+        .disable_drag_drop_handler()
+        .build()
+        .map(|_| ())
+        .map_err(err)
+}
+
+#[tauri::command]
+fn canvas_window_close(app: AppHandle, id: String) {
+    if let Some(window) = app.get_webview_window(&format!("{CANVAS_LABEL}{id}")) {
+        let _ = window.close();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -280,6 +368,14 @@ pub fn run() {
         // for close requests. Should the page not get there (busy, crashed),
         // the window goes anyway after a few seconds: closing always closes.
         .on_window_event(|window, event| {
+            // The user's own windows go with the main one (they save first).
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                for (label, other) in window.app_handle().webview_windows() {
+                    if label.starts_with(CANVAS_LABEL) {
+                        let _ = other.close();
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 let window = window.clone();
                 std::thread::spawn(move || {
@@ -321,6 +417,9 @@ pub fn run() {
             legacy_finish,
             markdown_import,
             markdown_export,
+            json_export,
+            canvas_window_open,
+            canvas_window_close,
             vault::vaults_list,
             vault::vault_pick_folder,
             vault::vault_add,
@@ -364,4 +463,24 @@ pub fn run() {
                 renderer::finished();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canvas(id: &str, vault: &str) -> CanvasWindow {
+        CanvasWindow { id: id.into(), vault: vault.into(), title: "Board".into(), width: 1.0, height: 1.0, on_top: false }
+    }
+
+    #[test]
+    fn a_window_gets_an_address_of_plain_ids_only() {
+        let address = canvas_address(&canvas("dashboard", "v-1_a"), true).unwrap();
+        assert!(address.starts_with("index.html?canvas=dashboard&vault=v-1_a&platform="));
+        assert!(address.ends_with("&software"));
+        for bad in ["", "a&b", "../x", "a b", "é", &"a".repeat(65)] {
+            assert!(canvas_address(&canvas(bad, "v"), false).is_err());
+            assert!(canvas_address(&canvas("w", bad), false).is_err());
+        }
+    }
 }

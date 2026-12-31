@@ -1,6 +1,8 @@
 // Themes: ten colors each (the same keys custom theme files use, see
-// docs/custom-themes.md). Everything else the interface needs (hover, active,
+// docs/custom-themes.md; made in the app by ui/ThemeEditor.jsx). Everything else the interface needs (hover, active,
 // selection, subtle borders, shadows) is mixed from these in CSS.
+
+import { isDefaultShape, normalizeShape } from './shape.js';
 
 export const THEME_KEYS = ['bg', 'surface', 'surface2', 'text', 'textSoft', 'muted', 'border', 'accent', 'accentSoft', 'danger'];
 const REQUIRED = ['bg', 'surface', 'text', 'accent'];
@@ -113,7 +115,15 @@ export function themeFromObject(value, fallbackName = 'Custom') {
   theme.border ||= base.border;
   theme.accentSoft ||= theme.accent;
   theme.danger ||= base.danger;
+  // A file can carry the shape it was made with (corners, density…).
+  if (value.shape && typeof value.shape === 'object') theme.shape = normalizeShape(value.shape);
   return theme;
+}
+
+// A theme as such a file's text.
+export function themeFile(theme, shape = null) {
+  const colors = Object.fromEntries(THEME_KEYS.map((key) => [key, theme[key]]));
+  return `${JSON.stringify({ name: theme.name, ...colors, ...(shape && !isDefaultShape(shape) ? { shape } : {}) }, null, 2)}\n`;
 }
 
 // A custom theme file (.json, or .md with a JSON object, fenced or not).

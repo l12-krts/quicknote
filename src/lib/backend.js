@@ -30,6 +30,9 @@ async function appWindow() {
   return windowApi;
 }
 
+// This window, among the app's (see tellWindows).
+const WINDOW_ID = Math.random().toString(36).slice(2);
+
 // ---- Tauri -----------------------------------------------------------------------
 
 const tauriBackend = {
@@ -103,6 +106,23 @@ const tauriBackend = {
 
   markdownImport: () => invoke('markdown_import'),
   markdownExport: (name, text) => invoke('markdown_export', { name, text }),
+  // A theme, layout, component or window as a .json file, where the user says.
+  jsonExport: (name, text) => invoke('json_export', { name, text }),
+
+  // The user's own windows (custom/CanvasWindow.jsx) as windows of the desktop.
+  openCanvasWindow: (options) => invoke('canvas_window_open', { options }),
+  closeCanvasWindow: (id) => invoke('canvas_window_close', { id }),
+
+  // Messages between the app's windows: { kind, … }. A window doesn't hear
+  // its own.
+  async tellWindows(message) {
+    if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+    return eventApi.emit('quicknote://windows', { ...message, from: WINDOW_ID });
+  },
+  async onWindowMessage(callback) {
+    if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+    return eventApi.listen('quicknote://windows', (event) => event.payload?.from !== WINDOW_ID && callback(event.payload));
+  },
 
   async openUrl(url) {
     const { openUrl } = await import('@tauri-apps/plugin-opener');
@@ -113,6 +133,7 @@ const tauriBackend = {
     minimize: async () => (await appWindow()).minimize(),
     toggleMaximize: async () => (await appWindow()).toggleMaximize(),
     close: async () => (await appWindow()).close(),
+    focus: async () => (await appWindow()).setFocus(),
     isMaximized: async () => (await appWindow()).isMaximized(),
     startResize: async (direction) => (await appWindow()).startResizeDragging(direction),
     async onResized(callback) {
@@ -319,6 +340,19 @@ function mockUnique(files, path) {
     const candidate = `${stem} ${n}${ext}`;
     if (!findKey(files, candidate)) return candidate;
   }
+}
+
+// The browser's other tabs stand in for the app's other windows. They share
+// localStorage, so what another one wrote is read again.
+let channel = null;
+function mockChannel() {
+  if (!channel) {
+    channel = new BroadcastChannel('quicknote-windows');
+    channel.addEventListener('message', () => {
+      mock = null;
+    });
+  }
+  return channel;
 }
 
 const mockBackend = {
@@ -564,6 +598,29 @@ const mockBackend = {
     URL.revokeObjectURL(url);
     return true;
   },
+  async jsonExport(name, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const anchor = Object.assign(document.createElement('a'), { href: url, download: `${name}.json` });
+    anchor.click();
+    URL.revokeObjectURL(url);
+    return true;
+  },
+  openCanvasWindow(options) {
+    const url = new URL(location.href);
+    url.search = new URLSearchParams({ canvas: options.id, vault: options.vault, title: options.title }).toString();
+    window.open(url, `canvas-${options.id}`, `popup,width=${options.width},height=${options.height}`);
+    return delay(null);
+  },
+  closeCanvasWindow: () => delay(null),
+  tellWindows(message) {
+    mockChannel().postMessage({ ...message, from: WINDOW_ID });
+    return delay(null);
+  },
+  onWindowMessage(callback) {
+    const listener = (event) => callback(event.data);
+    mockChannel().addEventListener('message', listener);
+    return delay(() => mockChannel().removeEventListener('message', listener));
+  },
   openUrl: (url) => {
     window.open(url, '_blank', 'noopener');
     return delay(null);
@@ -573,6 +630,7 @@ const mockBackend = {
     minimize: () => delay(null),
     toggleMaximize: () => delay(null),
     close: () => delay(null),
+    focus: () => delay(null),
     isMaximized: () => delay(false),
     startResize: () => delay(null),
     onResized: () => delay(() => {}),

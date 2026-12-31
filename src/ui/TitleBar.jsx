@@ -1,22 +1,11 @@
-// The window's chrome (the window has no system frame): the files toggle,
-// back/forward, the search button and the window controls. The workspace
-// keeps the left end (WindowStart) fixed at the window's top-left corner and
-// puts the right end (WindowEnd) at the end of the top-right tab bar; the
-// tab bars' empty parts drag the window (a double click maximizes). TitleBar
-// is the same on a bar of its own.
+// The window's chrome (the window has no system frame): the platform, the
+// window controls, the edges that resize it, and a small bar of its own for
+// the scratchpad. The shell (custom/Shell.jsx) puts the controls at the end
+// of the top bar where the system has them; the bars' empty parts drag the
+// window (a double click maximizes).
 import React, { useEffect, useState } from 'react';
 import { backend, isTauri } from '../lib/backend.js';
-import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
-import Keys from './Keys.jsx';
-import {
-  IconBack,
-  IconClose,
-  IconForward,
-  IconMaximize,
-  IconMinimize,
-  IconSearch,
-  IconSidebar
-} from './icons.js';
+import { IconClose, IconMaximize, IconMinimize } from './icons.js';
 
 // ---- Platform ------------------------------------------------------------------
 // The backend reports the OS ('linux', 'macos', 'windows'; 'browser' for the
@@ -160,76 +149,15 @@ export function ResizeEdges({ platform }) {
   );
 }
 
-// The left end of the top bar: (on macOS the window controls,) the files
-// toggle and back/forward.
-export function WindowStart({ sidebarOpen, onToggleSidebar, canBack, canForward, onBack, onForward }) {
-  return (
-    <div className="window-start" data-tauri-drag-region>
-      <WindowControls side="left" />
-      <button
-        type="button"
-        className={`icon-button files-toggle${sidebarOpen ? '' : ' is-on'}`}
-        aria-label="Show or hide files"
-        aria-pressed={sidebarOpen}
-        data-tip={sidebarOpen ? 'Hide files' : 'Show files'}
-        data-tip-key={keyLabel(SHORTCUTS.toggleSidebar)}
-        data-tip-side="bottom"
-        onClick={onToggleSidebar}
-      >
-        <IconSidebar />
-      </button>
-      <div className="nav-buttons">
-        <button type="button" className="icon-button" aria-label="Back" data-tip="Back" data-tip-key={keyLabel(SHORTCUTS.back)} data-tip-side="bottom" disabled={!canBack} onClick={onBack}>
-          <IconBack />
-        </button>
-        <button type="button" className="icon-button" aria-label="Forward" data-tip="Forward" data-tip-key={keyLabel(SHORTCUTS.forward)} data-tip-side="bottom" disabled={!canForward} onClick={onForward}>
-          <IconForward />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// The right end: search and (except on macOS) the window controls, at the
-// end of the top-right tab bar. `compact` shows search as an icon, for
-// narrow panels.
-export function WindowEnd({ onSearch, compact = false }) {
-  return (
-    <div className="window-end">
-      {onSearch && (compact ? (
-        <button type="button" className="icon-button" aria-label="Search" data-tip="Search" data-tip-key={keyLabel(SHORTCUTS.palette)} data-tip-side="bottom" onClick={onSearch}>
-          <IconSearch />
-        </button>
-      ) : (
-        <button type="button" className="search-trigger" onClick={onSearch}>
-          <IconSearch />
-          <span>Search</span>
-          <Keys spec={SHORTCUTS.palette} small />
-        </button>
-      ))}
-      <WindowControls side="right" />
-    </div>
-  );
-}
-
-// A bar on its own: the window controls around a title (the scratchpad), or
-// the whole top bar.
-export function MinimalBar({ title }) {
+// A bar on its own: the window controls around a title (the scratchpad, one of
+// the user's windows on the desktop).
+export function MinimalBar({ title, children = null }) {
   return (
     <header className="titlebar is-minimal" data-tauri-drag-region>
       <WindowControls side="left" />
       <div className="titlebar-title" data-tauri-drag-region>{title}</div>
+      {children}
       <WindowControls side="right" />
-    </header>
-  );
-}
-
-export default function TitleBar({ onSearch, ...start }) {
-  return (
-    <header className="titlebar" data-tauri-drag-region>
-      <WindowStart {...start} />
-      <div className="titlebar-spacer" data-tauri-drag-region />
-      <WindowEnd onSearch={onSearch} />
     </header>
   );
 }

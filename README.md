@@ -77,9 +77,10 @@ Formulas work like a spreadsheet's: cell references (`A1`, `$A$1`, `A1:B3`), `+ 
 
 ### Making it yours
 
+- **Customize everything.** Zoom the window out and drag its parts where you want them: files, search, tasks, a calendar, charts, a focus timer and more, in the bars, in the columns or floating over your notes. Build your own components (with code, if you like) and whole windows, and switch between layouts. **[Customize Quicknote →](docs/customize.md)**
 - **Tabs, splits and floating panels.** Open notes in tabs, drag a tab to an edge to split the window, or float a panel over the others. Files, Outline, Linked mentions and Graph are panels too. Each vault remembers its layout.
 - **Back and forward** in every tab, like a browser (`Alt + ←` / `Alt + →`, or the mouse's side buttons).
-- **Themes.** Dark, Light, Night sky, Soulless and Hacker (or follow the system), accent colors, fonts and text size. You can also [make your own theme](docs/custom-themes.md).
+- **Themes.** Dark, Light, Night sky, Soulless and Hacker (or follow the system), accent colors, fonts and text size. Edit every color, the corners, spacing, lines and shadows, or [load a theme from a file](docs/custom-themes.md).
 - **Take a note anywhere.** Copy a whole note as Markdown or as rich text, or drag it into an email or another app.
 - **Scratchpad.** Start Quicknote with `--scratchpad` for a quick note that's only saved if you decide to keep it.
 - **Keyboard first.** You can change the shortcuts in Settings, and optional Vim-style keys (`j`/`k`, `h`/`l`, `g`/`G`) move through lists and menus.
@@ -95,10 +96,16 @@ Formulas work like a spreadsheet's: cell references (`A1`, `$A$1`, `A1:B3`), `+ 
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/screenshots/settings-appearance.png" width="50%" alt="Settings, Appearance: themes and accent colors"><br>
-  Themes and accent colors
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/customize.png" alt="Customize: the window zoomed out, with the library on the left and the settings of the selected piece on the right"></td>
+    <td width="50%"><img src="docs/screenshots/settings-appearance.png" alt="The Settings tab, Appearance: Customize, themes and accent colors"></td>
+  </tr>
+  <tr>
+    <td align="center">Customize</td>
+    <td align="center">Settings, in a tab of their own</td>
+  </tr>
+</table>
 
 ## Download and install
 
@@ -163,6 +170,7 @@ The essentials. Settings → Keyboard shortcuts lists them all and lets you chan
 | `Ctrl + Enter` | Follow the link, or tick the task, at the caret |
 | `F2` | Rename the note |
 | `Ctrl + ,` | Settings |
+| `Ctrl + Shift + ,` | Customize |
 
 Selecting text also shows a small toolbar with the formatting actions.
 
@@ -172,7 +180,7 @@ Each note is a Markdown (`.md`) file named after its title, in your vault's fold
 
 Changes you make to the files in other apps show up when you come back to Quicknote.
 
-Settings, custom themes and your list of vaults are kept in Quicknote's config folder:
+Settings, custom themes, your layouts and components (`interface.json`) and your list of vaults are kept in Quicknote's config folder:
 
 | System | Folder |
 | --- | --- |

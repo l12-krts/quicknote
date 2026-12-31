@@ -7,6 +7,9 @@ import { SHORTCUTS } from '../lib/shortcuts.js';
 import { baseName, parentPath, pathKey } from '../lib/noteFile.js';
 import { filterItems } from './CommandPalette.jsx';
 import { vaultIconComponent } from './VaultIcon.jsx';
+import { interfaceStore } from '../state/interfaceStore.js';
+import { PRESETS } from '../lib/interface.js';
+import { pieceIcon } from '../custom/pieceIcons.js';
 import { syncManager } from '../lib/sync/manager.js';
 import {
   IconMerge,
@@ -62,7 +65,10 @@ import {
   IconWiki,
   IconEye,
   IconPlus,
-  IconUnpin
+  IconUnpin,
+  IconCustomize,
+  IconLayouts,
+  IconWindow
 } from './icons.js';
 
 const BLOCK_ICONS = {
@@ -142,7 +148,7 @@ function commandList(env) {
         { id: 'cmd:files', label: env.actions.panelOpen('files') ? 'Hide files' : 'Show files', icon: IconSidebar, shortcut: SHORTCUTS.toggleSidebar, keywords: 'sidebar tree toggle panel', run: () => env.actions.toggleFiles() },
         { id: 'cmd:outline', label: env.actions.panelOpen('outline') ? 'Hide outline' : 'Show outline', icon: IconOutline, shortcut: SHORTCUTS.outline, keywords: 'headings toc table of contents panel', run: () => env.actions.togglePanel('outline') },
         { id: 'cmd:backlinks', label: env.actions.panelOpen('backlinks') ? 'Hide linked mentions' : 'Show linked mentions', icon: IconLink, keywords: 'backlinks references panel', run: () => env.actions.togglePanel('backlinks') },
-        { id: 'cmd:reset-layout', label: 'Reset layout', icon: IconRefresh, keywords: 'panels tabs default restore', run: () => env.actions.resetLayout() }
+        { id: 'cmd:reset-layout', label: 'Reset tabs and panels', icon: IconRefresh, keywords: 'layout default restore close', run: () => env.actions.resetLayout() }
       ]
     },
     has && {
@@ -164,6 +170,9 @@ function commandList(env) {
     {
       heading: 'Appearance',
       items: [
+        { id: 'cmd:customize', label: 'Customize', icon: IconCustomize, shortcut: SHORTCUTS.customize, keywords: 'edit interface layout components windows drag widgets', run: () => env.actions.customize() },
+        { id: 'cmd:layout', label: 'Switch layout…', icon: IconLayouts, keywords: `interface ${PRESETS.map((preset) => preset.name).join(' ')}`, page: { id: 'layouts', title: 'Layouts', placeholder: 'Choose a layout…' } },
+        interfaceStore.value.windows.length > 0 && { id: 'cmd:window', label: 'Open window…', icon: IconWindow, keywords: `canvas ${interfaceStore.value.windows.map((item) => item.name).join(' ')}`, page: { id: 'windows', title: 'Windows', placeholder: 'Choose a window…' } },
         { id: 'cmd:theme', label: 'Change theme…', icon: IconPalette, keywords: 'dark light color', page: { id: 'theme', title: 'Theme', placeholder: 'Choose a theme…' } },
         { id: 'cmd:live-preview', label: settings.livePreview ? 'Show Markdown source' : 'Turn on live preview', icon: IconEye, keywords: 'source raw markdown toggle', run: () => env.update({ livePreview: !settings.livePreview }) },
         { id: 'cmd:width', label: settings.readableWidth ? 'Use full width' : 'Use readable line width', icon: IconType, keywords: 'wide line length', run: () => env.update({ readableWidth: !settings.readableWidth }) }
@@ -262,6 +271,30 @@ export function createPaletteSource(env) {
         { heading: 'Vaults', items: filterItems(items, q) },
         { heading: '', items: filterItems([{ id: 'vault:add', label: 'Add vault…', icon: IconPlus, run: () => env.actions.addVault() }, { id: 'vault:manage', label: 'Manage vaults…', icon: IconSettings, run: () => env.actions.openSettings('vaults') }], q) }
       ];
+    }
+
+    if (page.id === 'layouts') {
+      const items = interfaceStore.value.layouts.map((layout) => ({
+        id: `layout:${layout.id}`,
+        label: layout.name,
+        icon: IconLayouts,
+        checked: layout.id === env.layoutId,
+        run: () => env.actions.useLayout(layout.id)
+      }));
+      return [
+        { heading: 'Layouts', items: filterItems(items, q) },
+        { heading: '', items: filterItems([{ id: 'layout:edit', label: 'Customize…', icon: IconCustomize, run: () => env.actions.customize() }], q) }
+      ];
+    }
+
+    if (page.id === 'windows') {
+      const items = interfaceStore.value.windows.map((item) => ({
+        id: `window:${item.id}`,
+        label: item.name,
+        icon: pieceIcon(item.icon, IconWindow),
+        run: () => env.actions.openWindow(item.id)
+      }));
+      return [{ heading: 'Windows', items: filterItems(items, q) }];
     }
 
     if (page.id === 'theme') {

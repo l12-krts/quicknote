@@ -1,10 +1,11 @@
-// Settings: Appearance, Editor, Vaults, Agents, Keyboard shortcuts and About. Every
-// change applies (and saves) at once.
+// Settings, a tab of the dock like a note: Appearance, Editor,
+// Vaults, Sync, Agents, Keyboard shortcuts and About. Every change applies
+// (and saves) at once.
 //
-// Kept fast: a change updates this panel first (a local draft), and the rest
+// Kept fast: a change updates this tab first (a local draft), and the rest
 // of the app (which re-renders on every settings change) catches up in a
 // transition, so a switch flips in the frame it's clicked.
-import React, { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { createContext, memo, startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ACCENTS, BUILTIN_THEMES, parseThemeFile, resolveTheme } from '../lib/themes.js';
 import {
   BLOCK_TRIGGER_KEY,
@@ -20,12 +21,12 @@ import {
   keyLabel,
   normalizeSpec,
   setShortcutOverrides,
+  SHORTCUTS,
   usesOf
 } from '../lib/shortcuts.js';
 import { MONO_FONTS, NOTE_FONTS, UI_FONTS } from '../lib/fonts.js';
 import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
-import { drawsInSoftware } from '../lib/motion.js';
 import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
 import { showMenu } from './Menu.jsx';
@@ -35,8 +36,8 @@ import { confirmDialog, promptDialog } from './Dialog.jsx';
 import { claudeCommand, jsonConfig, maskedKey } from '../lib/mcpConnect.js';
 import {
   IconAgent,
-  IconClose,
   IconCopy,
+  IconCustomize,
   IconEditor,
   IconExternal,
   IconEye,
@@ -59,6 +60,11 @@ import {
   IconSync
 } from './icons.js';
 import SyncSettings from './SyncSettings.jsx';
+import { ShapeControls, ThemeColors } from './ThemeEditor.jsx';
+
+// What the tab needs from the workspace (Workspace.jsx). A context, as the
+// dock around it isn't rendered again when a setting changes.
+export const SettingsContext = createContext(null);
 
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: IconPalette },
@@ -95,7 +101,7 @@ function InfoTip({ label, text }) {
 
 // A setting: its label (with a short `info` hint when the label needs one)
 // and its control.
-function Row({ label, info, children, stacked = false }) {
+export function Row({ label, info, children, stacked = false }) {
   return (
     <div className={`settings-row${stacked ? ' is-stacked' : ''}`}>
       <div className="settings-row-label">
@@ -149,7 +155,21 @@ function GlyphPreview({ single }) {
   );
 }
 
-const Appearance = memo(function Appearance({ settings, update }) {
+// The way into Customize mode.
+const CustomizeButton = memo(function CustomizeButton({ onCustomize }) {
+  return (
+    <button type="button" className="customize-button" onClick={onCustomize}>
+      <span className="customize-button-icon"><IconCustomize aria-hidden="true" /></span>
+      <span className="customize-button-text">
+        <strong>Customize</strong>
+        <span>Drag everything into place, build components and windows</span>
+      </span>
+      <Keys spec={SHORTCUTS.customize} />
+    </button>
+  );
+});
+
+const Appearance = memo(function Appearance({ settings, update, onCustomize }) {
   const fileRef = useRef(null);
   const themes = [
     ['system', { name: 'System' }],
@@ -164,13 +184,15 @@ const Appearance = memo(function Appearance({ settings, update }) {
       return;
     }
     const others = settings.customThemes.filter((item) => item.name !== theme.name);
-    update({ customThemes: [...others, theme], theme: `custom:${theme.name}` });
+    const { shape, ...colors } = theme;
+    update({ customThemes: [...others, colors], theme: `custom:${theme.name}`, ...(shape ? { shape } : {}) });
     toast(`Added “${theme.name}”`);
   };
   const current = resolveTheme(settings.theme, settings.customThemes, true);
   const mono = settings.monospaceNotes;
   return (
     <>
+      <CustomizeButton onCustomize={onCustomize} />
       <h3 className="settings-heading">Theme</h3>
       <div className="theme-grid">
         {themes.map(([id, theme]) => (
@@ -189,6 +211,7 @@ const Appearance = memo(function Appearance({ settings, update }) {
         </button>
         <input ref={fileRef} type="file" accept=".json,.md,application/json,text/markdown" hidden onChange={(event) => { importTheme(event.target.files?.[0]); event.target.value = ''; }} />
       </div>
+      <ThemeColors settings={settings} update={update} />
       {settings.theme.startsWith('custom:') && (
         <button
           type="button"
@@ -221,6 +244,9 @@ const Appearance = memo(function Appearance({ settings, update }) {
           ))}
         </div>
       </Row>
+
+      <h3 className="settings-heading">Shape</h3>
+      <ShapeControls settings={settings} update={update} Row={Row} />
 
       <h3 className="settings-heading">Text</h3>
       <Row label="Interface font">
@@ -290,6 +316,15 @@ const EditorSettings = memo(function EditorSettings({ settings, update }) {
       <h3 className="settings-heading">Notes</h3>
       <Row label="New notes go in">
         <Segmented label="New notes go in" value={settings.newNoteLocation} onChange={(value) => update({ newNoteLocation: value })} options={NEW_NOTE_PLACES} />
+      </Row>
+      <Row label="Daily notes go in" info="For the calendar and quick capture">
+        <CommitInput
+          className="settings-input"
+          aria-label="Daily notes folder"
+          value={settings.dailyFolder}
+          placeholder="Vault root"
+          onCommit={(value) => update({ dailyFolder: value.split(/[\\/]+/).map((part) => part.replace(/[:*?"<>|]+/g, ' ').trim()).filter((part) => part && !/^\.+$/.test(part)).join('/') })}
+        />
       </Row>
       <h3 className="settings-heading">Keyboard</h3>
       <Row label="Block menu key" info={`Type ${settings.blockTrigger}table to insert a table`}>
@@ -882,7 +917,6 @@ function About() {
 // What Settings → Sync builds its rows from.
 const SYNC_PARTS = { Row, CommitInput, useCopy };
 
-const EXIT_MS = 150;
 // How long a dragged slider rests before the notes behind follow it.
 const SETTLE_MS = 200;
 
@@ -900,7 +934,6 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   };
   return (
     <nav className="settings-nav" onKeyDown={onNavKey}>
-      <div className="settings-nav-title">Settings</div>
       {SECTIONS.map((item) => {
         const Icon = item.icon;
         return (
@@ -908,11 +941,13 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
             key={item.id}
             type="button"
             className="settings-nav-item"
+            data-section={item.id}
+            aria-label={item.label}
             aria-current={section === item.id ? 'page' : undefined}
             tabIndex={section === item.id ? 0 : -1}
             onClick={() => setSection(item.id)}
           >
-            <Icon /> {item.label}
+            <Icon /> <span>{item.label}</span>
           </button>
         );
       })}
@@ -920,15 +955,15 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   );
 });
 
-export default function Settings({ initialSection = 'appearance', settings, update, vaults, currentVaultId, vaultActions, onClose, onResolveConflicts }) {
-  const [section, setSection] = useState(initialSection);
-  const [leaving, setLeaving] = useState(false);
+// `section`: the one to show; `at` changes when it's asked for again.
+export default function SettingsTab({ section: asked = 'appearance', at }) {
+  const { settings, update, vaults, currentVaultId, vaultActions, onResolveConflicts, onCustomize } = useContext(SettingsContext);
+  const [section, setSection] = useState(SECTIONS.some((item) => item.id === asked) ? asked : 'appearance');
   const [draft, setDraft] = useState(null);
   const panelRef = useRef(null);
-  const restore = useRef(document.activeElement);
 
-  // What this panel shows: the app's settings with this panel's changes on
-  // top until the app has caught up with them.
+  // What this tab shows: the app's settings with this tab's changes on top
+  // until the app has caught up with them.
   // The same object while the values are, so catching up renders nothing.
   const shown = useRef(settings);
   const view = useMemo(() => {
@@ -962,30 +997,17 @@ export default function Settings({ initialSection = 'appearance', settings, upda
     if (!dragging) settle();
   }, [settle]);
 
-  const close = () => {
-    if (leaving) return;
-    setLeaving(true);
-    setTimeout(() => {
-      onClose();
-      if (restore.current?.isConnected) restore.current.focus?.({ preventScroll: true });
-    }, drawsInSoftware() ? 0 : EXIT_MS);
-  };
-
+  const first = useRef(true);
   useEffect(() => {
-    panelRef.current?.querySelector('.settings-nav-item[aria-current="page"]')?.focus();
-  }, []);
+    if (!first.current && SECTIONS.some((item) => item.id === asked)) setSection(asked);
+    first.current = false;
+    panelRef.current?.querySelector(`.settings-nav-item[data-section="${CSS.escape(asked)}"]`)?.focus({ preventScroll: true });
+  }, [asked, at]);
 
-  useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === 'Escape' && !document.querySelector('.dialog, .menu, .shortcut-binding.is-recording')) {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  });
+  const customize = useCallback(() => {
+    settle();
+    onCustomize();
+  }, [settle, onCustomize]);
 
   const actions = {
     ...vaultActions,
@@ -1005,27 +1027,20 @@ export default function Settings({ initialSection = 'appearance', settings, upda
   };
 
   return (
-    <div className={`modal-backdrop${leaving ? ' is-leaving' : ''}`} onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div className="settings" role="dialog" aria-modal="true" aria-label="Settings" ref={panelRef}>
-        <Nav section={section} setSection={setSection} vimKeys={view.vimKeys} />
-        <div className="settings-content">
-          <header className="settings-header">
-            <h2>{SECTIONS.find((item) => item.id === section)?.label}</h2>
-            <button type="button" className="icon-button" aria-label="Close settings" data-tip="Close" data-tip-key="Esc" onClick={close}>
-              <IconClose />
-            </button>
-          </header>
-          <div className="settings-scroll" key={section}>
-            {section === 'appearance' && <Appearance settings={view} update={change} />}
-            {section === 'editor' && <EditorSettings settings={view} update={change} />}
-            {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
-            {section === 'sync' && (
-              <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
-            )}
-            {section === 'agents' && <Agents vaults={vaults} />}
-            {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
-            {section === 'about' && <About />}
-          </div>
+    <div className="settings-tab" role="region" aria-label="Settings" ref={panelRef}>
+      <Nav section={section} setSection={setSection} vimKeys={view.vimKeys} />
+      <div className="settings-scroll" key={section}>
+        <div className="settings-page">
+          <h2 className="settings-title">{SECTIONS.find((item) => item.id === section)?.label}</h2>
+          {section === 'appearance' && <Appearance settings={view} update={change} onCustomize={customize} />}
+          {section === 'editor' && <EditorSettings settings={view} update={change} />}
+          {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
+          {section === 'sync' && (
+            <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
+          )}
+          {section === 'agents' && <Agents vaults={vaults} />}
+          {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
+          {section === 'about' && <About />}
         </div>
       </div>
     </div>

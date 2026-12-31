@@ -1,9 +1,17 @@
 # Custom Themes for Quicknote
 
-Quicknote can load a custom theme from a file. There is no in-app theme editor: you write the
-theme file yourself and load it.
+You can make a theme in Quicknote, or write one as a file and load it.
 
-## How to load
+## Edit the colors in Quicknote
+
+1. Open Settings (`Ctrl+,`) → **Appearance**, or Customize (`Ctrl+Shift+,`) → **Look**
+2. Pick the theme that's closest to what you want
+3. Press **Edit the colors**
+
+The built-in themes stay as they are: you edit a copy, "My theme", and see every change right away.
+You can rename it, and export it as a file that others can import.
+
+## Load a theme from a file
 
 1. Open Settings (`Ctrl+,`) → **Appearance**
 2. Under **Theme**, press **Import…**
@@ -63,6 +71,25 @@ missing keys and the syntax colors in code blocks.
 
 The **Accent color** setting in Appearance overrides `accent` while a color other than "Theme"
 is picked there.
+
+## Shape (optional)
+
+A theme can also carry the shape of the interface, in percent of the standard look. Loading the
+theme then sets it (Settings → Appearance → **Shape**). An exported theme has it when yours isn't
+the standard one.
+
+```json
+{
+  "shape": { "radius": 60, "density": 90, "lines": 100, "shadows": 50 }
+}
+```
+
+| Key | What | From – to |
+| --- | --- | --- |
+| `radius` | Corners | 0 – 250 |
+| `density` | Spacing | 80 – 130 |
+| `lines` | Strength of the lines | 0 – 250 |
+| `shadows` | Strength of the shadows | 0 – 200 |
 
 ## Markdown file format example
 
