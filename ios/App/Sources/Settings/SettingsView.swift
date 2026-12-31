@@ -106,7 +106,7 @@ struct SettingsView: View {
 
   private var done: some ToolbarContent {
     ToolbarItem(placement: .confirmationAction) {
-      Button("Done", systemImage: "checkmark", role: .close) { dismiss() }.accessibilityIdentifier("settings-done")
+      AccentButton("Done", icon: "checkmark") { dismiss() }.accessibilityIdentifier("settings-done")
     }
   }
 
@@ -364,7 +364,7 @@ private struct ThemeEditor: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save", systemImage: "checkmark", role: .confirm) {
+          AccentButton("Save", icon: "checkmark") {
             // An accent over the theme's would hide the new one.
             app.preferences.accent = nil
             withAnimation(look.soft) { app.preferences.add(draft.theme, replacing: draft.original) }

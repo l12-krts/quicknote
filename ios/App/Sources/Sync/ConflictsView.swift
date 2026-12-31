@@ -93,6 +93,7 @@ private struct ConflictView: View {
         HStack(spacing: 10) {
           Button { choose(choice) } label: { Text(confirm).font(look.font(.headline)).frame(maxWidth: .infinity).padding(.vertical, 5) }
             .buttonStyle(.glassProminent)
+            .tint(look.accentFill)
             .disabled(ours == nil || isBusy || (side == .merged && hasConflictMarkers(merged)))
           Menu("More", systemImage: "ellipsis") {
             Button("Keep both as two notes", systemImage: "doc.on.doc") { choose(.both) }
@@ -211,6 +212,7 @@ struct HeldDeletesView: View {
       VStack(spacing: 12) {
         Button { settle(.restore) } label: { Text("Bring Them Back").font(look.font(.headline)).frame(maxWidth: .infinity).padding(.vertical, 6) }
           .buttonStyle(.glassProminent)
+          .tint(look.accentFill)
         Button(role: .destructive) { settle(.delete) } label: { Text("Delete Everywhere").font(look.font(.headline)).frame(maxWidth: .infinity).padding(.vertical, 6) }
           .buttonStyle(.glass)
       }

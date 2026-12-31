@@ -78,27 +78,36 @@ extension View {
   }
 }
 
-/// The button for a new note stands out in its bar: the accent color with a white
-/// icon. The other buttons' icons are the text's color.
-struct ComposeButton: View {
-  var label = "New note"
+/// The one button of a bar that stands out, for a new note or when done: the
+/// accent color with a white icon. The other buttons' icons are the text's color.
+struct AccentButton: View {
+  let label: String
+  let icon: String
   let action: () -> Void
   @Environment(\.look) private var look
 
-  /// Drawn in white, because glass mixes its tint into icons it colors itself.
-  private static let icon = UIImage(systemName: "square.and.pencil", withConfiguration: UIImage.SymbolConfiguration(textStyle: .body, scale: .large))?
-    .withTintColor(.white, renderingMode: .alwaysOriginal)
+  init(_ label: String, icon: String, action: @escaping () -> Void) {
+    self.label = label
+    self.icon = icon
+    self.action = action
+  }
 
   var body: some View {
     Button(action: action) {
       Label {
         Text(label)
       } icon: {
-        if let icon = Self.icon { Image(uiImage: icon) } else { Image(systemName: "square.and.pencil") }
+        if let image { Image(uiImage: image) } else { Image(systemName: icon) }
       }
     }
     .buttonStyle(.glassProminent)
-    .tint(look.accent)
+    .tint(look.accentFill)
+  }
+
+  /// Drawn in white, because glass mixes its tint into icons it colors itself.
+  private var image: UIImage? {
+    UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(textStyle: .body, scale: .large))?
+      .withTintColor(.white, renderingMode: .alwaysOriginal)
   }
 }
 

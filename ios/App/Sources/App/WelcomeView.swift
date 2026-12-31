@@ -32,6 +32,7 @@ struct WelcomeView: View {
             Text("Start Writing").font(look.font(.headline)).frame(maxWidth: .infinity).padding(.vertical, 8)
           }
           .buttonStyle(.glassProminent)
+          .tint(look.accentFill)
           .accessibilityIdentifier("start")
           Button {
             app.sheet = .settings(.sync)

@@ -107,7 +107,7 @@ private struct ListScreen<Content: View, Menu: View>: View {
       if showsCompose, let zoom {
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-          ComposeButton { app.newNote(from: "compose/\(title)") }
+          AccentButton("New note", icon: "square.and.pencil") { app.newNote(from: "compose/\(title)") }
         }
         .matchedTransitionSource(id: "compose/\(title)", in: zoom)
       }

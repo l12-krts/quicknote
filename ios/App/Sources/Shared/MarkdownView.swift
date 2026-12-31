@@ -58,7 +58,7 @@ struct MarkdownView: View {
         content(line, markdown, size: size)
       case .task(let isDone):
         Image(systemName: isDone ? "checkmark.circle.fill" : "circle").foregroundStyle(isDone ? look.accent : look.muted)
-        content(line, markdown, size: size).foregroundStyle(isDone ? look.muted : look.text)
+        content(line, markdown, size: size).strikethrough(isDone).foregroundStyle(isDone ? look.muted : look.text)
       case .heading(let level):
         content(line, markdown, size: size * LineStyler.headingScale(level), weight: .bold)
       default: content(line, markdown, size: size)

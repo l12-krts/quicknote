@@ -54,6 +54,9 @@ struct Look: Equatable {
   var accent: Color { Color(theme[.accent]) }
   var danger: Color { Color(theme[.danger]) }
   var line: Color { Color(theme[.border]).opacity(lineStrength) }
+  /// The accent under white icons and text: the accents of dark themes are too
+  /// bright for them.
+  var accentFill: Color { Color(theme[.accent].underWhite()) }
   /// Text on the accent.
   var onAccent: Color { theme[.accent].luminance > 0.45 ? .black : .white }
 

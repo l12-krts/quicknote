@@ -222,6 +222,7 @@ struct TaskRow: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(entry.task.label)
             .font(look.font(.body))
+            .strikethrough(isDone)
             .foregroundStyle(isDone ? look.muted : look.text)
             .lineLimit(2)
           if let note = app.store?.note(entry.noteID) { Text(note.title).font(look.font(.footnote)).foregroundStyle(look.muted).lineLimit(1) }

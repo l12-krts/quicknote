@@ -35,7 +35,7 @@ struct BlockEditor: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Done", systemImage: "checkmark", role: .confirm) {
+          AccentButton("Done", icon: "checkmark") {
             save(edit)
             dismiss()
           }

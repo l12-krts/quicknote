@@ -103,7 +103,7 @@ struct HomeActionButton: View {
       Menu { ViewOptionsMenu() } label: { Label(action.label, systemImage: action.icon) }
         .tint(look.text)
     } else if action == .newNote {
-      ComposeButton(label: action.label) { run() }
+      AccentButton(action.label, icon: action.icon) { run() }
         .accessibilityIdentifier(action.rawValue)
     } else {
       Button(action.label, systemImage: action.icon) { run() }
@@ -204,7 +204,7 @@ private struct VaultMenu: View {
       Button("New vault…", systemImage: "plus") { app.prompt = .newVault }
       Button("Manage vaults…", systemImage: "slider.horizontal.3") { app.sheet = .settings(.vaults) }
     } label: {
-      HStack(spacing: 10) {
+      HStack(spacing: 8) {
         Text(app.vaultName)
           .font(look.font(.largeTitle, .bold))
           .lineLimit(1)
@@ -212,9 +212,8 @@ private struct VaultMenu: View {
           .frame(width: nameWidth, alignment: .leading)
           .fixedSize(horizontal: false, vertical: true)
         Image(systemName: "chevron.down")
-          .font(.system(size: 14, weight: .bold))
-          .frame(width: 28, height: 28)
-          .background(look.surface, in: .circle)
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(look.muted.opacity(0.6))
       }
       .foregroundStyle(look.text)
       .contentShape(.rect)

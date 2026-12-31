@@ -270,6 +270,18 @@ final class Scratch {
     #expect(read.formatBar == [.bold, .italic] && read.shape.radius == 120)
   }
 
+  @Test(arguments: ["#7c9cff", "#facc15", "#ffffff", "#4ade80"]) func whiteShowsOnShades(hex: String) throws {
+    let white = try #require(ThemeColor("#fff"))
+    let shade = try #require(ThemeColor(hex)).underWhite()
+    #expect(shade.contrast(with: white) >= 4.5)
+    #expect(shade.contrast(with: white) < 5.2)
+  }
+
+  @Test func darkColorsStayUnderWhite() throws {
+    let blue = try #require(ThemeColor("#1d3fae"))
+    #expect(blue.underWhite() == blue)
+  }
+
   @Test func themeFiles() throws {
     let file = "# Mine\n```json\n{\"name\":\"Mint\",\"bg\":\"#fff\",\"surface\":\"rgb(240, 250, 245)\",\"text\":\"#111\",\"accent\":\"hsl(160 60% 40%)\",\"shape\":{\"radius\":999}}\n```"
     let theme = try #require(Theme(file: file, named: "mint.md"))

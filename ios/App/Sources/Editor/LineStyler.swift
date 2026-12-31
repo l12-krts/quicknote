@@ -215,17 +215,20 @@ final class LineStyler {
     var color: UIColor
     var font: UIFont
     var paragraph: ParagraphKey
+    /// Done tasks.
+    var isStruck: Bool
   }
 
   private func lineStyle(_ line: MarkdownText.Line) -> LineStyle {
     var size = size
     var weight = UIFont.Weight.regular
     var color = look.uiColor(.text)
+    var isStruck = false
     switch line.kind {
     case .heading(let level):
       size = (size * Self.headingScale(level)).rounded()
       weight = .bold
-    case .task(let isDone): if isDone { color = look.uiColor(.muted) }
+    case .task(let isDone): if isDone { (color, isStruck) = (look.uiColor(.muted), true) }
     default: break
     }
     let isTitle = line.callout?.isTitle == true
@@ -255,7 +258,7 @@ final class LineStyler {
     }
     if line.kind == .divider { (key.before, key.after) = (4, 4) }
     (key.first, key.rest) = (indent, indent)
-    return LineStyle(size: size, weight: weight, color: color, font: font, paragraph: key)
+    return LineStyle(size: size, weight: weight, color: color, font: font, paragraph: key, isStruck: isStruck)
   }
 
   /// The font a line is written in.
@@ -285,7 +288,7 @@ final class LineStyler {
       out[.underlineStyle] = NSUnderlineStyle.single.rawValue
       out[.underlineColor] = look.uiColor(.accent).withAlphaComponent(0.6)
     }
-    if style.contains(.strike) { out[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+    if style.contains(.strike) || line.isStruck { out[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
     if style.contains(.highlight) { out[.chip] = look.uiColor(.accent).withAlphaComponent(0.26) }
     if style.contains(.code) { out[.chip] = UIColor(look.raised) }
     return out

@@ -90,6 +90,18 @@ public struct ThemeColor: Hashable, Sendable {
     return (max(a, b) + 0.05) / (min(a, b) + 0.05)
   }
 
+  /// This color, or a darker shade of it on which white is easy to see.
+  public func underWhite(contrast: Double = 4.5) -> ThemeColor {
+    let white = ThemeColor(red: 1, green: 1, blue: 1)
+    let black = ThemeColor(red: 0, green: 0, blue: 0, alpha: alpha)
+    var (shade, amount) = (self, 0.0)
+    while shade.contrast(with: white) < contrast, amount < 1 {
+      amount += 0.02
+      shade = mixed(with: black, amount)
+    }
+    return shade
+  }
+
   public func mixed(with other: ThemeColor, _ amount: Double) -> ThemeColor {
     func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * amount }
     return ThemeColor(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), alpha: mix(alpha, other.alpha))
