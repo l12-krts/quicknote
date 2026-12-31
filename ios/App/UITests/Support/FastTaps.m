@@ -2,6 +2,7 @@
 
 @protocol PrivatePath <NSObject>
 - (instancetype)initForTouchAtPoint:(CGPoint)point offset:(double)offset;
+- (void)moveToPoint:(CGPoint)point atOffset:(double)offset;
 - (void)liftUpAtOffset:(double)offset;
 @end
 
@@ -21,18 +22,29 @@
 
 @implementation FastTaps
 
-+ (NSString *)tap:(NSArray<NSValue *> *)points gap:(NSTimeInterval)gap {
++ (NSString *)play:(NSArray<NSValue *> *)touches gap:(NSTimeInterval)gap {
   Class recordClass = NSClassFromString(@"XCSynthesizedEventRecord");
   Class pathClass = NSClassFromString(@"XCPointerEventPath");
   if (!recordClass || !pathClass) return @"XCTest has no such events";
 
   id<PrivateRecord> record = [(id<PrivateRecord>)[recordClass alloc] initWithName:@"Fast taps" interfaceOrientation:1];
   double at = 0;
-  for (NSValue *point in points) {
-    id<PrivatePath> path = [(id<PrivatePath>)[pathClass alloc] initForTouchAtPoint:point.CGPointValue offset:at];
-    [path liftUpAtOffset:at + 0.04];
+  for (NSValue *touch in touches) {
+    CGRect line = touch.CGRectValue;
+    CGPoint start = line.origin;
+    id<PrivatePath> path = [(id<PrivatePath>)[pathClass alloc] initForTouchAtPoint:start offset:at];
+    double held = 0.04;
+    if (line.size.width != 0 || line.size.height != 0) {
+      // A quick swipe.
+      held = 0.14;
+      for (int step = 1; step <= 8; step++) {
+        CGPoint point = CGPointMake(start.x + line.size.width * step / 8, start.y + line.size.height * step / 8);
+        [path moveToPoint:point atOffset:at + 0.02 + 0.015 * step];
+      }
+    }
+    [path liftUpAtOffset:at + held];
     [record addPointerEventPath:path];
-    at += gap;
+    at += MAX(gap, held + 0.02);
   }
 
   id<PrivateDevice> device = (id<PrivateDevice>)XCUIDevice.sharedDevice;

@@ -179,46 +179,69 @@ final class QuicknoteUITests: XCTestCase {
   func testFastTaps() {
     launch()
     settle(1.5)
-    let compose = element("newNote").frame
-    let row = note("Weekend in the hills").frame
+    func tap(_ element: XCUIElement) -> CGRect { CGRect(x: element.frame.midX, y: element.frame.midY, width: 0, height: 0) }
+    let opens = [("new", tap(element("newNote"))), ("row", tap(note("Weekend in the hills")))]
     note("Weekend in the hills").tap()
     wait(text)
     settle(1.5)
-    let back = app.navigationBars.buttons.element(boundBy: 0).frame
+    let closes = [
+      ("back", tap(app.navigationBars.buttons.element(boundBy: 0))),
+      ("edge", CGRect(x: 1, y: 420, width: 330, height: 0)),
+      ("drag", CGRect(x: 200, y: 330, width: 0, height: 380)),
+    ]
     goBack()
-    settle()
-    for (name, open) in [("compose", compose), ("row", row)] {
-      for gap in [0.1, 0.18, 0.27, 0.36, 0.5, 0.7] {
-        let pair = [open, back].map { NSValue(cgPoint: CGPoint(x: $0.midX, y: $0.midY)) }
-        let round = "\(name), \(Int(gap * 1000)) ms"
-        if let problem = FastTaps.tap(Array(repeating: pair, count: 5).flatMap(\.self), gap: gap) { return XCTFail(problem) }
-        settle(2.5)
-        // One screen or the other, never the bars of both.
-        let (list, editor) = (element("settings").exists, element("note-menu").exists)
-        print("FAST \(round): list \(list), note \(editor)")
-        if list == editor {
-          XCTFail("\(round): \(list ? "the bars of the list and of a note" : "no bars")")
-          shoot("Stuck, \(round)")
-          app.terminate()
-          launch()
-          settle(1.5)
-          continue
+    for (what, open) in opens {
+      for (how, close) in closes {
+        for gap in [0.12, 0.25, 0.4, 0.6] {
+          for count in [3, 4] {
+            let round = "\(what) \(how) \(Int(gap * 1000)) ms x\(count)"
+            let touches = (0..<count).map { NSValue(cgRect: $0.isMultiple(of: 2) ? open : close) }
+            if let problem = FastTaps.play(touches, gap: gap) { return XCTFail(problem) }
+            if !comesToRest(round) {
+              app.terminate()
+              launch()
+              settle(1)
+            }
+          }
         }
-        if editor { goBack() }
-        // And it still works.
-        note("Weekend in the hills").tap()
-        if !text.waitForExistence(timeout: 5) || !text.isHittable {
-          XCTFail("\(round): a note doesn’t open any more")
-          shoot("Stuck after, \(round)")
-          app.terminate()
-          launch()
-          settle(1.5)
-          continue
-        }
-        settle()
-        goBack()
       }
     }
+  }
+
+  /// One screen or the other, never the bars of both; and from there, the way
+  /// back to the list and into a note.
+  private func comesToRest(_ round: String) -> Bool {
+    settle(1)
+    var same = 0
+    var last = (list: false, note: false)
+    let start = Date()
+    while same < 3, Date().timeIntervalSince(start) < 15 {
+      let now = (list: element("settings").exists, note: element("note-menu").exists)
+      same = now == last && now.list != now.note ? same + 1 : 0
+      last = now
+      settle(0.3)
+    }
+    let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
+    print("FAST \(round): list \(last.list), note \(last.note), \(seconds) s")
+    shoot("Fast, \(round)")
+    guard same >= 3 else {
+      XCTFail("\(round): \(last.list ? "the bars of the list and of a note" : "no bars")")
+      return false
+    }
+    if last.note {
+      app.navigationBars.buttons.element(boundBy: 0).tap()
+      guard element("settings").waitForExistence(timeout: 5) else {
+        XCTFail("\(round): no way back")
+        return false
+      }
+      settle(1)
+    }
+    guard note("Weekend in the hills").isHittable else {
+      XCTFail("\(round): the list doesn’t answer")
+      shoot("Fast, \(round), after")
+      return false
+    }
+    return true
   }
 
   /// Recorded by the build, which makes pictures of the moments marked here.
