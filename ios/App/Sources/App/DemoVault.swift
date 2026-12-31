@@ -12,13 +12,14 @@ enum DemoVault {
       let when = Date(timeIntervalSinceNow: -note.daysAgo * day - Double(index) * 60)
       let meta = NoteMeta(id: "demo-\(index)", createdAt: Stamp.text(when), updatedAt: Stamp.text(when), pinned: note.isPinned)
       do {
-        try vault.createFolder(VaultPath.parent(note.path))
+        let folder = VaultPath.parent(note.path)
+        if !folder.isEmpty { try vault.createFolder(folder) }
         _ = try vault.write(note.path, Data(NoteFile(meta: meta, content: note.text).encoded().utf8))
       } catch {
         log.error("Demo note: \(error.localizedDescription, privacy: .public)")
       }
     }
-    if let picture = picture().pngData() { _ = try? vault.write("assets/ridge.png", picture) }
+    if let picture = picture().pngData() { _ = try? vault.write("attachments/ridge.png", picture) }
     try? vault.createFolder("Recipes")
     try? FileManager.default.createDirectory(at: root.appendingPathComponent("Work", isDirectory: true), withIntermediateDirectories: true)
   }
@@ -58,7 +59,7 @@ enum DemoVault {
     Entry(
       path: "Weekend in the hills.md", daysAgo: 0,
       text: """
-        ![Ridge](assets/ridge.png)
+        ![Ridge](attachments/ridge.png)
 
         Two nights, one hut, no signal. Back by Sunday evening.
 

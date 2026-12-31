@@ -7,8 +7,12 @@ final class QuicknoteUITests: XCTestCase {
   private let app = XCUIApplication()
 
   override func setUp() async throws {
-    continueAfterFailure = false
+    continueAfterFailure = true
     app.launchArguments = ["-demo"]
+  }
+
+  override func tearDown() async throws {
+    if (testRun?.failureCount ?? 0) > 0 { shoot("Failed, \(name)") }
   }
 
   private func launch(_ appearance: XCUIDevice.Appearance = .dark) {

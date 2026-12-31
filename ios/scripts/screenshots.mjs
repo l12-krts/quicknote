@@ -12,6 +12,7 @@ mkdirSync(folder, { recursive: true });
 let count = 0;
 for (const test of JSON.parse(readFileSync(join(raw, 'manifest.json'), 'utf8'))) {
   for (const { exportedFileName, suggestedHumanReadableName: name } of test.attachments) {
+    if (!/\.(png|mp4)$/.test(name)) continue;
     // "01 Notes_0_<uuid>.png"
     const plain = name.replace(/_\d+_[0-9A-F-]{36}(?=\.\w+$)/i, '').replace(/[^\w .,-]/g, '_');
     copyFileSync(join(raw, exportedFileName), join(folder, plain));
