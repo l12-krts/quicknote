@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { createClient } from '../../src/lib/sync/client.js';
 import { SyncEngine } from '../../src/lib/sync/engine.js';
 import { fsVault } from './fsVault.mjs';
+import { isSwift, SwiftDevice } from './swiftDevice.mjs';
 
 export const KEY = 'integration-test-key-0123456789';
 
@@ -70,6 +71,8 @@ function switchableFetch(device) {
 
 export class Device {
   constructor(name, server, vaultId) {
+    // The iOS app's engine instead, when the tests are run for it.
+    if (isSwift(name)) return new SwiftDevice(name, server, vaultId, KEY);
     this.name = name;
     this.server = server;
     this.vaultId = vaultId;

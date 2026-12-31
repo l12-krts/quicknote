@@ -1,0 +1,183 @@
+# The iPhone app: its core's tests, the app in a simulator (with a real sync
+# server; the screenshots are attached to the run), and an unsigned .ipa to
+# sideload. Runs for pull requests that touch it, and as part of a release.
+name: iOS
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'server/**'
+      - 'src/lib/sync/**'
+      - 'tests/sync/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version for the file name
+        type: string
+        required: true
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  XCODEGEN_VERSION: 2.49.1
+
+jobs:
+  core:
+    name: Core and sync
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Build the sync server
+        run: cargo build --locked --manifest-path server/Cargo.toml --bin quicknote-sync-server
+
+      - name: Core tests
+        working-directory: ios/QuicknoteKit
+        env:
+          QN_SYNC_SERVER_BIN: ${{ github.workspace }}/server/target/debug/quicknote-sync-server
+        run: swift test
+
+      # The desktop app's own sync scenarios: between two phones, and between
+      # a phone and a desktop.
+      - name: Sync scenarios
+        env:
+          QN_SYNC_SERVER_BIN: ${{ github.workspace }}/server/target/debug/quicknote-sync-server
+        run: |
+          export QN_SWIFT_PROBE="$(swift build --package-path ios/QuicknoteKit --show-bin-path)/sync-probe"
+          node --test --test-timeout=120000 tests/sync/sync.integration.test.mjs tests/sync/faults.integration.test.mjs
+          QN_SWIFT_DEVICES=a node --test --test-timeout=120000 tests/sync/sync.integration.test.mjs tests/sync/faults.integration.test.mjs
+
+  simulator:
+    name: App in a simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Make the project
+        run: ios/scripts/xcodegen.sh
+
+      - name: Start a simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const runtimes = Object.keys(devices).filter((r) => /iOS-26-/.test(r)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+            console.log(devices[runtimes.at(-1)].find((d) => d.name === "iPhone 17 Pro").udid);')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          # The keys on screen, not a hardware keyboard.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl bootstatus "$id"
+          xcrun simctl ui "$id" appearance dark
+          # No introduction to sliding over the keys, over the keys.
+          xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+
+      - name: Build
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Quicknote.xcodeproj -scheme Quicknote \
+            -destination "id=$SIMULATOR" -derivedDataPath build -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+            > build.log 2>&1 || { grep -E "error:|warning: unre" build.log | sort -u | head -150; tail -20 build.log; exit 1; }
+          grep -E "warning:" build.log | grep Sources | sort -u | head -60 || true
+
+      - name: Start a sync server
+        run: |
+          cargo build --locked --manifest-path server/Cargo.toml --bin quicknote-sync-server
+          QUICKNOTE_SYNC_KEY=interface-test-key-0123456789 nohup server/target/debug/quicknote-sync-server \
+            --data "$RUNNER_TEMP/sync" --port 18790 > server.log 2>&1 &
+
+      - name: Interface tests
+        working-directory: ios/App
+        env:
+          TEST_RUNNER_QN_SERVER_URL: http://127.0.0.1:18790
+          TEST_RUNNER_QN_SERVER_KEY: interface-test-key-0123456789
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
+            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath result.xcresult \
+            -skip-testing:QuicknoteUITests/QuicknoteUITests/testMotion 2>&1 \
+            | tee test.log | grep -E "Test Case|error:|Executed|\*\* TEST"
+
+      # The transitions, frame by frame.
+      - name: Film the transitions
+        if: always()
+        working-directory: ios/App
+        run: |
+          xcrun simctl io "$SIMULATOR" recordVideo --codec h264 --force motion.mov > film.log 2>&1 &
+          film=$!
+          until grep -q "Recording started" film.log; do sleep 0.1; done
+          started=$(node -p 'Date.now() / 1000')
+          xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
+            -destination "id=$SIMULATOR" -derivedDataPath build \
+            -only-testing:QuicknoteUITests/QuicknoteUITests/testMotion > motion.log 2>&1 || failed=1
+          grep -E "error:|Test Case" motion.log || true
+          kill -INT $film; wait $film || true
+          mkdir -p ../../shots
+          grep -oE "MARK .*" motion.log | sort -u | while read -r _ name at; do
+            swift ../scripts/frames.swift motion.mov "$(node -p "$at - $started")" "../../shots/Motion, $name.png"
+          done
+          [ -z "${failed:-}" ]
+
+      - name: Collect the screenshots
+        if: always()
+        run: |
+          [ -d ios/App/result.xcresult ] && node ios/scripts/screenshots.mjs ios/App/result.xcresult shots
+          find ~/Library/Logs/DiagnosticReports -name 'Quicknote*' -exec cp {} shots/ \; 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: shots
+          if-no-files-found: ignore
+
+  ipa:
+    name: App to sideload
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the project
+        run: ios/scripts/xcodegen.sh
+
+      - name: Build
+        working-directory: ios/App
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          base=$(node -p "require('../../package.json').version.split('-')[0]")
+          xcodebuild archive -project Quicknote.xcodeproj -scheme Quicknote -destination 'generic/platform=iOS' \
+            -archivePath build/Quicknote.xcarchive -derivedDataPath build -skipMacroValidation \
+            MARKETING_VERSION="$base" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -150; tail -20 build.log; exit 1; }
+          mkdir -p out/Payload
+          cp -R build/Quicknote.xcarchive/Products/Applications/Quicknote.app out/Payload/
+          name="Quicknote_${VERSION:-$base-build.$GITHUB_RUN_NUMBER}_ios-unsigned.ipa"
+          (cd out && zip -qry "$name" Payload && rm -rf Payload)
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quicknote-ios
+          path: ios/App/out/*
+          if-no-files-found: error

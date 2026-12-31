@@ -19,6 +19,14 @@ async function current(file) {
   }
 }
 
+// One file under two spellings: where case doesn't count (macOS, Windows), a
+// name in another case finds the file itself, which may still be renamed.
+async function sameFile(a, b) {
+  if (a.toLowerCase() !== b.toLowerCase()) return false;
+  const [one, two] = await Promise.all([stat(a), stat(b)]);
+  return one.dev === two.dev && one.ino === two.ino;
+}
+
 export function fsVault(root) {
   const abs = (path) => join(root, ...path.split('/'));
   let trashCounter = 0;
@@ -77,7 +85,8 @@ export function fsVault(root) {
     async move(from, to, expect) {
       const source = abs(from);
       const target = abs(to);
-      if ((await current(source)) !== expect || (await current(target)) !== null) return { ok: false };
+      if ((await current(source)) !== expect) return { ok: false };
+      if ((await current(target)) !== null && !(await sameFile(source, target))) return { ok: false };
       await mkdir(dirname(target), { recursive: true });
       await rename(source, target);
       await prune(from);

@@ -1,0 +1,259 @@
+{
+ "found": [
+  {
+   "text": "See [[Plan]] and [[Work/Plan#Goals|the goals]].",
+   "links": [
+    {
+     "from": 4,
+     "to": 12,
+     "target": "Plan",
+     "place": "",
+     "alias": ""
+    },
+    {
+     "from": 17,
+     "to": 46,
+     "target": "Work/Plan",
+     "place": "#Goals",
+     "alias": "the goals"
+    }
+   ],
+   "retargeted": "See [[Work/Plan 2]] and [[Work/Plan#Goals|the goals]]."
+  },
+  {
+   "text": "`[[code]]` and ``[[two ` ticks]]`` but [[real]]",
+   "links": [
+    {
+     "from": 17,
+     "to": 32,
+     "target": "two ` ticks",
+     "place": "",
+     "alias": ""
+    },
+    {
+     "from": 39,
+     "to": 47,
+     "target": "real",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "`[[code]]` and ``[[two ` ticks]]`` but [[real]]"
+  },
+  {
+   "text": "```\n[[fenced]]\n```\n[[after]]",
+   "links": [
+    {
+     "from": 19,
+     "to": 28,
+     "target": "after",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "```\n[[fenced]]\n```\n[[after]]"
+  },
+  {
+   "text": "~~~js\n[[fenced]]\n```\n[[still]]\n~~~\n[[out]]",
+   "links": [
+    {
+     "from": 35,
+     "to": 42,
+     "target": "out",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "~~~js\n[[fenced]]\n```\n[[still]]\n~~~\n[[out]]"
+  },
+  {
+   "text": "   ```\n[[in]]\n  ```  \n[[out]]",
+   "links": [
+    {
+     "from": 22,
+     "to": 29,
+     "target": "out",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "   ```\n[[in]]\n  ```  \n[[out]]"
+  },
+  {
+   "text": "```\n[[never closed]]",
+   "links": [],
+   "retargeted": "```\n[[never closed]]"
+  },
+  {
+   "text": "![[embed.png]] [[a]b]] [[]] [[ ]] [[x\ny]]",
+   "links": [
+    {
+     "from": 1,
+     "to": 14,
+     "target": "embed.png",
+     "place": "",
+     "alias": ""
+    },
+    {
+     "from": 28,
+     "to": 33,
+     "target": "",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "![[embed.png]] [[a]b]] [[]] [[ ]] [[x\ny]]"
+  },
+  {
+   "text": "[[A|B|C]] [[^block]] [[A^block]] [[a [[b]] c]]",
+   "links": [
+    {
+     "from": 0,
+     "to": 9,
+     "target": "A",
+     "place": "",
+     "alias": "B|C"
+    },
+    {
+     "from": 10,
+     "to": 20,
+     "target": "",
+     "place": "^block",
+     "alias": ""
+    },
+    {
+     "from": 21,
+     "to": 32,
+     "target": "A",
+     "place": "^block",
+     "alias": ""
+    },
+    {
+     "from": 37,
+     "to": 42,
+     "target": "b",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "[[Z|B|C]] [[^block]] [[Z^block]] [[a [[b]] c]]"
+  },
+  {
+   "text": "Emoji 🎉 [[Ünï]] 日本 [[日本]]",
+   "links": [
+    {
+     "from": 9,
+     "to": 16,
+     "target": "Ünï",
+     "place": "",
+     "alias": ""
+    },
+    {
+     "from": 20,
+     "to": 26,
+     "target": "日本",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "Emoji 🎉 [[Ünï]] 日本 [[Japan]]"
+  },
+  {
+   "text": "` [[one tick]] [[x]]",
+   "links": [
+    {
+     "from": 2,
+     "to": 14,
+     "target": "one tick",
+     "place": "",
+     "alias": ""
+    },
+    {
+     "from": 15,
+     "to": 20,
+     "target": "x",
+     "place": "",
+     "alias": ""
+    }
+   ],
+   "retargeted": "` [[one tick]] [[x]]"
+  },
+  {
+   "text": "``` [[inline info]]\ntext ```",
+   "links": [],
+   "retargeted": "``` [[inline info]]\ntext ```"
+  }
+ ],
+ "notes": [
+  {
+   "id": "1",
+   "title": "Plan",
+   "folder": "",
+   "path": "Plan.md"
+  },
+  {
+   "id": "2",
+   "title": "Plan",
+   "folder": "Work",
+   "path": "Work/Plan.md"
+  },
+  {
+   "id": "3",
+   "title": "C# tips",
+   "folder": "Code",
+   "path": "Code/C# tips.md"
+  },
+  {
+   "id": "4",
+   "title": "Grüße",
+   "folder": "",
+   "path": "Grüße.md"
+  }
+ ],
+ "resolved": [
+  {
+   "target": "plan",
+   "id": "1"
+  },
+  {
+   "target": "Work/Plan",
+   "id": "2"
+  },
+  {
+   "target": "work\\plan",
+   "id": "2"
+  },
+  {
+   "target": " Work / Plan ",
+   "id": "2"
+  },
+  {
+   "target": "C# tips",
+   "id": "3"
+  },
+  {
+   "target": "C# tips#One",
+   "id": null
+  },
+  {
+   "target": "Plan#x",
+   "id": "1"
+  },
+  {
+   "target": "grüße",
+   "id": "4"
+  },
+  {
+   "target": "nothing",
+   "id": null
+  },
+  {
+   "target": "",
+   "id": null
+  },
+  {
+   "target": "#only",
+   "id": null
+  }
+ ]
+}

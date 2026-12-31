@@ -1,0 +1,2259 @@
+{
+ "grid": [
+  [
+   "Item",
+   "Price",
+   "Qty",
+   "Done",
+   "Note"
+  ],
+  [
+   "Tea",
+   "3.5",
+   "2",
+   "TRUE",
+   ""
+  ],
+  [
+   "Cake",
+   "4",
+   "1",
+   "false",
+   "tart"
+  ],
+  [
+   "Milk",
+   "",
+   "3",
+   "TRUE",
+   "Tea time"
+  ],
+  [
+   "Jam",
+   "n/a",
+   "5",
+   "",
+   "12%"
+  ],
+  [
+   "=A2&\"!\"",
+   "=SUM(B2:B5)",
+   "=B2*C2",
+   "=D2",
+   "=1/0"
+  ]
+ ],
+ "shown": [
+  {
+   "formula": "=1+2*3",
+   "shown": "7",
+   "kind": "number"
+  },
+  {
+   "formula": "=(1+2)*3",
+   "shown": "9",
+   "kind": "number"
+  },
+  {
+   "formula": "=2^3^2",
+   "shown": "64",
+   "kind": "number"
+  },
+  {
+   "formula": "=-2^2",
+   "shown": "4",
+   "kind": "number"
+  },
+  {
+   "formula": "=50%",
+   "shown": "0.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=200*10%",
+   "shown": "20",
+   "kind": "number"
+  },
+  {
+   "formula": "=7 % 3",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=-7 % 3",
+   "shown": "-1",
+   "kind": "number"
+  },
+  {
+   "formula": "=0.1+0.2",
+   "shown": "0.3",
+   "kind": "number"
+  },
+  {
+   "formula": "=1/0",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=B2*C2",
+   "shown": "7",
+   "kind": "number"
+  },
+  {
+   "formula": "=$B$2+b3",
+   "shown": "7.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=SUM(B2:B5)",
+   "shown": "7.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=SUM(B5:B2)",
+   "shown": "7.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=B4+1",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=B5+1",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=B5",
+   "shown": "n/a",
+   "kind": "text"
+  },
+  {
+   "formula": "=E5",
+   "shown": "0.12",
+   "kind": "number"
+  },
+  {
+   "formula": "=E5*100",
+   "shown": "12",
+   "kind": "number"
+  },
+  {
+   "formula": "=AVERAGE(B1:C6)",
+   "shown": "4.125",
+   "kind": "number"
+  },
+  {
+   "formula": "=AVERAGE(A1:A4)",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=MIN(C2:C5)",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=MAX(C2:C5)",
+   "shown": "5",
+   "kind": "number"
+  },
+  {
+   "formula": "=MIN(A1)",
+   "shown": "0",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNT(A1:E6)",
+   "shown": "9",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTA(A1:E6)",
+   "shown": "27",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTBLANK(A1:E6)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTBLANK(A1:G9)",
+   "shown": "#CIRC!",
+   "kind": "error"
+  },
+  {
+   "formula": "=COUNTIF(C2:C5,\">2\")",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(A2:A5,\"t*\")",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(A2:A5,\"?a?e\")",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(A2:A5,\"<>Tea\")",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(A1:G9,\"\")",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=COUNTIF(B2:B5,\"<>\")",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(C2:C5,3)",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=COUNTIF(D2:D5,TRUE)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=SUMIF(C2:C5,\">1\",B2:B5)",
+   "shown": "3.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=SUMIF(C2:C5,\">1\")",
+   "shown": "10",
+   "kind": "number"
+  },
+  {
+   "formula": "=AVERAGEIF(C2:C5,\">9\")",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=AVERAGEIF(C2:C5,\"<=3\")",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=PRODUCT(C2:C5)",
+   "shown": "30",
+   "kind": "number"
+  },
+  {
+   "formula": "=MEDIAN(C2:C5)",
+   "shown": "2.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=MEDIAN(C2:C4)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=MEDIAN(E1)",
+   "shown": "#NUM!",
+   "kind": "error"
+  },
+  {
+   "formula": "=ROUND(2.345,2)",
+   "shown": "2.35",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUND(1.005,2)",
+   "shown": "1.01",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUND(-2.5)",
+   "shown": "-3",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUND(1234,-2)",
+   "shown": "1200",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUNDUP(2.01)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUNDUP(-2.01)",
+   "shown": "-3",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUNDDOWN(2.99)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=ROUNDDOWN(-2.99,1)",
+   "shown": "-2.9",
+   "kind": "number"
+  },
+  {
+   "formula": "=INT(-2.1)",
+   "shown": "-3",
+   "kind": "number"
+  },
+  {
+   "formula": "=TRUNC(-2.19,1)",
+   "shown": "-2.1",
+   "kind": "number"
+  },
+  {
+   "formula": "=FLOOR(7,3)",
+   "shown": "6",
+   "kind": "number"
+  },
+  {
+   "formula": "=FLOOR(7,0)",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=CEILING(7,3)",
+   "shown": "9",
+   "kind": "number"
+  },
+  {
+   "formula": "=CEIL(6.1)",
+   "shown": "7",
+   "kind": "number"
+  },
+  {
+   "formula": "=ABS(-3)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=SIGN(-3)",
+   "shown": "-1",
+   "kind": "number"
+  },
+  {
+   "formula": "=SIGN(0)",
+   "shown": "0",
+   "kind": "number"
+  },
+  {
+   "formula": "=MOD(-7,3)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=MOD(7,0)",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=POWER(2,10)",
+   "shown": "1024",
+   "kind": "number"
+  },
+  {
+   "formula": "=POW(2,0.5)",
+   "shown": "1.4142135624",
+   "kind": "number"
+  },
+  {
+   "formula": "=SQRT(2)",
+   "shown": "1.4142135624",
+   "kind": "number"
+  },
+  {
+   "formula": "=SQRT(-1)",
+   "shown": "#NUM!",
+   "kind": "error"
+  },
+  {
+   "formula": "=EXP(1)",
+   "shown": "2.7182818285",
+   "kind": "number"
+  },
+  {
+   "formula": "=LN(10)",
+   "shown": "2.302585093",
+   "kind": "number"
+  },
+  {
+   "formula": "=LN(0)",
+   "shown": "#NUM!",
+   "kind": "error"
+  },
+  {
+   "formula": "=LOG(100)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=LOG(8,2)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=LOG10(1000)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "=PI()",
+   "shown": "3.1415926536",
+   "kind": "number"
+  },
+  {
+   "formula": "=pi",
+   "shown": "#NAME?",
+   "kind": "error"
+  },
+  {
+   "formula": "=IF(C2>1,\"many\",\"one\")",
+   "shown": "many",
+   "kind": "text"
+  },
+  {
+   "formula": "=IF(C2>5,\"many\")",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=IF(1)",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=IF(,1,2)",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=IF(\"x\",1,2)",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=IFERROR(1/0,\"none\")",
+   "shown": "none",
+   "kind": "text"
+  },
+  {
+   "formula": "=IFERROR(E6,A2)",
+   "shown": "Tea",
+   "kind": "text"
+  },
+  {
+   "formula": "=AND(TRUE,D2)",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=AND(D2:D5)",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=OR(D3,D4)",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=AND(A2)",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=NOT(D2)",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=!TRUE",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=TRUE&&FALSE",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=FALSE||TRUE",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=FALSE&&(1/0)",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=CONCAT(A2,\"-\",C2)",
+   "shown": "Tea-2",
+   "kind": "text"
+  },
+  {
+   "formula": "=CONCATENATE(A2:A4)",
+   "shown": "TeaCakeMilk",
+   "kind": "text"
+  },
+  {
+   "formula": "=LEN(\"Grüße 🎉\")",
+   "shown": "8",
+   "kind": "number"
+  },
+  {
+   "formula": "=LEFT(\"hello\",2)",
+   "shown": "he",
+   "kind": "text"
+  },
+  {
+   "formula": "=LEFT(\"hello\")",
+   "shown": "h",
+   "kind": "text"
+  },
+  {
+   "formula": "=RIGHT(\"hello\",3)",
+   "shown": "llo",
+   "kind": "text"
+  },
+  {
+   "formula": "=RIGHT(\"hello\",0)",
+   "shown": "",
+   "kind": "empty"
+  },
+  {
+   "formula": "=RIGHT(\"hello\",99)",
+   "shown": "hello",
+   "kind": "text"
+  },
+  {
+   "formula": "=MID(\"hello\",2,3)",
+   "shown": "ell",
+   "kind": "text"
+  },
+  {
+   "formula": "=MID(\"hello\",0,3)",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=UPPER(\"straße\")",
+   "shown": "STRASSE",
+   "kind": "text"
+  },
+  {
+   "formula": "=LOWER(\"ABC\")",
+   "shown": "abc",
+   "kind": "text"
+  },
+  {
+   "formula": "=TRIM(\"  a   b  \")",
+   "shown": "a b",
+   "kind": "text"
+  },
+  {
+   "formula": "=VALUE(\"12.5%\")",
+   "shown": "0.125",
+   "kind": "number"
+  },
+  {
+   "formula": "=VALUE(\"x\")",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=A2&\" \"&C2",
+   "shown": "Tea 2",
+   "kind": "text"
+  },
+  {
+   "formula": "=\"say \"\"hi\"\"\"",
+   "shown": "say \"hi\"",
+   "kind": "text"
+  },
+  {
+   "formula": "=\"open",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "=1<2",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=2<=2",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=\"a\"=\"A\"",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=\"a\"<\"b\"",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=1<\"a\"",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=\"a\"<TRUE",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=1<>1",
+   "shown": "FALSE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=1==1",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=1!=2",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=B4=0",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=B4=\"\"",
+   "shown": "TRUE",
+   "kind": "boolean"
+  },
+  {
+   "formula": "=SUM(",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "=SUM()",
+   "shown": "0",
+   "kind": "number"
+  },
+  {
+   "formula": "=FOO(1)",
+   "shown": "#NAME?",
+   "kind": "error"
+  },
+  {
+   "formula": "=foo",
+   "shown": "#NAME?",
+   "kind": "error"
+  },
+  {
+   "formula": "=A1:B2",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=A2:A3+1",
+   "shown": "#VALUE!",
+   "kind": "error"
+  },
+  {
+   "formula": "=#REF!",
+   "shown": "#REF!",
+   "kind": "error"
+  },
+  {
+   "formula": "=#REF!+1",
+   "shown": "#REF!",
+   "kind": "error"
+  },
+  {
+   "formula": "=1e3",
+   "shown": "1000",
+   "kind": "number"
+  },
+  {
+   "formula": "=1E-7",
+   "shown": "1e-7",
+   "kind": "number"
+  },
+  {
+   "formula": "=1e21",
+   "shown": "1e+21",
+   "kind": "number"
+  },
+  {
+   "formula": "=123456789012345678",
+   "shown": "123456789012345680",
+   "kind": "number"
+  },
+  {
+   "formula": "=1/3",
+   "shown": "0.3333333333",
+   "kind": "number"
+  },
+  {
+   "formula": "=2/3",
+   "shown": "0.6666666667",
+   "kind": "number"
+  },
+  {
+   "formula": "=-0",
+   "shown": "0",
+   "kind": "number"
+  },
+  {
+   "formula": "=0.000001",
+   "shown": "0.000001",
+   "kind": "number"
+  },
+  {
+   "formula": "=1e-11",
+   "shown": "0",
+   "kind": "number"
+  },
+  {
+   "formula": "=1.5e300*1e300",
+   "shown": "#NUM!",
+   "kind": "error"
+  },
+  {
+   "formula": "=ZZ99",
+   "shown": "",
+   "kind": "empty"
+  },
+  {
+   "formula": "=A0",
+   "shown": "#REF!",
+   "kind": "error"
+  },
+  {
+   "formula": "=C2;C3",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "=SUM(C2;C3)",
+   "shown": "3",
+   "kind": "number"
+  },
+  {
+   "formula": "= 1 + 1 ",
+   "shown": "2",
+   "kind": "number"
+  },
+  {
+   "formula": "=",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "==1",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "=1 2",
+   "shown": "#ERR!",
+   "kind": "error"
+  },
+  {
+   "formula": "=((((1))))",
+   "shown": "1",
+   "kind": "number"
+  },
+  {
+   "formula": "=5%%",
+   "shown": "0.0005",
+   "kind": "number"
+  },
+  {
+   "formula": "=5%*2",
+   "shown": "0.1",
+   "kind": "number"
+  },
+  {
+   "formula": "=A6",
+   "shown": "Tea!",
+   "kind": "text"
+  },
+  {
+   "formula": "=B6",
+   "shown": "7.5",
+   "kind": "number"
+  },
+  {
+   "formula": "=E6",
+   "shown": "#DIV/0!",
+   "kind": "error"
+  },
+  {
+   "formula": "=ROUND(B6,0)",
+   "shown": "8",
+   "kind": "number"
+  },
+  {
+   "formula": "=1,2",
+   "shown": "#ERR!",
+   "kind": "error"
+  }
+ ],
+ "circular": [
+  [
+   "=B1",
+   "=A1",
+   "=A1+1",
+   "=C1",
+   "=D1",
+   "=E1"
+  ],
+  [
+   "=SUM(A2:B2)",
+   "1",
+   "",
+   "",
+   "",
+   ""
+  ]
+ ],
+ "circularShown": [
+  [
+   "#CIRC!",
+   "#CIRC!",
+   "#CIRC!",
+   "#CIRC!",
+   "#CIRC!",
+   "#CIRC!"
+  ],
+  [
+   "#CIRC!",
+   "1",
+   "",
+   "",
+   "",
+   ""
+  ]
+ ],
+ "shifts": [
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=A2+B3"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=A1+B3"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=A1+#REF!"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF!+B1"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=A1+B2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=A1+B2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=B1+C2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=A1+C2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=A1+#REF!"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF!+A2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=A1+B2"
+  },
+  {
+   "cell": "=A1+B2",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=A1+B2"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=SUM(A2:C4)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=SUM(A1:C4)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=SUM(A1:C2)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=SUM(A1:C2)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=SUM(A1:C2)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=SUM(A1:C3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=SUM(B1:D3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=SUM(A1:D3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=SUM(A1:B3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=SUM(A1:B3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=SUM(A1:B3)"
+  },
+  {
+   "cell": "=SUM(A1:C3)",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=SUM(A1:C3)"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=$A$3*B$4"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=$A$3*B$4"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=#REF!*B$2"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=$A$1*B$2"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=$A$2*#REF!"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=$A$2*b$3"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=$B$2*C$3"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=$A$2*C$3"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=$A$2*#REF!"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF!*A$3"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=$A$2*b$3"
+  },
+  {
+   "cell": "=$A$2*b$3",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=$A$2*b$3"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=SUM(C4:A2)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=SUM(C4:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=SUM(C2:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=SUM(C2:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=SUM(C2:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=SUM(C3:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=SUM(D3:B1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=SUM(D3:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=SUM(B3:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=SUM(B3:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=SUM(B3:A1)"
+  },
+  {
+   "cell": "=SUM(C3:A1)",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=SUM(C3:A1)"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=\"A1\"&A2"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=\"A1\"&#REF!"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=\"A1\"&B1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=\"A1\"&#REF!"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=\"A1\"&A1",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=\"A1\"&A1"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=LOG10(A11)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=LOG10(A11)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=LOG10(A9)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=LOG10(A9)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=LOG10(A8)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=LOG10(A11)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=LOG10(B10)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=LOG10(A10)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=LOG10(A10)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=LOG10(#REF!)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=LOG10(A10)"
+  },
+  {
+   "cell": "=LOG10(A10)",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=LOG10(A10)"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "A1"
+  },
+  {
+   "cell": "A1",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "A1"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=A2 + A2:A3"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=A1 + A1:A3"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=A1 + A1:A1"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF! + A1:A1"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=B1 + B1:B2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF! + #REF!"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A1 + A1:A2",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=A1 + A1:A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 0,
+   "count": 1,
+   "text": "=A3"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 1,
+   "count": 1,
+   "text": "=A3"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 1,
+   "count": -1,
+   "text": "=#REF!"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 0,
+   "count": -1,
+   "text": "=A1"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 2,
+   "count": -2,
+   "text": "=A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "row",
+   "at": 9,
+   "count": 1,
+   "text": "=A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 0,
+   "count": 1,
+   "text": "=B2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 1,
+   "count": 1,
+   "text": "=A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 1,
+   "count": -1,
+   "text": "=A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 0,
+   "count": -1,
+   "text": "=#REF!"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 2,
+   "count": -2,
+   "text": "=A2"
+  },
+  {
+   "cell": "=A2",
+   "axis": "col",
+   "at": 9,
+   "count": 1,
+   "text": "=A2"
+  }
+ ],
+ "read": [
+  {
+   "text": "| a | b |\n| - | - |\n| 1 | 2 |",
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "1",
+     "2"
+    ]
+   ],
+   "align": [
+    null,
+    null
+   ],
+   "markdown": "| a   | b   |\n| --- | --- |\n| 1   | 2   |"
+  },
+  {
+   "text": "a | b\n:-- | --:\n1 | 2 | 3",
+   "rows": [
+    [
+     "a",
+     "b",
+     ""
+    ],
+    [
+     "1",
+     "2",
+     "3"
+    ]
+   ],
+   "align": [
+    "left",
+    "right",
+    null
+   ],
+   "markdown": "| a   |   b |     |\n| :-- | --: | --- |\n| 1   |   2 | 3   |"
+  },
+  {
+   "text": "| x \\| y | `z` |\n|:-:|---|\n| 日本 | 🎉 |\n|  | |",
+   "rows": [
+    [
+     "x | y",
+     "`z`"
+    ],
+    [
+     "日本",
+     "🎉"
+    ],
+    [
+     "",
+     ""
+    ]
+   ],
+   "align": [
+    "center",
+    null
+   ],
+   "markdown": "| x \\| y | `z` |\n| :----: | --- |\n|  日本  | 🎉  |\n|        |     |"
+  },
+  {
+   "text": "| =A2*2 | long header |\n| --- | :---: |\n| 5 |",
+   "rows": [
+    [
+     "=A2*2",
+     "long header"
+    ],
+    [
+     "5",
+     ""
+    ]
+   ],
+   "align": [
+    null,
+    "center"
+   ],
+   "markdown": "| =A2*2 | long header |\n| ----- | :---------: |\n| 5     |             |"
+  },
+  {
+   "text": "|only|\n|---|",
+   "rows": [
+    [
+     "only"
+    ]
+   ],
+   "align": [
+    null
+   ],
+   "markdown": "| only |\n| ---- |"
+  }
+ ],
+ "edits": {
+  "insertRow": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    ""
+   ],
+   [
+    "Cake",
+    "4",
+    "1",
+    "false",
+    "tart"
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B6)",
+    "=B2*C2",
+    "=D2",
+    "=1/0"
+   ]
+  ],
+  "deleteRow": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B4)",
+    "=B2*C2",
+    "=D2",
+    "=1/0"
+   ]
+  ],
+  "insertColumn": [
+   [
+    "Item",
+    "",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Tea",
+    "",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "Cake",
+    "",
+    "4",
+    "1",
+    "false",
+    "tart"
+   ],
+   [
+    "Milk",
+    "",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Jam",
+    "",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "=A2&\"!\"",
+    "",
+    "=SUM(C2:C5)",
+    "=C2*D2",
+    "=E2",
+    "=1/0"
+   ]
+  ],
+  "deleteColumn": [
+   [
+    "Item",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Tea",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "Cake",
+    "1",
+    "false",
+    "tart"
+   ],
+   [
+    "Milk",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Jam",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "=A2&\"!\"",
+    "=#REF!*B2",
+    "=C2",
+    "=1/0"
+   ]
+  ],
+  "paste": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note",
+    ""
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    "",
+    ""
+   ],
+   [
+    "Cake",
+    "4",
+    "1",
+    "false",
+    "tart",
+    ""
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time",
+    ""
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%",
+    ""
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B5)",
+    "=B2*C2",
+    "=D2",
+    "p",
+    "q"
+   ],
+   [
+    "",
+    "",
+    "",
+    "",
+    "r",
+    ""
+   ]
+  ],
+  "sorted": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "Cake",
+    "4",
+    "1",
+    "false",
+    "tart"
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B5)",
+    "=B2*C2",
+    "=D2",
+    "=1/0"
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ]
+  ],
+  "sortedDown": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B5)",
+    "=B2*C2",
+    "=D2",
+    "=1/0"
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "Cake",
+    "4",
+    "1",
+    "false",
+    "tart"
+   ]
+  ],
+  "sortedText": [
+   [
+    "Item",
+    "Price",
+    "Qty",
+    "Done",
+    "Note"
+   ],
+   [
+    "Cake",
+    "4",
+    "1",
+    "false",
+    "tart"
+   ],
+   [
+    "Jam",
+    "n/a",
+    "5",
+    "",
+    "12%"
+   ],
+   [
+    "Milk",
+    "",
+    "3",
+    "TRUE",
+    "Tea time"
+   ],
+   [
+    "Tea",
+    "3.5",
+    "2",
+    "TRUE",
+    ""
+   ],
+   [
+    "=A2&\"!\"",
+    "=SUM(B2:B5)",
+    "=B2*C2",
+    "=D2",
+    "=1/0"
+   ]
+  ]
+ },
+ "typed": [
+  {
+   "text": "=su",
+   "caret": 3,
+   "completion": {
+    "start": 1,
+    "end": 3,
+    "names": [
+     "SUM",
+     "SUMIF"
+    ]
+   },
+   "signature": null
+  },
+  {
+   "text": "=SUM(a",
+   "caret": 6,
+   "completion": {
+    "start": 5,
+    "end": 6,
+    "names": [
+     "AVERAGE",
+     "AVERAGEIF",
+     "ABS",
+     "AND"
+    ]
+   },
+   "signature": {
+    "name": "SUM",
+    "argument": 0
+   }
+  },
+  {
+   "text": "=SUM(A1, ma",
+   "caret": 11,
+   "completion": {
+    "start": 9,
+    "end": 11,
+    "names": [
+     "MAX"
+    ]
+   },
+   "signature": {
+    "name": "SUM",
+    "argument": 1
+   }
+  },
+  {
+   "text": "=\"su",
+   "caret": 4,
+   "completion": null,
+   "signature": null
+  },
+  {
+   "text": "=1+ro(",
+   "caret": 5,
+   "completion": {
+    "start": 3,
+    "end": 5,
+    "names": [
+     "ROUND",
+     "ROUNDUP",
+     "ROUNDDOWN"
+    ]
+   },
+   "signature": null
+  },
+  {
+   "text": "=ROUND(",
+   "caret": 6,
+   "completion": null,
+   "signature": null
+  },
+  {
+   "text": "su",
+   "caret": 2,
+   "completion": null,
+   "signature": null
+  },
+  {
+   "text": "=1 su",
+   "caret": 5,
+   "completion": null,
+   "signature": null
+  },
+  {
+   "text": "=IF(SUM(A1),",
+   "caret": 12,
+   "completion": null,
+   "signature": {
+    "name": "IF",
+    "argument": 1
+   }
+  },
+  {
+   "text": "=IF(SUM(A1",
+   "caret": 10,
+   "completion": null,
+   "signature": {
+    "name": "SUM",
+    "argument": 0
+   }
+  },
+  {
+   "text": "=(",
+   "caret": 2,
+   "completion": null,
+   "signature": null
+  },
+  {
+   "text": "=SUM(1,2,3,",
+   "caret": 11,
+   "completion": null,
+   "signature": {
+    "name": "SUM",
+    "argument": 3
+   }
+  },
+  {
+   "text": "=x.y",
+   "caret": 4,
+   "completion": null,
+   "signature": null
+  }
+ ],
+ "grids": [
+  {
+   "text": "a\tb\nc\td\n",
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "c",
+     "d"
+    ]
+   ]
+  },
+  {
+   "text": "one",
+   "rows": null
+  },
+  {
+   "text": "\"x\ty\"\t\"say \"\"hi\"\"\"\n\"two\nlines\"\tz",
+   "rows": [
+    [
+     "x\ty",
+     "say \"hi\""
+    ],
+    [
+     "two\nlines",
+     "z"
+    ]
+   ]
+  },
+  {
+   "text": "a\r\nb",
+   "rows": [
+    [
+     "a"
+    ],
+    [
+     "b"
+    ]
+   ]
+  },
+  {
+   "text": "\"open\tb",
+   "rows": [
+    [
+     "\"open",
+     "b"
+    ]
+   ]
+  },
+  {
+   "text": "\"a\"b\tc",
+   "rows": [
+    [
+     "\"a\"b",
+     "c"
+    ]
+   ]
+  }
+ ]
+}
