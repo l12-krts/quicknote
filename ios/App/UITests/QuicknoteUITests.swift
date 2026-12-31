@@ -224,7 +224,7 @@ final class QuicknoteUITests: XCTestCase {
     element("connect").tap()
     let upload = element("upload-vault")
     if !upload.waitForExistence(timeout: 20) {
-      let problem = element("connect-error")
+      let problem = app.staticTexts["connect-error"].firstMatch
       XCTFail("Couldn’t connect: \(problem.exists ? problem.label : "no message")")
       return
     }

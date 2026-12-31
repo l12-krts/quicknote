@@ -108,23 +108,6 @@ jobs:
           sudo ifconfig lo0 alias 100.64.0.1/32
           curl -sS --retry 10 --retry-connrefused --max-time 5 http://100.64.0.1:18790/v1/health
 
-      # TEMPORARY: the same connection with the settings from before.
-      - name: Connect with the old settings
-        working-directory: ios/App
-        env:
-          TEST_RUNNER_QN_SERVER_URL: http://100.64.0.1:18790
-          TEST_RUNNER_QN_SERVER_KEY: interface-test-key-0123456789
-        run: |
-          plist=build/Build/Products/Debug-iphonesimulator/Quicknote.app/Info.plist
-          cp "$plist" new.plist
-          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$plist"
-          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist"
-          xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
-            -destination "id=$SIMULATOR" -derivedDataPath build \
-            -only-testing:QuicknoteUITests/QuicknoteUITests/testSync 2>&1 | grep -E "Test Case|error:" || true
-          cp new.plist "$plist"
-          /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$plist"
-
       - name: Interface tests
         working-directory: ios/App
         env:
