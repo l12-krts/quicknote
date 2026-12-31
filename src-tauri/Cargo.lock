@@ -2718,7 +2718,6 @@ name = "quicknote"
 version = "4.0.0-pre"
 dependencies = [
  "axum",
- "base64 0.22.1",
  "getrandom 0.3.4",
  "hyper",
  "hyper-util",
@@ -2733,7 +2732,6 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tokio",
- "tower",
  "webkit2gtk",
 ]
 
@@ -2742,6 +2740,7 @@ name = "quicknote-sync"
 version = "4.0.0-pre"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "getrandom 0.3.4",
  "http-body-util",
  "hyper",
