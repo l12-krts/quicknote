@@ -60,7 +60,7 @@ final class QuicknoteUITests: XCTestCase {
     goBack()
 
     XCUIDevice.shared.appearance = .light
-    settle(1.2)
+    settle(3)
     shoot("04 Notes, light")
     note("Weekend in the hills").tap()
     wait(text)
@@ -71,9 +71,10 @@ final class QuicknoteUITests: XCTestCase {
   func testBlocks() {
     launch()
     let budget = note("Budget")
-    if !budget.isHittable { app.swipeUp() }
+    app.swipeUp(velocity: .slow)
     settle()
     shoot("05b Notes, scrolled")
+    if !budget.exists || !budget.isHittable { app.swipeDown(velocity: .slow) }
     budget.tap()
     wait(text)
     settle(1.5)

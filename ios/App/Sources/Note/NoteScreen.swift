@@ -31,8 +31,9 @@ struct NoteScreen: View {
       guard editor == nil else { return }
       let editor = EditorController(app: app, store: store, noteID: noteID, look: look)
       self.editor = editor
-      if isNew { editor.focusTitle(after: look.reducesMotion ? 0.15 : 0.45) }
     }
+    // Not sooner: the keyboard coming up would stop the zoom halfway.
+    .background { if isNew { DidAppear { editor?.focusTitle() }.accessibilityHidden(true) } }
     .onChange(of: store.version) { editor?.storeChanged() }
     .onChange(of: app.preferences) { editor?.applyPreferences() }
     .onDisappear {
@@ -47,6 +48,31 @@ struct NoteScreen: View {
       }
     }
   }
+}
+
+/// Does something once, when its screen has finished opening. `onAppear` comes
+/// when it starts to.
+private struct DidAppear: UIViewControllerRepresentable {
+  let action: () -> Void
+
+  final class Controller: UIViewController {
+    var action: (() -> Void)?
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      action?()
+      action = nil
+    }
+  }
+
+  func makeUIViewController(context: Context) -> Controller {
+    let controller = Controller()
+    controller.action = action
+    controller.view.isUserInteractionEnabled = false
+    return controller
+  }
+
+  func updateUIViewController(_ controller: Controller, context: Context) {}
 }
 
 /// The text view, under the bars and around the keyboard.

@@ -123,13 +123,9 @@ final class EditorController: NSObject {
     commitTitle()
   }
 
-  /// The keyboard waits until the screen has opened.
-  func focusTitle(after delay: Double = 0) {
-    Task {
-      if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-      if textView.contentOffset.y > 0 { textView.setContentOffset(CGPoint(x: 0, y: -insets.top), animated: true) }
-      textView.titleField.becomeFirstResponder()
-    }
+  func focusTitle() {
+    if textView.contentOffset.y > 0 { textView.setContentOffset(CGPoint(x: 0, y: -insets.top), animated: true) }
+    textView.titleField.becomeFirstResponder()
   }
 
   private var savingTitle: Task<Void, Never>?

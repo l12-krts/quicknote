@@ -37,7 +37,10 @@ private struct PlainRowsOrCards: View {
     if app.preferences.list.layout == .gallery {
       ScrollView(.horizontal) {
         HStack(alignment: .top, spacing: 14) {
-          ForEach(notes) { NoteCard(note: $0, source: "\(scope)/\($0.id)").frame(width: 160) }
+          // As wide as the cards of the list below, which stand in two columns.
+          ForEach(notes) { note in
+            NoteCard(note: note, source: "\(scope)/\(note.id)").containerRelativeFrame(.horizontal) { width, _ in max(0, (width - 46) / 2) }
+          }
         }
         .padding(.horizontal, 16)
       }
