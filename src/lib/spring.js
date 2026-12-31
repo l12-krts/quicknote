@@ -1,12 +1,14 @@
-// Springs for Customize mode: soft, close to no bounce, and interruptible. A
+// Springs for Customize mode: lively, with a slight bounce, and interruptible. A
 // spring keeps its speed when its target changes, so whatever is moving turns
 // toward the new place without a jump. The math is pure (Node tests it); the
 // controllers at the end write to elements.
 import { drawsInSoftware, prefersReducedMotion } from './motion.js';
 
 // `response`: roughly the seconds it takes; `damping` 1 has no overshoot.
-export const SOFT = { response: 0.42, damping: 0.92 };
-export const SNAPPY = { response: 0.28, damping: 0.95 };
+export const SOFT = { response: 0.4, damping: 0.76 };
+export const SNAPPY = { response: 0.26, damping: 0.82 };
+// For what fills the window: a bounce there would show its edges.
+export const CALM = { response: 0.42, damping: 1 };
 
 const STEP = 1 / 240;
 const MAX_FRAME = 1 / 15; // after a pause (a hidden window), carry on gently
@@ -106,7 +108,7 @@ export function createSpring(initial, onFrame, { spring = SOFT, tolerance = 0.3,
 // listed element it sits in, or null: it glides along with that one, so only
 // its place inside it counts.
 export function createGlide(list, scale = () => 1, holderOf = () => null) {
-  const items = new Map(); // key -> { element, x: {x,v}, y: {x,v} }
+  const items = new Map(); // key -> { element, x: {x,v}, y: {x,v}, to: {x,y} }
   let places = new Map();
   let frame = 0;
   let last = 0;
@@ -130,24 +132,59 @@ export function createGlide(list, scale = () => 1, holderOf = () => null) {
     const dt = last ? (now - last) / 1000 : 1 / 60;
     last = now;
     for (const [key, item] of items) {
-      item.x = stepSpring(item.x, 0, dt);
-      item.y = stepSpring(item.y, 0, dt);
-      if (!item.element.isConnected || (atRest(item.x, 0) && atRest(item.y, 0))) {
-        write(item.element, 0, 0);
-        items.delete(key);
-      } else write(item.element, item.x.x, item.y.x);
+      const { to } = item;
+      item.x = stepSpring(item.x, to.x, dt);
+      item.y = stepSpring(item.y, to.y, dt);
+      item.still = !item.element.isConnected || (atRest(item.x, to.x) && atRest(item.y, to.y));
+      if (item.still) land(key, item);
+      else write(item.element, item.x.x, item.y.x);
     }
-    frame = items.size ? requestAnimationFrame(tick) : 0;
+    frame = [...items.values()].some((item) => !item.still) ? requestAnimationFrame(tick) : 0;
+  };
+  // It's there. One that's held away from its place (aim) stays listed.
+  const land = (key, item) => {
+    const { x, y } = item.to;
+    item.x = { x, v: 0 };
+    item.y = { x: y, v: 0 };
+    write(item.element, x, y);
+    if (!x && !y) items.delete(key);
+  };
+  const start = () => {
+    if (!items.size || frame) return;
+    last = 0;
+    frame = requestAnimationFrame(tick);
   };
   return {
     offsetOf,
+    // Where elements should be for now, next to their place in the layout: a
+    // Map of key → { x, y }. The others go back to theirs. No layout, no
+    // rendering: what makes room during a drag moves like this.
+    aim(offsets) {
+      const now = list();
+      for (const [key, item] of items) if (!offsets.has(key)) item.to = { x: 0, y: 0 };
+      for (const [key, to] of offsets) {
+        const element = now.get(key);
+        if (!element) continue;
+        const item = items.get(key) || { element, x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
+        items.set(key, { ...item, element, to });
+      }
+      for (const [key, item] of items) {
+        item.still = false;
+        if (instant()) land(key, item);
+      }
+      if (!instant()) start();
+    },
     before() {
       places = new Map();
       for (const [key, element] of list()) places.set(key, placeOf(key, element));
     },
     after(skip = null) {
-      if (instant()) return;
       const now = list();
+      for (const [key, item] of items) {
+        item.to = { x: 0, y: 0 };
+        if (instant()) land(key, item);
+      }
+      if (instant()) return;
       // The change may have put a piece into another element.
       for (const [key, item] of items) {
         const element = now.get(key);
@@ -165,16 +202,14 @@ export function createGlide(list, scale = () => 1, holderOf = () => null) {
         const dx = from.left - to.left;
         const dy = from.top - to.top;
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-        const item = items.get(key) || { element, x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
+        const item = items.get(key) || { element, x: { x: 0, v: 0 }, y: { x: 0, v: 0 }, to: { x: 0, y: 0 } };
         item.x = { x: item.x.x + dx, v: item.x.v };
         item.y = { x: item.y.x + dy, v: item.y.v };
         items.set(key, item);
         write(element, item.x.x, item.y.x);
       }
-      if (items.size && !frame) {
-        last = 0;
-        frame = requestAnimationFrame(tick);
-      }
+      for (const item of items.values()) item.still = false;
+      start();
     },
     stop() {
       cancelAnimationFrame(frame);

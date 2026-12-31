@@ -2,152 +2,152 @@
 // inspector lets you change. How each one looks is in pieces.jsx.
 //
 // `fits`: the kinds of zone it goes in. A bar is one row high, a column is
-// narrow, 'free' floats over the notes, 'canvas' is a component or window.
-// `one`: a layout holds it once. `fill`: takes the rest of a column. `w`/`h`:
-// its size when placed freely. `styled`: has a look of its own (only what
-// the user builds does; the rest follows the theme).
+// narrow, 'panel' floats over the notes, 'grid' is a component or window.
+// `one`: a layout holds it once. `fill`: takes the rest of a column. `min`:
+// its least size on a grid. `popular`: at the top of the library. `parts`: an
+// arranging aid rather than a piece. `old`: from earlier versions, no longer
+// offered.
+//
+// What everything can be given: `shows` (icon, text, both, or no header; the
+// first is what it does by itself), a look, a size and corners. `icons`:
+// 'fixed' when the icon says something. `card`: stands on its own ground.
+import { FALLBACK_SIZE, PIECE_SIZES } from '../lib/pieceSizes.js';
 import {
   IconBars, IconBox, IconButton, IconCalendar, IconCapture, IconClock, IconCode, IconComponent, IconDivider, IconFolder, IconForward, IconGlobe,
   IconGoal, IconGraph, IconImage, IconInput, IconLink, IconList, IconNote, IconOutline, IconSaved, IconSearch, IconSidebar, IconSpacer, IconStack,
-  IconSync, IconTask, IconText, IconTimer, IconValue, IconVault
+  IconSync, IconTask, IconText, IconTimer, IconValue, IconVault, IconWindow
 } from '../ui/icons.js';
 
-const ANYWHERE = ['bar', 'column', 'free', 'canvas'];
-const ROOMY = ['column', 'free', 'canvas'];
-const SHELL = ['bar', 'column', 'free'];
+const ANYWHERE = ['bar', 'column', 'panel', 'grid'];
+const ROOMY = ['column', 'panel', 'grid'];
+const SHELL = ['bar', 'column', 'panel'];
+
+const ROOM = [140, 96]; // the least a list needs
+const HEADER = ['text', 'both', 'icon', 'none'];
+const NO_HEADER = ['none', 'text', 'both', 'icon'];
+const SMALL = ['text', 'both', 'icon'];
 
 const TITLE = { key: 'title', label: 'Title', type: 'text', placeholder: 'None' };
-const CARD = { key: 'plain', label: 'Card', type: 'switch', invert: true, info: 'A background and border around it', when: (props, kind) => kind === 'free' || kind === 'canvas' };
 const ACTION = { key: 'action', label: 'When clicked', type: 'action' };
-
-export const GROUPS = ['Shell', 'Notes', 'Tasks and calendar', 'Info and focus', 'Charts and web', 'Basic parts'];
 
 export const CATALOG = {
   // ---- Shell
-  files: { group: 'Shell', label: 'Files', icon: IconFolder, fits: ['column', 'free'], one: true, fill: true, w: 260, h: 420 },
+  files: { shows: ['both', 'icon', 'text', 'none'], icons: 'fixed', min: [180, 160], group: 'Shell', label: 'Files', icon: IconFolder, fits: ['column', 'panel'], one: true, fill: true },
   sideToggle: {
-    group: 'Shell', label: 'Column toggle', icon: IconSidebar, fits: SHELL, props: { side: 'left' },
+    shows: ['icon', 'text', 'both'], group: 'Shell', label: 'Column toggle', icon: IconSidebar, fits: SHELL, props: { side: 'left' },
     fields: [{ key: 'side', label: 'Column', type: 'segmented', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] }]
   },
-  nav: { group: 'Shell', label: 'Back and forward', icon: IconForward, fits: SHELL },
-  search: { group: 'Shell', label: 'Search', icon: IconSearch, fits: ANYWHERE, w: 220, h: 28, fields: [{ key: 'icon', label: 'Only an icon', type: 'switch' }] },
-  outline: { group: 'Shell', label: 'Outline', icon: IconOutline, fits: ROOMY, fill: true, w: 240, h: 320, fields: [TITLE, CARD], props: { title: 'Outline' } },
-  mentions: { group: 'Shell', label: 'Linked mentions', icon: IconLink, fits: ROOMY, fill: true, w: 260, h: 320, fields: [TITLE, CARD], props: { title: 'Linked mentions' } },
-  vault: { group: 'Shell', label: 'Vault', icon: IconVault, fits: SHELL, w: 180, h: 32 },
-  saved: { group: 'Shell', label: 'Save state', icon: IconSaved, fits: ANYWHERE },
-  sync: { group: 'Shell', label: 'Sync state', icon: IconSync, fits: ANYWHERE },
+  nav: { shows: ['icon', 'text', 'both'], icons: 'fixed', group: 'Shell', label: 'Back and forward', icon: IconForward, fits: SHELL },
+  search: { shows: ['both', 'icon', 'text'], look: 'secondary', popular: true, group: 'Shell', label: 'Search', icon: IconSearch, fits: ANYWHERE, fields: [] },
+  outline: { card: true, shows: HEADER, min: ROOM, group: 'Shell', label: 'Outline', icon: IconOutline, fits: ROOMY, fill: true, fields: [TITLE], props: { title: 'Outline' } },
+  mentions: { card: true, shows: HEADER, min: ROOM, group: 'Shell', label: 'Linked mentions', icon: IconLink, fits: ROOMY, fill: true, fields: [TITLE], props: { title: 'Linked mentions' } },
+  vault: { shows: ['both', 'icon', 'text'], group: 'Shell', label: 'Vault', icon: IconVault, fits: SHELL },
+  saved: { shows: SMALL, group: 'Shell', label: 'Save state', icon: IconSaved, fits: ANYWHERE },
+  sync: { shows: ['icon', 'text', 'both'], icons: 'fixed', group: 'Shell', label: 'Sync state', icon: IconSync, fits: ANYWHERE },
 
   // ---- Notes
   notes: {
-    group: 'Notes', label: 'Note list', icon: IconList, fits: ROOMY, w: 280, h: 260, props: { title: 'Recent notes', source: 'recent', limit: 8 },
+    card: true, shows: HEADER, min: ROOM, popular: true, group: 'Notes', label: 'Note list', icon: IconList, fits: ROOMY, props: { title: 'Recent notes', source: 'recent', limit: 8 },
     fields: [
       TITLE,
       { key: 'source', label: 'Shows', type: 'select', options: [{ value: 'recent', label: 'Last edited' }, { value: 'pinned', label: 'Pinned' }, { value: 'folder', label: 'A folder' }, { value: 'search', label: 'A search' }] },
       { key: 'folder', label: 'Folder', type: 'folder', when: (props) => props.source === 'folder' },
       { key: 'query', label: 'Search for', type: 'text', placeholder: '#tag or words', when: (props) => props.source === 'search' },
       { key: 'limit', label: 'At most', type: 'number', min: 1, max: 100 },
-      { key: 'preview', label: 'First words', type: 'switch' },
-      CARD
+      { key: 'preview', label: 'First words', type: 'switch' }
     ]
   },
   note: {
-    group: 'Notes', label: 'Note', icon: IconNote, fits: ROOMY, fill: true, w: 360, h: 320,
-    fields: [{ key: 'note', label: 'Note', type: 'note' }, { key: 'hideTitle', label: 'Title', type: 'switch', invert: true }, CARD]
+    card: true, shows: NO_HEADER, min: ROOM, group: 'Notes', label: 'Note', icon: IconNote, fits: ROOMY, fill: true,
+    fields: [{ key: 'note', label: 'Note', type: 'note' }, { key: 'hideTitle', label: 'Title', type: 'switch', invert: true }]
   },
   capture: {
-    group: 'Notes', label: 'Quick capture', icon: IconCapture, fits: ROOMY, w: 320, h: 130, props: { title: 'Quick capture', target: 'daily' },
+    card: true, shows: HEADER, min: [160, 108], popular: true, group: 'Notes', label: 'Quick capture', icon: IconCapture, fits: ROOMY, props: { title: 'Quick capture', target: 'daily' },
     fields: [
       TITLE,
       { key: 'target', label: 'Adds to', type: 'select', options: [{ value: 'daily', label: 'Today’s note' }, { value: 'note', label: 'A note' }, { value: 'new', label: 'A new note' }] },
       { key: 'note', label: 'Note', type: 'note', when: (props) => props.target === 'note' },
-      { key: 'as', label: 'As', type: 'segmented', options: [{ value: 'text', label: 'Text' }, { value: 'item', label: 'List' }, { value: 'task', label: 'Task' }], when: (props) => props.target !== 'new' },
-      CARD
+      { key: 'as', label: 'As', type: 'segmented', options: [{ value: 'text', label: 'Text' }, { value: 'item', label: 'List' }, { value: 'task', label: 'Task' }], when: (props) => props.target !== 'new' }
     ]
   },
 
   // ---- Tasks and calendar
   tasks: {
-    group: 'Tasks and calendar', label: 'Tasks', icon: IconTask, fits: ROOMY, fill: true, w: 320, h: 320, props: { title: 'Tasks', source: 'all' },
+    card: true, shows: HEADER, min: ROOM, popular: true, group: 'Tasks and calendar', label: 'Tasks', icon: IconTask, fits: ROOMY, fill: true, props: { title: 'Tasks', source: 'all' },
     fields: [
       TITLE,
       { key: 'source', label: 'From', type: 'select', options: [{ value: 'all', label: 'All notes' }, { value: 'open', label: 'The open note' }, { value: 'folder', label: 'A folder' }, { value: 'note', label: 'A note' }] },
       { key: 'folder', label: 'Folder', type: 'folder', when: (props) => props.source === 'folder' },
       { key: 'note', label: 'Note', type: 'note', when: (props) => props.source === 'note' },
       { key: 'query', label: 'With the words', type: 'text', placeholder: 'Any' },
-      { key: 'done', label: 'Show done tasks', type: 'switch' },
-      CARD
+      { key: 'done', label: 'Show done tasks', type: 'switch' }
     ]
   },
   calendar: {
-    group: 'Tasks and calendar', label: 'Calendar', icon: IconCalendar, fits: ROOMY, w: 252, h: 272,
-    fields: [{ key: 'week', label: 'Week starts', type: 'segmented', options: [{ value: '', label: 'Auto' }, { value: '1', label: 'Mon' }, { value: '0', label: 'Sun' }] }, CARD]
+    card: true, shows: NO_HEADER, min: [190, 210], popular: true, group: 'Tasks and calendar', label: 'Calendar', icon: IconCalendar, fits: ROOMY,
+    fields: [{ key: 'week', label: 'Week starts', type: 'segmented', options: [{ value: '', label: 'Auto' }, { value: '1', label: 'Mon' }, { value: '0', label: 'Sun' }] }]
   },
 
   // ---- Info and focus
   clock: {
-    group: 'Info and focus', label: 'Clock', icon: IconClock, fits: ANYWHERE, w: 220, h: 96,
+    card: true, shows: NO_HEADER, min: [80, 40], popular: true, group: 'Info and focus', label: 'Clock', icon: IconClock, fits: ANYWHERE,
     fields: [
       { key: 'date', label: 'Date', type: 'switch' },
       { key: 'seconds', label: 'Seconds', type: 'switch' },
-      { key: 'hours', label: 'Hours', type: 'segmented', options: [{ value: '', label: 'Auto' }, { value: '24', label: '24' }, { value: '12', label: '12' }] },
-      CARD
+      { key: 'hours', label: 'Hours', type: 'segmented', options: [{ value: '', label: 'Auto' }, { value: '24', label: '24' }, { value: '12', label: '12' }] }
     ]
   },
-  words: { group: 'Info and focus', label: 'Word count', icon: IconText, fits: ANYWHERE, w: 160, h: 28, fields: [{ key: 'chars', label: 'Characters too', type: 'switch' }] },
+  words: { shows: SMALL, group: 'Info and focus', label: 'Word count', icon: IconText, fits: ANYWHERE, fields: [{ key: 'chars', label: 'Characters too', type: 'switch' }] },
   goal: {
-    group: 'Info and focus', label: 'Writing goal', icon: IconGoal, fits: ANYWHERE, w: 200, h: 96, props: { goal: 500 },
-    fields: [{ key: 'goal', label: 'Words', type: 'number', min: 1, max: 1000000 }, CARD]
+    card: true, shows: NO_HEADER, min: [100, 76], group: 'Info and focus', label: 'Writing goal', icon: IconGoal, fits: ANYWHERE, props: { goal: 500 },
+    fields: [{ key: 'goal', label: 'Words', type: 'number', min: 1, max: 1000000 }]
   },
   timer: {
-    group: 'Info and focus', label: 'Focus timer', icon: IconTimer, fits: ANYWHERE, w: 220, h: 150, props: { work: 25, rest: 5 },
-    fields: [{ key: 'work', label: 'Focus, minutes', type: 'number', min: 1, max: 240 }, { key: 'rest', label: 'Break, minutes', type: 'number', min: 1, max: 120 }, CARD]
+    card: true, shows: NO_HEADER, min: [150, 130], group: 'Info and focus', label: 'Focus timer', icon: IconTimer, fits: ANYWHERE, props: { work: 25, rest: 5 },
+    fields: [{ key: 'work', label: 'Focus, minutes', type: 'number', min: 1, max: 240 }, { key: 'rest', label: 'Break, minutes', type: 'number', min: 1, max: 120 }]
   },
 
   // ---- Charts and web
   chart: {
-    group: 'Charts and web', label: 'Chart', icon: IconBars, fits: ROOMY, w: 340, h: 240, props: { as: 'bars' },
+    card: true, shows: HEADER, min: [160, 120], group: 'Charts and web', label: 'Chart', icon: IconBars, fits: ROOMY, props: { as: 'bars' },
     fields: [
       TITLE,
       { key: 'note', label: 'Note', type: 'note' },
       { key: 'table', label: 'Table', type: 'table' },
       { key: 'labels', label: 'Names from', type: 'column', fallback: 0 },
       { key: 'values', label: 'Numbers from', type: 'column', fallback: null },
-      { key: 'as', label: 'As', type: 'segmented', options: [{ value: 'bars', label: 'Bars' }, { value: 'line', label: 'Line' }, { value: 'pie', label: 'Pie' }] },
-      CARD
+      { key: 'as', label: 'As', type: 'segmented', options: [{ value: 'bars', label: 'Bars' }, { value: 'line', label: 'Line' }, { value: 'pie', label: 'Pie' }] }
     ]
   },
   value: {
-    group: 'Charts and web', label: 'Value from a table', icon: IconValue, fits: ANYWHERE, w: 160, h: 88,
+    card: true, shows: SMALL, min: [64, 40], group: 'Charts and web', label: 'Value from a table', icon: IconValue, fits: ANYWHERE,
     fields: [
       { key: 'title', label: 'Label', type: 'text', placeholder: 'None' },
       { key: 'note', label: 'Note', type: 'note' },
       { key: 'table', label: 'Table', type: 'table' },
-      { key: 'cell', label: 'Cell', type: 'text', placeholder: 'B2' },
-      CARD
+      { key: 'cell', label: 'Cell', type: 'text', placeholder: 'B2' }
     ]
   },
-  graph: { group: 'Charts and web', label: 'Graph', icon: IconGraph, fits: ROOMY, w: 420, h: 320, fields: [CARD] },
+  graph: { card: true, shows: NO_HEADER, min: ROOM, sizes: false, group: 'Charts and web', label: 'Graph', icon: IconGraph, fits: ROOMY, fields: [] },
   web: {
-    group: 'Charts and web', label: 'Web page', icon: IconGlobe, fits: ROOMY, fill: true, w: 420, h: 320,
+    shows: NO_HEADER, min: ROOM, sizes: false, group: 'Charts and web', label: 'Web page', icon: IconGlobe, fits: ROOMY, fill: true,
     fields: [{ key: 'url', label: 'Address', type: 'text', placeholder: 'https://' }]
   },
 
   // ---- Basic parts
   text: {
-    group: 'Basic parts', label: 'Text', icon: IconText, fits: ANYWHERE, styled: true, w: 200, h: 28, props: { text: 'Text' },
-    fields: [{ key: 'text', label: 'Text', type: 'template' }, ACTION]
+    shows: SMALL, popular: true, group: 'Basic parts', label: 'Text', icon: IconText, fits: ANYWHERE, styled: true, props: { text: 'Text' },
+    fields: [{ key: 'text', label: 'Text', type: 'template' }, { key: 'as', label: 'As', type: 'segmented', options: [{ value: '', label: 'Text' }, { value: 'heading', label: 'Heading' }] }, ACTION]
   },
   button: {
-    group: 'Basic parts', label: 'Button', icon: IconButton, fits: ANYWHERE, styled: true, w: 132, h: 32, props: { text: 'New note', icon: 'newNote', look: 'normal', action: { do: 'newNote' } },
+    shows: ['both', 'icon', 'text'], look: 'secondary', popular: true, group: 'Basic parts', label: 'Button', icon: IconButton, fits: ANYWHERE, styled: true, props: { text: 'New note', icon: 'newNote', action: { do: 'newNote' } },
     fields: [
       { key: 'text', label: 'Label', type: 'template' },
-      { key: 'icon', label: 'Icon', type: 'icon' },
-      { key: 'look', label: 'Look', type: 'segmented', options: [{ value: 'normal', label: 'Normal' }, { value: 'primary', label: 'Accent' }, { value: 'ghost', label: 'Quiet' }] },
       ACTION
     ]
   },
   input: {
-    group: 'Basic parts', label: 'Input', icon: IconInput, fits: ANYWHERE, styled: true, w: 240, h: 32, props: { does: 'search', placeholder: '' },
+    shows: ['text', 'both'], look: 'secondary', group: 'Basic parts', label: 'Input', icon: IconInput, fits: ANYWHERE, styled: true, props: { does: 'search', placeholder: '' },
     fields: [
       { key: 'does', label: 'On Enter', type: 'select', options: [{ value: 'search', label: 'Search notes' }, { value: 'new', label: 'Create a note' }, { value: 'daily', label: 'Add to today’s note' }, { value: 'note', label: 'Add to a note' }] },
       { key: 'note', label: 'Note', type: 'note', when: (props) => props.does === 'note' },
@@ -156,7 +156,7 @@ export const CATALOG = {
     ]
   },
   image: {
-    group: 'Basic parts', label: 'Image', icon: IconImage, fits: ANYWHERE, styled: true, w: 200, h: 140, props: { fit: 'cover' },
+    looks: false, sizes: false, group: 'Basic parts', label: 'Image', icon: IconImage, fits: ANYWHERE, styled: true, props: { fit: 'cover' },
     fields: [
       { key: 'file', label: 'Image', type: 'image' },
       { key: 'fit', label: 'Fit', type: 'segmented', options: [{ value: 'cover', label: 'Fill' }, { value: 'contain', label: 'Whole' }] },
@@ -164,22 +164,26 @@ export const CATALOG = {
     ]
   },
   stack: {
-    group: 'Basic parts', label: 'Stack', icon: IconStack, fits: ANYWHERE, styled: true, w: 240, h: 120, props: { direction: 'column' },
+    old: true, sizes: false, group: 'Basic parts', label: 'Stack', icon: IconStack, fits: ANYWHERE, styled: true, props: { direction: 'column' },
     fields: [
       { key: 'direction', label: 'Direction', type: 'segmented', options: [{ value: 'column', label: 'Down' }, { value: 'row', label: 'Across' }] },
       { key: 'across', label: 'Line up', type: 'segmented', options: [{ value: '', label: 'Stretch' }, { value: 'start', label: 'Start' }, { value: 'center', label: 'Middle' }, { value: 'end', label: 'End' }] }
     ]
   },
-  box: { group: 'Basic parts', label: 'Box', icon: IconBox, fits: ['free', 'canvas'], styled: true, w: 240, h: 160, style: { background: 'surface', borderColor: 'border', borderWidth: 1, radius: 10 } },
-  divider: { group: 'Basic parts', label: 'Divider', icon: IconDivider, fits: ANYWHERE, w: 200, h: 9 },
-  spacer: { group: 'Basic parts', label: 'Space', icon: IconSpacer, fits: ['bar', 'column'], fields: [] },
+  box: { old: true, looks: false, sizes: false, group: 'Basic parts', label: 'Box', icon: IconBox, fits: ['panel', 'grid'], styled: true, style: { background: 'surface', borderColor: 'border', borderWidth: 1, radius: 10 } },
+  divider: { parts: true, looks: false, sizes: false, group: 'Basic parts', label: 'Divider', icon: IconDivider, fits: ANYWHERE },
+  spacer: { parts: true, looks: false, sizes: false, group: 'Basic parts', label: 'Space', icon: IconSpacer, fits: ['bar', 'column'], props: { fill: false },
+    fields: [{ key: 'fill', label: 'Space', type: 'segmented', options: [{ value: false, label: 'Small' }, { value: true, label: 'Flexible' }] }]
+  },
   code: {
-    group: 'Basic parts', label: 'Code', icon: IconCode, fits: ROOMY, w: 280, h: 180, props: { html: '', css: '', js: '' },
+    shows: NO_HEADER, sizes: false, min: [48, 32], group: 'Basic parts', label: 'Code', icon: IconCode, fits: ROOMY, props: { html: '', css: '', js: '' },
     fields: [{ key: 'code', label: 'Code', type: 'code' }]
   },
 
   // A component of the user's (the library lists those by themselves).
-  custom: { label: 'Component', icon: IconComponent, fits: ANYWHERE }
+  custom: { label: 'Component', icon: IconComponent, fits: ANYWHERE, sizes: false },
+  // What floats over the notes, with pieces in it.
+  panel: { label: 'Floating panel', icon: IconWindow, fits: ['float'], sizes: false }
 };
 
 export const typeOf = (type) => CATALOG[type] || null;
@@ -193,9 +197,46 @@ export function fits(type, kind) {
   return entry.fits.includes(kind);
 }
 
-// The size of a piece placed freely, when it has none of its own.
+// The size of a piece on a grid, when it's new there.
 export function sizeOf(piece, component = null) {
-  const entry = CATALOG[piece.type];
-  return { w: piece.w ?? component?.width ?? entry?.w ?? 160, h: piece.h ?? component?.height ?? entry?.h ?? 32 };
+  const [w, h] = PIECE_SIZES[piece.type] || FALLBACK_SIZE;
+  return { w: piece.w ?? component?.width ?? w, h: piece.h ?? component?.height ?? h };
 }
 
+// The least it takes there.
+export const leastOf = (piece) => {
+  const [w, h] = CATALOG[piece.type]?.min || [24, 24];
+  return { w, h };
+};
+
+// ---- How it looks -----------------------------------------------------------------------
+
+export const LOOKS = [{ value: 'ghost', label: 'Ghost' }, { value: 'subtle', label: 'Subtle' }, { value: 'secondary', label: 'Secondary' }, { value: 'accent', label: 'Accent' }];
+export const SIZES = [{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }];
+export const CORNERS = [{ value: 'square', label: 'Square' }, { value: 'soft', label: 'Soft' }, { value: 'round', label: 'Round' }];
+const isOneOf = (list, value) => list.some((item) => item.value === value);
+
+// `kind`: the zone's. On a grid, pieces stand out from the page; in a bar, a
+// column or a panel they're on ground already.
+export function lookOf(piece, kind) {
+  const { look } = piece.props;
+  if (isOneOf(LOOKS, look)) return look;
+  const entry = CATALOG[piece.type];
+  if (piece.type === 'panel') return 'secondary';
+  if (piece.type === 'search' && showOf(piece, kind) === 'icon') return 'ghost';
+  return entry?.look || (entry?.card && kind === 'grid' ? 'secondary' : 'ghost');
+}
+
+// 'icon', 'text', 'both' or 'none'. A bar has no headers, just the piece.
+export function showOf(piece, kind) {
+  const entry = CATALOG[piece.type];
+  const shows = entry?.shows;
+  if (!shows) return 'text';
+  const { show, title, icon, text } = piece.props;
+  const inBar = kind === 'bar' || kind === 'row';
+  if (shows.includes(show) && !(inBar && show === 'none')) return show;
+  if (piece.type === 'button') return icon && text ? 'both' : icon ? 'icon' : 'text';
+  if (inBar && shows.includes('none')) return 'text';
+  if (shows === HEADER && title === '') return 'none';
+  return shows[0];
+}

@@ -206,7 +206,7 @@ export default function CanvasWindow() {
       <MinimalBar title={name}>
         {doc && <button type="button" className="icon-button" aria-label="Customize" data-tip="Customize" onClick={() => actions.customize({ kind: 'window', id: windowId })}><IconCustomize /></button>}
       </MinimalBar>
-      {env && doc && <PieceContext.Provider value={env}><Canvas doc={doc} className="is-window" /></PieceContext.Provider>}
+      {env && doc && <PieceContext.Provider value={env}><div className="canvas-scroll"><Canvas doc={doc} kind="window" fluid /></div></PieceContext.Provider>}
       {ready && !doc && <div className="dock-empty"><p>This window was deleted.</p></div>}
       <ResizeEdges platform={platform} />
       <Toaster />

@@ -56,10 +56,10 @@ test('the place in a list goes by the middles', () => {
 test('dropping into a closed column opens it; a piece that moves keeps its id', () => {
   const layout = { ...layoutFromPreset('default'), columns: { left: { open: true, width: 264 }, right: { open: false, width: 264 } } };
   const clock = piece('clock');
-  const added = dropped(layout, clock, true, { zone: 'right', index: 0 });
+  const added = dropped(layout, 'layout', clock, true, { zone: 'right', index: 0 });
   assert.equal(columnShownIn(added, 'right'), true);
   assert.equal(columnShownIn(layout, 'right'), false);
-  const moved = dropped(added, clock, false, { zone: 'bottomEnd', index: 0 });
+  const moved = dropped(added, 'layout', clock, false, { zone: 'bottomEnd', index: 0 });
   assert.equal(find(moved, clock.id).zone, 'bottomEnd');
   assert.equal(moved.zones.right.length, 0);
   assert.equal(openFor(layout, 'float'), layout);

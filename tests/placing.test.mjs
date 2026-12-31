@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxOf, normalizePlace, placeOf, placeStyle, slotFor, snapMove, snapResize } from '../src/lib/placing.js';
-import { atRest, SOFT, stepSpring } from '../src/lib/spring.js';
+import { boxOf, normalizePlace, placeOf, placeStyle, slotFor, snapFloat, snapFloatSize } from '../src/lib/placing.js';
+import { atRest, CALM, SOFT, stepSpring } from '../src/lib/spring.js';
 
 test('a box keeps its place through a round trip, however it is pinned', () => {
   const box = { x: 120, y: 40, w: 200, h: 80 };
@@ -35,22 +35,20 @@ test('placeStyle leaves transform free and stretches without a width', () => {
   assert.equal(placeStyle({ h: 'left', v: 'center', x: 0, y: 0 }, 10, 10).translate, '0 -50%');
 });
 
-test('moving snaps to neighbours and the middle, else to the grid', () => {
-  const other = { x: 100, y: 100, w: 200, h: 50 };
-  const snapped = snapMove({ x: 103, y: 220, w: 60, h: 30 }, [other], 800, 600, { grid: 8 });
-  assert.equal(snapped.x, 100);
-  assert.equal(snapped.guides.x, 100);
-  assert.equal(snapped.y, 224);
-  assert.equal(snapped.guides.y, null);
-  assert.equal(snapMove({ x: 372, y: 50, w: 60, h: 30 }, [], 800, 600).x, 370);
+test('a panel moves in steps that end at both edges, and stays in its area', () => {
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  const corner = snapFloat({ x: 700, y: 530, w: 100, h: 60 }, 803, 600);
+  assert.ok(near(corner.x + corner.w, 787) && near(corner.y + corner.h, 584));
+  const start = snapFloat({ x: -50, y: 20, w: 100, h: 60 }, 803, 600);
+  assert.deepEqual([start.x, start.y], [16, 16]);
 });
 
-test('resizing moves only the dragged edges and keeps a least size', () => {
+test('resizing a panel moves only the dragged edges and keeps a least size', () => {
   const box = { x: 100, y: 100, w: 95, h: 50 };
-  assert.deepEqual(snapResize(box, 'e', [{ x: 200, y: 0, w: 50, h: 50 }], 800, 600), { x: 100, y: 100, w: 100, h: 50, guides: { x: 200, y: null } });
-  const west = snapResize({ x: 190, y: 100, w: 5, h: 50 }, 'w', [], 800, 600, { min: 40 });
-  assert.equal(west.x + west.w, 195);
-  assert.equal(west.w, 40);
+  const east = snapFloatSize(box, 'e', 800, 600, { w: 40, h: 40 });
+  assert.deepEqual([east.x, east.y, east.h], [100, 100, 50]);
+  const west = snapFloatSize({ x: 190, y: 100, w: 5, h: 50 }, 'w', 800, 600, { w: 40, h: 40 });
+  assert.deepEqual([west.x + west.w, west.w], [195, 40]);
 });
 
 test('a dragged piece goes before the first box the pointer has not passed', () => {
@@ -61,17 +59,22 @@ test('a dragged piece goes before the first box the pointer has not passed', () 
   assert.equal(slotFor([], 5), 0);
 });
 
-test('a spring arrives, hardly overshoots, and keeps its speed when turned', () => {
-  let state = { x: 0, v: 0 };
-  let most = 0;
-  let time = 0;
-  while (!atRest(state, 100) && time < 3) {
-    state = stepSpring(state, 100, 1 / 60, SOFT);
-    most = Math.max(most, state.x);
-    time += 1 / 60;
-  }
-  assert.ok(time < 1, `took ${time}s`);
-  assert.ok(most < 102, `reached ${most}`);
+test('a spring arrives with a slight bounce, or none, and keeps its speed when turned', () => {
+  const run = (config) => {
+    let state = { x: 0, v: 0 };
+    let most = 0;
+    let time = 0;
+    while (!atRest(state, 100) && time < 3) {
+      state = stepSpring(state, 100, 1 / 60, config);
+      most = Math.max(most, state.x);
+      time += 1 / 60;
+    }
+    return { most, time };
+  };
+  const soft = run(SOFT);
+  assert.ok(soft.time < 1, `took ${soft.time}s`);
+  assert.ok(soft.most > 101 && soft.most < 105, `reached ${soft.most}`);
+  assert.ok(run(CALM).most <= 100.01);
   let moving = { x: 0, v: 0 };
   for (let i = 0; i < 6; i += 1) moving = stepSpring(moving, 100, 1 / 60, SOFT);
   const turned = stepSpring(moving, 0, 1 / 240, SOFT);

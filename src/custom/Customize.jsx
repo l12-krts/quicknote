@@ -7,16 +7,17 @@
 // lays the app out again: it's scaled as a picture (stage.js). What's being
 // dragged, resized or typed goes through interfaceStore, which the app draws
 // from. The gestures are in drag.js, what the page measures in measure.js.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  addDoc, CANVAS_ZONE, chooseLayout, clonePiece, duplicateDoc, exportDoc, find, freeName, getDoc, importDoc, insertPiece, layoutFor, layoutFromPreset, movePiece, newId,
-  normalizeComponent, normalizeLayout, normalizeWindow, piece as makePiece, piecesIn, pinLayout, PRESETS, removeDoc, removePiece, setDoc, SHELL_ZONES, updatePiece, usedIn, wouldLoop
+  addDoc, CANVAS_ZONE, chooseLayout, clonePiece, duplicateDoc, exportDoc, find, freeName, getDoc, gridIn, growGrid, importDoc, insertPiece, layoutFor, layoutFromPreset, movePiece, newId,
+  normalizeComponent, normalizeLayout, normalizeWindow, piece as makePiece, piecesIn, pinLayout, PRESETS, removeDoc, removePiece, setDoc, SHELL_ZONES, tidyPanels, updatePiece, usedIn, wouldLoop
 } from '../lib/interface.js';
 import { backend } from '../lib/backend.js';
 import { matches, SHORTCUTS } from '../lib/shortcuts.js';
-import { placeOf, snapResize } from '../lib/placing.js';
-import { createGlide, createSpring } from '../lib/spring.js';
+import { bottomOf, cellsAcross, freeCell, GRIDS, heightOf, pitchOf, rowsIn } from '../lib/grid.js';
+import { FLOAT, floatStep, placeOf, snapFloat, snapFloatSize } from '../lib/placing.js';
+import { createGlide, createSpring, SNAPPY } from '../lib/spring.js';
 import { prefersReducedMotion } from '../lib/motion.js';
 import { toast } from '../lib/toast.js';
 import { interfaceStore, useInterface } from '../state/interfaceStore.js';
@@ -26,14 +27,15 @@ import { WindowControls } from '../ui/TitleBar.jsx';
 import {
   IconBack, IconCheck, IconChevronDown, IconComponent, IconCopy, IconDown, IconExport, IconImport, IconLayouts, IconPlus, IconRedo, IconRename, IconReset, IconTrash, IconUndo, IconUp, IconVault, IconWindow
 } from '../ui/icons.js';
-import { fits, sizeOf, typeOf } from './catalog.js';
-import { openFor } from './drop.js';
-import { accepts, GRID, isFree, pictureOf, startDrag } from './drag.js';
+import { fits, leastOf, sizeOf, typeOf } from './catalog.js';
+import { dropped, gridTarget, openFor } from './drop.js';
+import { accepts, isGridZone, kindOfZone, pictureOf, startDrag } from './drag.js';
+import { holdBox, panelLeast, stretchedTo, trackPointer } from './floating.js';
 import { createHistory } from './history.js';
 import Inspector, { pieceName } from './Inspector.jsx';
 import Library from './Library.jsx';
 import { createSurface, shellZoneBoxes } from './measure.js';
-import { Canvas, EditableContext, PieceView, useEnv } from './pieces.jsx';
+import { Canvas, EditableContext, Grid, useEnv } from './pieces.jsx';
 import { clearStage, enterStage, leaveStage, moveStage, screenRect, stageView, watchStage } from './stage.js';
 
 const TOOLBAR = 48;
@@ -41,7 +43,7 @@ const PAD = 28;
 const LARGEST = 1.6; // a small component is shown larger, up to this
 const DRAG_AFTER = 4; // px: less is a click
 
-const sides = () => (window.innerWidth < 960 ? { left: 200, right: 240 } : { left: 236, right: 276 });
+const sides = () => (window.innerWidth < 960 ? { left: 208, right: 240 } : { left: 252, right: 276 });
 
 // The view that shows w × h in the middle, between the panels.
 function fitView(w, h, most) {
@@ -60,16 +62,52 @@ const KIND_NAME = { layout: 'layout', component: 'component', window: 'window' }
 const normalizers = { layout: normalizeLayout, component: normalizeComponent, window: normalizeWindow };
 
 // Which edges of a piece can be dragged to give it another size.
+const ALL_EDGES = ['n', 'e', 's', 'w', 'ne', 'se', 'sw', 'nw'];
 function edgesOf(found, kind) {
   const { piece, zone } = found;
   const entry = typeOf(piece.type);
   if (!entry) return [];
-  if (kind === 'free' || kind === 'canvas') return ['n', 'e', 's', 'w', 'ne', 'se', 'sw', 'nw'];
-  const sized = piece.type === 'custom' || piece.type === 'spacer' || (entry.w && piece.type !== 'divider');
-  if (!sized) return [];
+  if (kind === 'float' || kind === 'panel' || kind === 'grid') return ALL_EDGES;
+  if (entry.parts || (entry.fits.includes('bar') && !['input', 'search', 'image', 'custom', 'button', 'stack'].includes(piece.type))) return [];
   if (kind === 'bar') return zone === 'end' || zone === 'bottomEnd' ? ['w'] : ['e'];
   if (kind === 'row') return ['e', 's', 'se'];
   return kind === 'column' ? ['s'] : ['s', 'e', 'se'];
+}
+
+// What a drag shows beside the piece itself. Only what draws it renders again
+// while it changes, not all of Customize mode.
+function createMarks() {
+  let value = null; // { zones, over, label, bin, isNew }
+  const listeners = new Set();
+  return {
+    get: () => value,
+    set(next) {
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  };
+}
+
+function DragMarks({ marks }) {
+  const drag = useSyncExternalStore(marks.subscribe, marks.get);
+  if (!drag) return null;
+  return (
+    <>
+      {drag.zones.map((zone) => (
+        <div key={zone.id} className={`customize-zone${zone.id === drag.over ? ' is-over' : ''}`} style={{ left: zone.box.x, top: zone.box.y, width: zone.box.w, height: zone.box.h }} />
+      ))}
+      {drag.label && <div className="customize-hint">{drag.label}</div>}
+    </>
+  );
+}
+
+function Bin({ marks }) {
+  const drag = useSyncExternalStore(marks.subscribe, marks.get);
+  return <div className={`customize-bin${drag && !drag.isNew ? ' is-shown' : ''}${drag?.bin ? ' is-over' : ''}`} aria-hidden="true"><IconTrash /><span>Drop here to remove</span></div>;
 }
 
 export default function Customize({ target: opened, vault, appRef, settings, update, onClose }) {
@@ -85,7 +123,6 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   const [board, setBoard] = useState(null); // the artboard drawn: the target, or the last one on its way out
   const [selected, setSelected] = useState(null);
   const [entered, setEntered] = useState(false);
-  const [drag, setDrag] = useState(null); // { label, zones, over, bin }
   const [ghostPiece, setGhostPiece] = useState(null);
   const [, redraw] = useReducer((n) => n + 1, 0);
   const found = selected ? find(doc, selected) : null;
@@ -97,9 +134,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   const boardFrameRef = useRef(null);
   const ghostRef = useRef(null);
   const ghostBodyRef = useRef(null);
-  const liftRef = useRef(null);
-  const guideX = useRef(null);
-  const guideY = useRef(null);
+  const spotRef = useRef(null);
   const fileRef = useRef(null);
   const firstField = useRef(null);
   const binRef = useRef(null);
@@ -111,7 +146,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
 
   const tools = useMemo(() => {
     const boardView = { x: 0, y: 0, scale: 1 };
-    const state = { glide: null, surfaces: {}, history: createHistory(), boardView, boardSpring: null, drag: null, hover: null, leaving: false, wokenUntil: 0, frame: 0 };
+    const state = { marks: createMarks(), spot: null, lifted: null, settling: null, glide: null, surfaces: {}, history: createHistory(), boardView, boardSpring: null, drag: null, hover: null, leaving: false, wokenUntil: 0, frame: 0 };
     const offsetOf = (id) => state.glide.offsetOf(id);
     state.surfaces.layout = createSurface({ root: () => appRef.current, view: stageView, offsetOf });
     state.surfaces.board = createSurface({ root: () => boardRef.current, view: () => boardView, offsetOf });
@@ -190,10 +225,13 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
     return () => {
       cancelAnimationFrame(enter);
       cancelAnimationFrame(tools.frame);
+      tools.frame = 0;
       window.removeEventListener('resize', onResize);
       unwatch();
       tools.drag?.finish();
       tools.boardSpring?.stop();
+      tools.settling?.();
+      tools.spot?.stop();
       tools.glide.stop();
       interfaceStore.setPreview(null);
       clearStage();
@@ -201,6 +239,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   }, []);
 
   const finish = useCallback(() => {
+    tools.settling?.();
     if (tools.leaving) {
       // Pressed again on the way out: back in.
       tools.leaving = false;
@@ -297,6 +336,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
 
   // Whatever else moves because of it glides there.
   const applyNow = (change, skip = null) => {
+    tools.settling?.();
     tools.glide.before();
     flushSync(change);
     tools.glide.after(skip);
@@ -368,14 +408,42 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   };
   const remove = (id = live.current.selected) => {
     if (!id || !find(live.current.doc, id)) return;
+    const { zone } = find(live.current.doc, id);
     vanish(id);
     setSelected(null);
-    changeDoc((from) => removePiece(from, id));
+    changeDoc((from) => tidyPanels(removePiece(from, id), [zone.slice(3)]));
   };
 
   const kindOf = ({ zone, parents }) => {
-    if (zone.startsWith('in:')) return parents[parents.length - 1].props.direction === 'row' ? 'row' : 'stack';
-    return zone === CANVAS_ZONE ? 'canvas' : SHELL_ZONES.find((item) => item.id === zone).kind;
+    const kind = kindOfZone(doc, zone);
+    return kind === 'stack' && parents[parents.length - 1].props.direction === 'row' ? 'row' : kind;
+  };
+  // The panel that is or holds a piece, when the piece is all there is in it.
+  const loneIn = (at) => {
+    if (at?.piece.type === 'panel') return at.piece;
+    const holder = at?.parents[at.parents.length - 1];
+    return holder?.type === 'panel' && holder.children.length === 1 ? holder : null;
+  };
+  // How many cells of a grid a piece takes to begin with.
+  const cellsFor = (item, zone, of = doc) => {
+    const grid = gridIn(of, target.kind, zone);
+    const { W, H } = surface().size();
+    const pitch = grid.kind === 'panel' ? { x: GRIDS.panel.pitch, y: GRIDS.panel.pitch } : pitchOf(grid, W, H);
+    const size = sizeOf(item, componentOf(item));
+    const least = leastOf(item);
+    const across = (axis, key) => Math.max(cellsAcross(size[key], pitch[axis], grid.gap), Math.ceil((least[key] + grid.gap) / pitch[axis] - 0.05));
+    return { w: Math.min(grid.cols, across('x', 'w')), h: across('y', 'h') };
+  };
+  // Put on a grid where there's room, or under everything.
+  const addToGrid = (from, item, zone, size = cellsFor(item, zone, from)) => {
+    const grid = gridIn(from, target.kind, zone);
+    const cell = freeCell(piecesIn(from, zone).filter((other) => other.type !== 'box').map((other) => other.cell), size.w, size.h, grid.cols, grid.rows);
+    return dropped(from, target.kind, item, true, { ...gridTarget(from, target.kind, zone, item, cell), index: item.type === 'box' ? 0 : Infinity });
+  };
+  const addPanel = (from, item, box) => {
+    const area = surface().floatArea();
+    const at = snapFloat({ ...box, w: Math.min(box.w, area.w - FLOAT.pad * 2), h: Math.min(box.h, area.h - FLOAT.pad * 2) }, area.w, area.h);
+    return dropped(from, 'layout', item, true, { zone: 'float', w: at.w, h: at.h, place: placeOf(at, area.w, area.h) });
   };
   const componentOf = (item) => (item.type === 'custom' ? getDoc(interfaceStore.value, 'component', item.props.component) : null);
 
@@ -383,40 +451,43 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
     const at = selected && find(doc, selected);
     if (!at || typeOf(at.piece.type)?.one) return;
     const copy = clonePiece(at.piece);
-    const { W, H } = surface().size();
-    const box = isFree(at.zone) ? surface().boxOf(surface().elementOf(selected)) : null;
-    changeDoc((from) => insertPiece(from, copy, { zone: at.zone, index: at.index + 1, place: box && placeOf({ ...box, x: box.x + 16, y: box.y + 16 }, W, H) }));
+    const panel = loneIn(at);
+    if (panel) {
+      const area = surface().floatArea();
+      const box = surface().boxOf(surface().elementOf(panel.id));
+      const again = { x: box.x - area.x + floatStep(area.w), y: box.y - area.y + floatStep(area.h), w: box.w, h: box.h };
+      changeDoc((from) => (at.piece === panel
+        ? insertPiece(from, copy, { zone: 'float', place: placeOf(snapFloat(again, area.w, area.h), area.w, area.h) })
+        : addPanel(from, copy, again)));
+    } else if (isGridZone(doc, at.zone)) changeDoc((from) => addToGrid(from, copy, at.zone, at.piece.cell));
+    else changeDoc((from) => insertPiece(from, copy, { zone: at.zone, index: at.index + 1 }));
     setSelected(copy.id);
     appear(copy.id);
   };
 
   // A clicked library entry goes where it fits best: next to the selected
-  // piece, else the zone made for it, else a free spot.
+  // piece, else the zone made for it, else over the notes.
   const addPiece = (item) => {
     let to = null;
     if (found) {
-      const inside = found.piece.type === 'stack' ? `in:${found.piece.id}` : null;
+      const inside = found.piece.children ? `in:${found.piece.id}` : null;
       if (inside && accepts(doc, inside, item)) to = { zone: inside, index: Infinity };
-      else if (!isFree(found.zone) && accepts(doc, found.zone, item)) to = { zone: found.zone, index: found.index + 1 };
+      else if (found.zone !== 'float' && accepts(doc, found.zone, item)) to = { zone: found.zone, index: found.index + 1 };
     }
     if (!to && target.kind === 'layout') {
-      const wide = !fits(item.type, 'bar') || item.type === 'stack' || item.type === 'image' || item.type === 'custom';
+      const wide = !fits(item.type, 'bar') || item.type === 'image' || item.type === 'custom';
       if (item.type === 'files') to = { zone: 'left', index: 0 };
+      else if (typeOf(item.type).parts) to = { zone: 'left', index: Infinity };
       else if (!wide) to = { zone: 'end', index: 0 };
       else if (fits(item.type, 'column')) to = { zone: 'right', index: Infinity };
     }
-    let next = item;
+    if (!to && target.kind !== 'layout') to = { zone: CANVAS_ZONE };
     if (!to) {
-      const { W, H } = surface().size();
-      const zone = target.kind === 'layout' ? 'float' : CANVAS_ZONE;
+      const area = surface().floatArea();
       const size = sizeOf(item, componentOf(item));
-      const w = Math.min(size.w, Math.max(24, W - 16));
-      const h = Math.min(size.h, Math.max(16, H - 16));
-      if (w !== size.w) next = { ...next, w };
-      if (h !== size.h) next = { ...next, h };
-      to = { zone, index: item.type === 'box' ? 0 : Infinity, place: placeOf(freeSpot({ w, h }, surface().boxesIn(zone), W, H), W, H) };
-    }
-    changeDoc((from) => openFor(insertPiece(from, next, to), to.zone));
+      changeDoc((from) => addPanel(from, item, { x: area.w - size.w - FLOAT.pad, y: FLOAT.pad, ...size }));
+    } else if (isGridZone(doc, to.zone)) changeDoc((from) => addToGrid(from, item, to.zone));
+    else changeDoc((from) => openFor(insertPiece(from, item, to), to.zone));
     setSelected(item.id);
     appear(item.id);
   };
@@ -532,37 +603,20 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
     const box = surface().boxOf(surface().elementOf(id));
     const width = Math.max(24, Math.round(box.w));
     const height = Math.max(16, Math.round(box.h));
-    const { w, h, place: where, ...inner } = clonePiece(at.piece);
+    const { w, h, cell, ...inner } = clonePiece(at.piece);
     const made = normalizeComponent({
       name: freeName(iface, 'component', 'Component'),
       width,
       height,
-      zones: { [CANVAS_ZONE]: [{ ...inner, w: width, h: height, place: { h: 'both', v: 'both', x: 0, y: 0, x2: 0, y2: 0 } }] }
+      zones: { [CANVAS_ZONE]: [{ ...inner, cell: { x: 0, y: 0, w: GRIDS.component.cols, h: rowsIn('component', height) } }] }
     });
     const copy = makePiece('custom', { component: made.id }, { ...(at.piece.w != null ? { w: at.piece.w } : {}), ...(at.piece.h != null ? { h: at.piece.h } : {}) });
-    changeAll((from) => setDoc(addDoc(from, 'component', made), target.kind, target.id, (now) => insertPiece(removePiece(now, id), copy, { zone: at.zone, index: at.index, place: at.piece.place || null })));
+    changeAll((from) => setDoc(addDoc(from, 'component', made), target.kind, target.id, (now) => insertPiece(removePiece(now, id), copy, { zone: at.zone, index: at.index, cell: at.piece.cell || null })));
     setSelected(copy.id);
     toast(`“${made.name}” is in the library`);
   };
 
-  // ---- Place and size --------------------------------------------------------------------------------------------
-
-  const boxOf = (id) => {
-    const el = surface().elementOf(id);
-    if (!el) return null;
-    const box = surface().boxOf(el);
-    return { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) };
-  };
-  const withBox = (from, id, box, pins) => {
-    const { W, H } = surface().size();
-    return updatePiece(from, id, (item) => ({
-      w: Math.max(16, Math.round(box.w)),
-      h: Math.max(8, Math.round(box.h)),
-      place: placeOf(box, W, H, { pins: pins || { h: item.place.h, v: item.place.v } })
-    }));
-  };
-  const setBox = (id, box) => changeDoc((from) => withBox(from, id, box), `${id}:box`);
-  const setPins = (id, pins) => changeDoc((from) => withBox(from, id, boxOf(id), pins));
+  // ---- Size ------------------------------------------------------------------------------------------------------
 
   // Dragging a frame's edge: the piece itself changes size, a frame at a time.
   const track = (event, onMove, onEnd) => {
@@ -600,44 +654,163 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   };
   const setPreview = (next, dragging = null) => interfaceStore.setPreview(next && { ...live.current.target, doc: next, dragging });
 
+  // While something is resized or lands, one more thing may want it: then it's
+  // there at once.
+  const settle = (start) => {
+    let stop = null;
+    let landed = false; // at once, without animations
+    const finishNow = () => {
+      tools.settling = null;
+      stop();
+    };
+    stop = start(() => {
+      landed = true;
+      if (tools.settling === finishNow) tools.settling = null;
+      wake(120);
+    });
+    if (!landed) tools.settling = finishNow;
+    wake();
+  };
+
+  // A panel, whose steps are those over the notes.
+  const resizePanel = (event, edges, panel) => {
+    const el = surface().elementOf(panel.id);
+    const { scale } = surface().view();
+    const area = surface().floatArea();
+    const at = surface().boxOf(el);
+    const box = { x: at.x - area.x, y: at.y - area.y, w: at.w, h: at.h };
+    const least = panelLeast(panel);
+    const hold = holdBox(el);
+    const raw = ({ dx, dy }) => stretchedTo(box, edges, dx / scale, dy / scale, least);
+    const snapped = (by) => snapFloatSize(raw(by), edges, area.w, area.h, least);
+    dots(true);
+    trackPointer(event, (by) => {
+      hold.set(raw(by));
+      const to = snapped(by);
+      spot({ ...to, x: to.x + area.x, y: to.y + area.y });
+      wake(120);
+    }, ({ kept, ...by }) => {
+      dots(false);
+      spot(null);
+      const to = kept ? snapped(by) : box;
+      const next = kept ? { w: Math.round(to.w), h: Math.round(to.h), place: placeOf(to, area.w, area.h) } : panel;
+      if (kept) changeDocQuietly(updatePiece(live.current.doc, panel.id, next));
+      settle((landed) => {
+        hold.settle(raw(by), to, next, { onRest: landed });
+        return () => hold.release(next);
+      });
+    });
+  };
+
+  // A piece on a grid: it follows the pointer, the outline shows the cells it
+  // gets, and the others make room.
+  const resizeCells = (event, edges, at) => {
+    const { zone, piece } = at;
+    const el = surface().elementOf(piece.id);
+    const { scale } = surface().view();
+    const before = live.current.doc;
+    const { kind } = live.current.target;
+    const around = surface().boxOf(surface().zoneElement(zone));
+    const grid = gridIn(before, kind, zone);
+    const pitch = pitchOf(grid, around.w, around.h);
+    const box = surface().boxOf(el);
+    const area = kind === 'layout' ? surface().floatArea() : null;
+    const size = leastOf(piece);
+    const least = { w: Math.min(box.w, size.w), h: Math.min(box.h, size.h) };
+    const raw = ({ dx, dy }) => stretchedTo(box, edges, dx / scale, dy / scale, least);
+    const hold = (now, base) => Object.assign(el.style, { width: `${now.w}px`, height: `${now.h}px`, translate: `${now.x - base.x}px ${now.y - base.y}px`, zIndex: 2 });
+    const letGo = () => Object.assign(el.style, { width: '', height: '', translate: '', zIndex: '' });
+    const cellOf = (now) => {
+      const edge = (value, axis) => Math.max(0, Math.round((value - around[axis] - grid.pad) / pitch[axis]));
+      let x = edge(now.x, 'x');
+      let y = edge(now.y, 'y');
+      const right = Math.min(grid.cols, edge(now.x + now.w + grid.gap, 'x'));
+      const bottom = edge(now.y + now.h + grid.gap, 'y');
+      // The edges that aren't dragged stay where they are.
+      if (!edges.includes('w')) x = piece.cell.x;
+      if (!edges.includes('n')) y = piece.cell.y;
+      const toRight = edges.includes('e') ? right : piece.cell.x + piece.cell.w;
+      const toBottom = edges.includes('s') ? bottom : piece.cell.y + piece.cell.h;
+      const w = Math.max(1, Math.ceil((least.w + grid.gap) / pitch.x - 0.05), toRight - x);
+      const h = Math.max(1, Math.ceil((least.h + grid.gap) / pitch.y - 0.05), toBottom - y);
+      return { x: edges.includes('w') ? Math.max(0, toRight - w) : x, y: edges.includes('n') ? Math.max(0, toBottom - h) : y, w, h };
+    };
+    let key = '';
+    let to = null;
+    let rows = grid.rows;
+    rootRef.current.classList.add('is-sizing');
+    trackPointer(event, (by) => {
+      const now = raw(by);
+      hold(now, box);
+      const cell = cellOf(now);
+      const nextKey = [cell.x, cell.y, cell.w, cell.h].join();
+      if (nextKey !== key) {
+        key = nextKey;
+        to = { ...gridTarget(before, kind, zone, piece, cell), area };
+        if (to.rows !== rows) {
+          rows = to.rows;
+          flushSync(() => setPreview(growGrid(before, kind, zone, to)));
+        }
+        tools.glide.aim(new Map(piecesIn(before, zone).filter((other) => other.id !== piece.id).map((other) => {
+          const moved = to.cells.get(other.id);
+          return [other.id, { x: (moved.x - other.cell.x) * pitch.x, y: (moved.y - other.cell.y) * pitch.y }];
+        }).filter(([, by]) => by.x || by.y)));
+        spot({ x: around.x + grid.pad + to.cell.x * pitch.x, y: around.y + grid.pad + to.cell.y * pitch.y, w: to.cell.w * pitch.x - grid.gap, h: to.cell.h * pitch.y - grid.gap });
+      }
+      wake(120);
+    }, ({ kept, ...by }) => {
+      rootRef.current?.classList.remove('is-sizing');
+      spot(null);
+      const from = raw(by);
+      const next = kept && to ? dropped(before, kind, piece, false, to) : before;
+      letGo();
+      if (next !== before) tools.history.push(snapshot());
+      applyNow(() => {
+        interfaceStore.set(setDoc(interfaceStore.value, kind, live.current.target.id, () => next));
+        setPreview(null);
+        redraw();
+      }, piece.id);
+      const final = surface().boxOf(el);
+      settle((landed) => {
+        const spring = createSpring({ ...from }, (now) => hold(now, final), { spring: SNAPPY });
+        hold(from, final);
+        spring.animate(final, { onRest: () => { letGo(); landed(); } });
+        return () => { spring.stop(); letGo(); };
+      });
+    });
+  };
+
   const onResizeDown = (edges) => (event) => {
     if (event.button !== 0 || !found) return;
-    const id = found.piece.id;
+    event.preventDefault();
+    event.stopPropagation();
+    tools.settling?.();
     const zoneKind = kindOf(found);
-    const view = surface().view();
+    const lone = loneIn(found);
+    if (lone) return resizePanel(event, edges, lone);
+    if (isGridZone(doc, found.zone)) return resizeCells(event, edges, found);
+    const id = found.piece.id;
+    const { scale } = surface().view();
     const start = surface().boxOf(surface().elementOf(id));
-    const { W, H } = surface().size();
-    const free = isFree(found.zone);
-    const others = free ? surface().boxesIn(found.zone, id) : [];
-    const x = event.clientX;
-    const y = event.clientY;
+    const { clientX: x, clientY: y } = event;
     const before = doc;
     let next = before;
-    track(event, (e) => {
-      const dx = (e.clientX - x) / view.scale;
-      const dy = (e.clientY - y) / view.scale;
-      if (free) {
-        const raw = { ...start };
-        if (edges.includes('e')) raw.w += dx;
-        if (edges.includes('s')) raw.h += dy;
-        if (edges.includes('w')) { raw.x += dx; raw.w -= dx; }
-        if (edges.includes('n')) { raw.y += dy; raw.h -= dy; }
-        const box = snapResize(raw, edges, others, W, H, e.altKey ? { reach: 0, min: 16 } : { reach: 7 / view.scale, grid: target.kind === 'layout' ? 0 : GRID, min: 16 });
-        next = withBox(before, id, box);
-        guides(e.altKey ? null : box.guides);
-      } else {
-        const patch = {};
-        const round = (value) => (e.altKey ? Math.round(value) : Math.round(value / 4) * 4);
-        if (edges.includes('e')) patch.w = Math.max(16, round(start.w + dx));
-        if (edges.includes('w')) patch.w = Math.max(16, round(start.w - dx));
-        if (edges.includes('s')) patch.h = Math.max(zoneKind === 'column' && typeOf(found.piece.type).fill ? 60 : 8, round(start.h + dy));
-        next = updatePiece(before, id, patch);
-      }
+    return track(event, (e) => {
+      const dx = (e.clientX - x) / scale;
+      const dy = (e.clientY - y) / scale;
+      const patch = {};
+      if (edges.includes('e')) patch.w = Math.max(16, Math.round(start.w + dx));
+      if (edges.includes('w')) patch.w = Math.max(16, Math.round(start.w - dx));
+      if (edges.includes('s')) patch.h = Math.max(zoneKind === 'column' && typeOf(found.piece.type).fill ? 60 : 8, Math.round(start.h + dy));
+      next = updatePiece(before, id, patch);
       setPreview(next);
     }, (keep) => {
-      guides(null);
       flushSync(() => {
-        if (keep && next !== before) changeDocQuietly(next);
+        if (keep && next !== before) {
+          tools.history.push(snapshot());
+          interfaceStore.set(setDoc(interfaceStore.value, target.kind, target.id, () => next));
+          redraw();
+        }
         setPreview(null);
       });
     });
@@ -645,69 +818,110 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   // What the page already shows.
   const changeDocQuietly = (next) => {
     tools.history.push(snapshot());
-    interfaceStore.set(setDoc(interfaceStore.value, live.current.target.kind, live.current.target.id, () => next));
-    redraw();
+    flushSync(() => {
+      interfaceStore.set(setDoc(interfaceStore.value, live.current.target.kind, live.current.target.id, () => next));
+      redraw();
+    });
   };
   const autoSize = () => {
-    if (found && !isFree(found.zone)) edit(found.piece.id, { w: null, h: null });
+    if (found && !isGridZone(doc, found.zone) && found.zone !== 'float') edit(found.piece.id, { w: null, h: null });
   };
 
+  // The window itself: its width in small steps, its height by whole rows. The
+  // rows keep their height while it's pulled, and what's in it stays put.
   const onBoardSizeDown = (edges) => (event) => {
     if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    tools.settling?.();
+    const el = boardRef.current;
     const { scale } = tools.boardView;
-    const x = event.clientX;
-    const y = event.clientY;
-    const before = doc;
-    let next = before;
+    const before = live.current.doc;
+    const { kind } = live.current.target;
+    const least = heightOf(kind, Math.max(1, bottomOf(before.zones[CANVAS_ZONE].map((item) => item.cell))));
+    const raw = ({ dx, dy }) => ({
+      w: edges.includes('e') ? Math.min(2400, Math.max(kind === 'window' ? 240 : 24, before.width + dx / scale)) : before.width,
+      h: edges.includes('s') ? Math.min(2400, Math.max(least, before.height + dy / scale)) : before.height
+    });
+    const size = ({ w, h }) => Object.assign(el.style, { width: `${w}px`, height: `${h}px` });
+    const rowHeight = (before.height - GRIDS[kind].pad * 2 + GRIDS[kind].gap) / rowsIn(kind, before.height);
+    el.classList.add('is-sizing');
+    rootRef.current.classList.add('is-sizing');
+    el.style.setProperty('--row', `${rowHeight}px`);
     tools.sizing = true;
     tools.boardSpring?.stop();
-    track(event, (e) => {
-      const round = (value) => (e.altKey ? Math.round(value) : Math.round(value / GRID) * GRID);
-      next = {
+    trackPointer(event, (by) => {
+      size(raw(by));
+      wake(120);
+    }, ({ kept, ...by }) => {
+      rootRef.current?.classList.remove('is-sizing');
+      const from = raw(by);
+      const next = kept ? {
         ...before,
-        ...(edges.includes('e') ? { width: Math.min(2400, Math.max(24, round(before.width + (e.clientX - x) / scale))) } : {}),
-        ...(edges.includes('s') ? { height: Math.min(2400, Math.max(16, round(before.height + (e.clientY - y) / scale))) } : {})
-      };
-      setPreview(next);
-    }, (keep) => {
-      flushSync(() => {
-        if (keep && next !== before) changeDocQuietly(next);
-        setPreview(null);
-      });
+        width: edges.includes('e') ? Math.round(from.w / 8) * 8 : before.width,
+        height: edges.includes('s') ? heightOf(kind, rowsIn(kind, from.h)) : before.height
+      } : before;
+      if (next.width !== before.width || next.height !== before.height) changeDocQuietly(next);
       tools.sizing = false;
-      tools.boardSpring?.animate(springView(fitBoard(keep ? next : before)));
+      tools.boardSpring?.animate(springView(fitBoard(next)));
+      const end = () => {
+        size({ w: next.width, h: next.height });
+        el.classList.remove('is-sizing');
+      };
+      settle((landed) => {
+        const spring = createSpring(from, size, { spring: SNAPPY });
+        spring.animate({ w: next.width, h: next.height }, { onRest: () => { end(); landed(); } });
+        return () => { spring.stop(); end(); };
+      });
     });
   };
 
   // ---- Dragging ------------------------------------------------------------------------------------------------------------
 
-  const guides = (lines) => {
-    const view = surface().view();
-    const { W, H } = surface().size();
-    const draw = (node, on, box) => {
-      node.style.display = on ? '' : 'none';
-      if (!on) return;
-      const at = surface().toScreen(box);
-      node.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
-      node.style.width = box.w ? `${W * view.scale}px` : '';
-      node.style.height = box.h ? `${H * view.scale}px` : '';
-    };
-    draw(guideX.current, lines && lines.x != null, { x: lines?.x || 0, y: 0, w: 0, h: H });
-    draw(guideY.current, lines && lines.y != null, { x: 0, y: lines?.y || 0, w: W, h: 0 });
+  // The outline of where something would go, gliding from place to place.
+  // `box`: in the surface's own pixels, or null.
+  const spot = (box) => {
+    const node = spotRef.current;
+    node.classList.toggle('is-shown', Boolean(box));
+    if (!box) {
+      tools.spotShown = false;
+      return;
+    }
+    const to = surface().toScreen(box);
+    if (!tools.spot) {
+      tools.spot = createSpring(to, ({ x, y, w, h }) => {
+        node.style.transform = `translate(${x}px, ${y}px)`;
+        node.style.width = `${Math.max(0, w)}px`;
+        node.style.height = `${Math.max(0, h)}px`;
+      }, { spring: SNAPPY });
+    }
+    if (tools.spotShown) tools.spot.animate(to);
+    else tools.spot.jump(to);
+    tools.spotShown = true;
   };
+  // The dots over the notes, while something moves there.
+  const dots = (on) => {
+    const app = appRef.current;
+    if (!app || (on && live.current.target.kind !== 'layout')) return;
+    app.toggleAttribute('data-dots', on);
+    if (!on) return;
+    const area = surface().floatArea();
+    app.querySelector('.shell-float-layer').style.setProperty('--step-x', `${floatStep(area.w)}px`);
+    app.querySelector('.shell-float-layer').style.setProperty('--step-y', `${floatStep(area.h)}px`);
+  };
+  // What the piece that's being dragged looks like where it was: 'gone', a
+  // 'slot' in a list, or 'landing'.
   const lift = (id, mode = null) => {
-    const piece = id && `[data-piece="${CSS.escape(id)}"]`;
-    liftRef.current.textContent = !mode || !id ? '' : {
-      gone: `${piece} { visibility: hidden !important; }`,
-      slot: `${piece} { border-radius: var(--r-md); background: var(--accent-bg) !important; outline: 1.5px dashed var(--accent-line); outline-offset: -1.5px; } ${piece} > * { opacity: 0 !important; }`,
-      landing: `${piece} > * { transition: opacity 200ms ease; }`
-    }[mode];
+    const el = id && mode ? surface().elementOf(id) : null;
+    for (const other of [tools.lifted, el]) if (other) delete other.dataset.lift;
+    tools.lifted = el;
+    if (el) el.dataset.lift = mode;
   };
   const inside = (el, { x, y }) => {
     const box = el?.getBoundingClientRect();
     return Boolean(box) && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   };
-  const zoneName = (zone) => (zone.startsWith('in:') ? 'Stack' : zone === CANVAS_ZONE ? live.current.doc.name : SHELL_ZONES.find((item) => item.id === zone).label);
+  const zoneName = (zone) => (zone.startsWith('in:') ? (kindOfZone(live.current.doc, zone) === 'panel' ? 'Floating panel' : 'Stack') : zone === 'float' ? 'Floating, over your notes' : zone === CANVAS_ZONE ? live.current.doc.name : SHELL_ZONES.find((item) => item.id === zone).label);
 
   const editorFor = (item, isNew) => ({
     surface: surface(),
@@ -728,8 +942,15 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
       node.style.transform = '';
       ghostBodyRef.current.replaceChildren();
       setGhostPiece(null);
+      // The frame around it shows again.
+      wake();
     },
-    preview: (next, id) => applyNow(() => setPreview(next && next !== live.current.doc ? next : null, id), id),
+    preview(next, id) {
+      const shown = next && next !== live.current.doc ? next : null;
+      if (shown || interfaceStore.preview) applyNow(() => setPreview(shown, id), id);
+    },
+    aim: (offsets) => tools.glide.aim(offsets),
+    spot,
     commit(next, id) {
       tools.history.push(snapshot());
       applyNow(() => {
@@ -740,33 +961,33 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
       }, id);
     },
     remove(id) {
+      const removedFrom = find(live.current.doc, id).zone;
       tools.history.push(snapshot());
       applyNow(() => {
-        interfaceStore.set(setDoc(interfaceStore.value, live.current.target.kind, live.current.target.id, (from) => removePiece(from, id)));
+        interfaceStore.set(setDoc(interfaceStore.value, live.current.target.kind, live.current.target.id, (from) => tidyPanels(removePiece(from, id), [removedFrom.slice(3)])));
         setPreview(null);
         setSelected(null);
         redraw();
       }, id);
     },
     show(next) {
+      dots(next?.zone === 'float');
       if (!next && tools.ending) {
-        setDrag(null);
+        tools.marks.set(null);
         return;
       }
       const at = surface();
       let zones = [];
       if (live.current.target.kind === 'layout') {
         const boxes = shellZoneBoxes(at.shell());
-        zones = SHELL_ZONES.filter((zone) => zone.kind !== 'free' && accepts(live.current.doc, zone.id, item)).map((zone) => ({ id: zone.id, box: at.toScreen(boxes[zone.id]) }));
-        if (next?.zone === 'float') zones.push({ id: 'float', box: at.toScreen(boxes.float) });
+        zones = SHELL_ZONES.filter((zone) => zone.kind !== 'float' && accepts(live.current.doc, zone.id, item)).map((zone) => ({ id: zone.id, box: at.toScreen(boxes[zone.id]) }));
       }
-      if (next?.zone?.startsWith('in:') || next?.zone === CANVAS_ZONE) {
-        const el = next.zone === CANVAS_ZONE ? at.root() : at.zoneElement(next.zone);
-        if (el) zones.push({ id: next.zone, box: at.toScreen(next.zone === CANVAS_ZONE ? { x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight } : at.boxOf(el)) });
+      if (next?.zone?.startsWith('in:')) {
+        const el = at.zoneElement(next.zone);
+        if (el) zones.push({ id: next.zone, box: at.toScreen(at.boxOf(el)) });
       }
-      setDrag({ zones, over: next?.zone || null, label: next?.zone ? zoneName(next.zone) : null, bin: Boolean(next?.bin), isNew });
+      tools.marks.set({ zones, over: next?.zone || null, label: next?.zone && live.current.target.kind === 'layout' ? zoneName(next.zone) : null, bin: Boolean(next?.bin), isNew });
     },
-    guides,
     lift,
     overBin: (point) => inside(binRef.current, point),
     overPanel: (point) => inside(inspectorRef.current, point) || point.y < TOOLBAR,
@@ -782,7 +1003,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
     const pointer = event.pointerId;
     let session = null;
     let point = start;
-    const keysOf = (e) => ({ shift: e.shiftKey, alt: e.altKey });
+    const keysOf = (e) => ({ shift: e.shiftKey });
     const move = (e) => {
       if (e.pointerId !== pointer) return;
       point = { x: e.clientX, y: e.clientY };
@@ -792,6 +1013,7 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
         if (!item) return end();
         tools.ending = false;
         tools.hover = null;
+        tools.settling?.();
         try {
           rootRef.current.setPointerCapture(pointer);
         } catch {
@@ -881,15 +1103,16 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
     const at = id && find(doc, id);
     if (!at) return;
     const { piece: item } = at;
-    const count = piecesIn(doc, at.zone).length;
-    const order = (index) => changeDoc((from) => movePiece(from, id, { zone: at.zone, index, place: item.place }));
+    const count = doc.zones.float?.length || 0;
+    const panel = loneIn(at);
+    const order = (index) => changeDoc((from) => movePiece(from, panel.id, { zone: 'float', index, place: panel.place }));
     showMenu({ x: event.clientX, y: event.clientY }, [
       item.type === 'custom' && { label: 'Edit component', icon: IconComponent, run: () => openDoc('component', item.props.component, id) },
       !typeOf(item.type)?.one && { label: 'Duplicate', icon: IconCopy, shortcut: 'Mod-D', run: duplicate },
       item.type === 'stack' && target.kind !== 'component' && { label: 'Make it a component', icon: IconComponent, run: () => makeComponent(id) },
-      isFree(at.zone) && count > 1 && 'separator',
-      isFree(at.zone) && count > 1 && { label: 'Bring to front', icon: IconUp, disabled: at.index === count - 1, run: () => order(count) },
-      isFree(at.zone) && count > 1 && { label: 'Send to back', icon: IconDown, disabled: at.index === 0, run: () => order(0) },
+      loneIn(at) && count > 1 && 'separator',
+      loneIn(at) && count > 1 && { label: 'Bring to front', icon: IconUp, disabled: doc.zones.float[count - 1] === loneIn(at), run: () => order(count) },
+      loneIn(at) && count > 1 && { label: 'Send to back', icon: IconDown, disabled: doc.zones.float[0] === loneIn(at), run: () => order(0) },
       'separator',
       { label: 'Remove', icon: IconTrash, danger: true, run: () => remove(id) }
     ].filter(Boolean));
@@ -907,13 +1130,29 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
 
   // ---- Keys -------------------------------------------------------------------------------------------------------------------
 
-  const nudge = (dx, dy, far) => {
+  // The arrow keys: a step on, or with `size`, a step larger or smaller.
+  const nudge = (dx, dy, size) => {
     if (!found) return;
     const id = found.piece.id;
-    if (isFree(found.zone)) {
-      const step = far ? 10 : 1;
-      const box = surface().boxOf(surface().elementOf(id));
-      setBox(id, { ...box, x: box.x + dx * step, y: box.y + dy * step });
+    const lone = loneIn(found);
+    if (lone) {
+      const area = surface().floatArea();
+      const at = surface().boxOf(surface().elementOf(lone.id));
+      const box = { x: at.x - area.x, y: at.y - area.y, w: at.w, h: at.h };
+      const by = { x: dx * floatStep(area.w), y: dy * floatStep(area.h) };
+      const to = size
+        ? snapFloatSize({ ...box, w: box.w + by.x, h: box.h + by.y }, `${dx ? 'e' : ''}${dy ? 's' : ''}`, area.w, area.h, panelLeast(lone))
+        : snapFloat({ ...box, x: box.x + by.x, y: box.y + by.y }, area.w, area.h);
+      edit(lone.id, { w: Math.round(to.w), h: Math.round(to.h), place: placeOf(to, area.w, area.h) }, `${id}:box`);
+      return;
+    }
+    if (isGridZone(doc, found.zone)) {
+      const { cell } = found.piece;
+      const { cols } = gridIn(doc, target.kind, found.zone);
+      const to = size
+        ? { ...cell, w: Math.max(1, Math.min(cols - cell.x, cell.w + dx)), h: Math.max(1, cell.h + dy) }
+        : { ...cell, x: Math.max(0, Math.min(cols - cell.w, cell.x + dx)), y: Math.max(0, cell.y + dy) };
+      changeDoc((from) => dropped(from, target.kind, found.piece, false, gridTarget(from, target.kind, found.zone, found.piece, to)), `${id}:box`);
       return;
     }
     const by = surface().isRow(found.zone) ? dx : dy;
@@ -958,7 +1197,8 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
   const ctx = {
     iface, env, target, doc, settings, selected: found ? selected : null, firstField,
     select: setSelected,
-    edit, editDoc, look, remove: () => remove(), duplicate, makeComponent, addPiece, grabNew, openDoc, newDoc, docMenu, kindOf, boxOf, setBox, setPins,
+    patched: updatePiece,
+    edit, editDoc, look, remove: () => remove(), duplicate, makeComponent, addPiece, grabNew, openDoc, newDoc, docMenu, kindOf, loneIn,
     canUse: (id) => target.kind !== 'component' || !wouldLoop(iface, target.id, id)
   };
   const { left, right } = sides();
@@ -975,13 +1215,12 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
       <div className={`customize-backdrop${entered ? ' is-entered' : ''}`} />
       <div
         ref={rootRef}
-        className={`customize${entered ? ' is-entered' : ''}${drag && !drag.isNew ? ' has-drag' : ''}`}
+        className={`customize${entered ? ' is-entered' : ''}`}
         style={{ '--left': `${left}px`, '--right': `${right}px`, '--toolbar': `${TOOLBAR}px` }}
         role="region"
         aria-label="Customize"
         tabIndex={-1}
       >
-        <style ref={liftRef} />
         {showsBoard && <Board key={board.id} at={board} boardRef={boardRef} editable={onBoard && board.id === target.id} />}
         <div
           className="customize-surface"
@@ -996,9 +1235,8 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
           onWheel={onSurfaceWheel}
         />
         <div className="customize-marks" aria-hidden="true">
-          {drag?.zones.map((zone) => (
-            <div key={zone.id} className={`customize-zone${zone.id === drag.over ? ' is-over' : ''}`} style={{ left: zone.box.x, top: zone.box.y, width: zone.box.w, height: zone.box.h }} />
-          ))}
+          <DragMarks marks={tools.marks} />
+          <div ref={spotRef} className="customize-spot" />
           <div ref={boardFrameRef} className="customize-frame is-board" style={{ display: 'none' }}>
             {['e', 's', 'se'].map((edge) => <span key={edge} className={`customize-edge is-${edge}`} onPointerDown={onBoardSizeDown(edge)} />)}
           </div>
@@ -1007,9 +1245,6 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
             {found && <span className="customize-tag">{pieceName(found.piece, iface)}</span>}
             {found && edgesOf(found, kindOf(found)).map((edge) => <span key={edge} className={`customize-edge is-${edge}`} onPointerDown={onResizeDown(edge)} onDoubleClick={autoSize} />)}
           </div>
-          <div ref={guideX} className="customize-guide is-x" style={{ display: 'none' }} />
-          <div ref={guideY} className="customize-guide is-y" style={{ display: 'none' }} />
-          {drag?.label && <div className="customize-hint">{drag.label}</div>}
         </div>
 
         <header className="customize-toolbar" data-tauri-drag-region>
@@ -1042,24 +1277,17 @@ export default function Customize({ target: opened, vault, appRef, settings, upd
           <WindowControls side="right" />
         </header>
 
-        <div ref={binRef} className="customize-panel is-left"><Library ctx={ctx} /><div className={`customize-bin${drag?.bin ? ' is-over' : ''}`} aria-hidden="true"><IconTrash /><span>Drop here to remove</span></div></div>
+        <div ref={binRef} className="customize-panel is-left"><Library ctx={ctx} /><Bin marks={tools.marks} /></div>
         <div ref={inspectorRef} className="customize-panel is-right"><Inspector ctx={ctx} /></div>
 
         <div ref={ghostRef} className="customize-ghost" aria-hidden="true">
           <div ref={ghostBodyRef} className="ghost-body" />
-          {ghostPiece && <GhostPiece piece={ghostPiece} />}
+          {ghostPiece && <GhostPiece piece={ghostPiece} kind={target.kind === 'layout' ? 'panel' : 'grid'} />}
         </div>
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(event) => { openFile(event.target.files?.[0]); event.target.value = ''; }} />
       </div>
     </>
   );
-}
-
-// Where a new piece of size w × h covers nothing, or the middle.
-function freeSpot({ w, h }, others, W, H) {
-  const clear = (x, y) => others.every((box) => x + w <= box.x || box.x + box.w <= x || y + h <= box.y || box.y + box.h <= y);
-  for (let y = 16; y + h <= H - 16; y += GRID) for (let x = 16; x + w <= W - 16; x += GRID) if (clear(x, y)) return { x, y, w, h };
-  return { x: Math.max(0, Math.round((W - w) / 2)), y: Math.max(0, Math.round((H - h) / 2)), w, h };
 }
 
 function Board({ at, boardRef, editable }) {
@@ -1068,21 +1296,21 @@ function Board({ at, boardRef, editable }) {
   return (
     <div ref={boardRef} className={`customize-board is-${at.kind}`} style={{ width: doc.width, height: doc.height }} inert="">
       <EditableContext.Provider value={editable}>
-        <Canvas doc={doc} className={`is-${at.kind}`} />
+        <Canvas doc={doc} kind={at.kind} />
       </EditableContext.Provider>
     </div>
   );
 }
 
 // A new piece on its way out of the library. The heavy ones show as a card.
-const PLAIN = new Set(['files', 'web', 'code', 'note', 'graph', 'stack', 'spacer', 'custom']);
-const ORIGIN = { h: 'left', v: 'top', x: 0, y: 0 };
+const PLAIN = new Set(['files', 'web', 'code', 'note', 'graph', 'stack', 'spacer', 'divider', 'custom']);
+const WHOLE = { cols: 1, rows: 1, gap: 0, pad: 0 };
 
-function GhostPiece({ piece }) {
+function GhostPiece({ piece, kind }) {
   const entry = typeOf(piece.type);
   const Icon = entry.icon;
   const plain = PLAIN.has(piece.type) && !(piece.type === 'custom' && piece.props.component);
   return plain
     ? <div className="ghost-card"><Icon /><span>{entry.label}</span></div>
-    : <div className="zone is-free shell-float"><PieceView piece={{ ...piece, place: ORIGIN }} kind="free" zone="float" /></div>;
+    : <div className="ghost-new"><Grid kind={kind} pieces={[{ ...piece, cell: { x: 0, y: 0, w: 1, h: 1 } }]} grid={WHOLE} /></div>;
 }

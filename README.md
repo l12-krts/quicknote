@@ -80,7 +80,7 @@ Formulas work like a spreadsheet's: cell references (`A1`, `$A$1`, `A1:B3`), `+ 
 
 ### Making it yours
 
-- **Customize everything.** Zoom the window out and drag its parts where you want them: files, search, tasks, a calendar, charts, a focus timer and more, in the bars, in the columns or floating over your notes. Build your own components (with code, if you like) and whole windows, and switch between layouts. **[Customize Quicknote →](docs/customize.md)**
+- **Customize everything.** Zoom the window out and drag its parts where you want them: files, search, tasks, a calendar, charts, a focus timer and more, in the bars, in the columns or floating over your notes. Give each one a look, a size, and an icon, text or both. Build your own components (with code, if you like) and whole windows on a simple grid, and switch between layouts. **[Customize Quicknote →](docs/customize.md)**
 - **Tabs, splits and floating panels.** Open notes in tabs, drag a tab to an edge to split the window, or float a panel over the others. Files, Outline, Linked mentions and Graph are panels too. Each vault remembers its layout.
 - **Back and forward** in every tab, like a browser (`Alt + ←` / `Alt + →`, or the mouse's side buttons).
 - **Themes.** Dark, Light, Night sky, Soulless and Hacker (or follow the system), accent colors, fonts and text size. Edit every color, the corners, spacing, lines and shadows, or [load a theme from a file](docs/custom-themes.md).

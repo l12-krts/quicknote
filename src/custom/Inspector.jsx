@@ -2,13 +2,14 @@
 // selected, the layout (or the component or window on the artboard) and the
 // look of the whole app.
 import React, { useState } from 'react';
-import { find, SHELL_ZONES, stackZone, usedIn, walk } from '../lib/interface.js';
+import { find, needsBar, SHELL_ZONES, stackZone, usedIn, walk } from '../lib/interface.js';
 import { ACCENTS, THEME_CHOICES } from '../lib/themes.js';
 import { Segmented, Select, Switch } from '../ui/controls.jsx';
 import { ShapeControls, ThemeColors } from '../ui/ThemeEditor.jsx';
-import { IconComponent, IconCopy, IconTrash } from '../ui/icons.js';
-import { sizeOf, typeOf } from './catalog.js';
-import { Field, IconField, NumberInput, PropField, StyleFields, TextInput } from './fields.jsx';
+import { IconChevronRight, IconComponent, IconCopy, IconTrash, IconWindow } from '../ui/icons.js';
+import { CORNERS, LOOKS, lookOf, showOf, SIZES, typeOf } from './catalog.js';
+import { Field, IconField, PropField, StyleFields, TextInput } from './fields.jsx';
+import { fillsIn, iconOf } from './pieces.jsx';
 import { pieceIcon } from './pieceIcons.js';
 
 const Section = ({ title, children }) => (
@@ -30,41 +31,61 @@ export function pieceName(piece, iface) {
 export const pieceTypeIcon = (piece, iface) =>
   (piece.type === 'custom' ? pieceIcon(iface.components.find((doc) => doc.id === piece.props.component)?.icon, IconComponent) : typeOf(piece.type)?.icon) || IconComponent;
 
-const SIDES_H = [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Middle' }, { value: 'right', label: 'Right' }, { value: 'both', label: 'Both' }];
-const SIDES_V = [{ value: 'top', label: 'Top' }, { value: 'center', label: 'Middle' }, { value: 'bottom', label: 'Bottom' }, { value: 'both', label: 'Both' }];
-
-// Where a free piece is and what it holds on to when its area changes size.
-function PlaceFields({ piece, component, box, onBox, onPins }) {
-  const { place } = piece;
-  const size = sizeOf(piece, component);
-  const shown = box || { x: 0, y: 0, ...size };
-  const number = (key, label, min) => <NumberInput label={label} value={shown[key]} min={min} max={4000} onChange={(value) => onBox({ ...shown, [key]: value })} />;
+// Something there's rarely a need for, closed until it's asked for.
+function Fold({ title, children }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Section title="Place">
-      <div className="inspect-grid">
-        <label><span>X</span>{number('x', 'X', -4000)}</label>
-        <label><span>Y</span>{number('y', 'Y', -4000)}</label>
-        <label><span>W</span>{number('w', 'Width', 16)}</label>
-        <label><span>H</span>{number('h', 'Height', 8)}</label>
-      </div>
-      <Field label="Holds on to" stacked info="What it stays next to when its area changes size">
-        <Segmented label="Holds on to, across" value={place.h} options={SIDES_H} onChange={(h) => onPins({ h, v: place.v })} />
-        <Segmented label="Holds on to, down" value={place.v} options={SIDES_V} onChange={(v) => onPins({ h: place.h, v })} />
-      </Field>
-    </Section>
+    <section className="inspect-section inspect-fold">
+      <button type="button" className={`fold-button${open ? ' is-open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}><IconChevronRight aria-hidden="true" />{title}</button>
+      {open && children}
+    </section>
   );
 }
 
-function PieceInspector({ piece, zone, zoneKind, ctx }) {
-  const { iface, env, edit, change, remove, duplicate, openDoc, boxOf, setBox, setPins, firstField, makeComponent } = ctx;
+// The four looks, as they are.
+const LookTiles = ({ value, onChange }) => (
+  <div className="look-tiles" role="radiogroup" aria-label="Look">
+    {LOOKS.map((item) => (
+      <button key={item.value} type="button" role="radio" aria-checked={item.value === value} className={`look-tile is-${item.value}`} onClick={() => onChange(item.value)}>
+        <span aria-hidden="true">Aa</span>{item.label}
+      </button>
+    ))}
+  </div>
+);
+
+const SHOW_NAMES = { icon: 'Icon', text: 'Text', both: 'Both', none: 'None' };
+const SIZING = [{ value: 'fit', label: 'Fit' }, { value: 'fill', label: 'Fill' }];
+
+function PieceInspector({ piece, zoneKind, parents, ctx }) {
+  const { iface, env, edit, remove, duplicate, openDoc, firstField, makeComponent, select } = ctx;
   const entry = typeOf(piece.type);
   if (!entry) return <Section><p className="inspect-note">This piece comes from a later version of Quicknote.</p></Section>;
   const component = piece.type === 'custom' ? iface.components.find((doc) => doc.id === piece.props.component) : null;
   const Icon = pieceTypeIcon(piece, iface);
+  const holder = parents[parents.length - 1];
+  const panel = holder?.type === 'panel' ? holder : null;
+  const alone = panel?.children.length === 1 ? panel : null;
   const fields = entry.fields || [];
-  const free = zoneKind === 'free' || zoneKind === 'canvas';
-  const row = zoneKind === 'bar' || zoneKind === 'row';
   const firstText = fields.find((field) => field.type === 'template' || field.type === 'text');
+  const inBar = zoneKind === 'bar' || zoneKind === 'row';
+  const listed = (zoneKind === 'bar' || zoneKind === 'column') && !entry.parts;
+  const shows = Object.keys(SHOW_NAMES).filter((show) => entry.shows?.includes(show)).filter((show) => !inBar || !entry.shows.includes('none') || show === 'text' || show === 'both');
+  const show = showOf(piece, zoneKind);
+  const hasLook = entry.looks !== false;
+  const hasSize = entry.sizes !== false;
+  const hasCorners = !entry.parts;
+  // Alone in its panel, a piece and what it floats on are one thing.
+  const look = alone && entry.card ? lookOf(alone, 'float') : lookOf(piece, zoneKind);
+  const setLook = (value) => {
+    const plain = { background: null, color: null, borderColor: null };
+    if (!alone) edit(piece.id, { props: { look: value }, style: plain });
+    else {
+      ctx.editDoc((doc) => {
+        const next = ctx.patched(doc, piece.id, { props: { look: entry.card ? undefined : value }, style: plain });
+        return ctx.patched(next, alone.id, { props: { look: entry.card || value === 'ghost' ? value : undefined } });
+      });
+    }
+  };
   return (
     <>
       <header className="inspect-head">
@@ -79,6 +100,26 @@ function PieceInspector({ piece, zone, zoneKind, ctx }) {
           <p className="inspect-note">Every copy changes with it.</p>
         </Section>
       )}
+      {(shows.length > 0 || hasLook || hasSize || hasCorners || listed) && (
+        <Section>
+          {shows.length > 1 && (
+            <Field label="Show" stacked>
+              <div className="inspect-pair">
+                <Segmented label="Show" value={show} options={shows.map((value) => ({ value, label: SHOW_NAMES[value] }))} onChange={(value) => edit(piece.id, { props: { show: value } })} />
+                {entry.icons !== 'fixed' && (show === 'icon' || show === 'both') && <IconField value={piece.props.icon} fallback={iconOf(piece)} onChange={(icon) => edit(piece.id, { props: { icon: icon || undefined } })} />}
+              </div>
+            </Field>
+          )}
+          {hasLook && <Field label="Look" stacked><LookTiles value={look} onChange={setLook} /></Field>}
+          {hasSize && <Field label="Size"><Segmented label="Size" value={piece.props.size || 'm'} options={SIZES} onChange={(size) => edit(piece.id, { props: { size: size === 'm' ? undefined : size }, ...(entry.styled ? { style: { size: null } } : {}) })} /></Field>}
+          {hasCorners && <Field label="Corners"><Segmented label="Corners" value={piece.props.corners || 'soft'} options={CORNERS} onChange={(corners) => edit(piece.id, { props: { corners: corners === 'soft' ? undefined : corners }, ...(entry.styled ? { style: { radius: null } } : {}) })} /></Field>}
+          {listed && (
+            <Field label={zoneKind === 'bar' ? 'Width' : 'Height'} info="Or drag its edge; double-click the edge to undo that">
+              <Segmented label={zoneKind === 'bar' ? 'Width' : 'Height'} value={(zoneKind === 'bar' ? piece.w : piece.h) != null ? null : fillsIn(piece, zoneKind) ? 'fill' : 'fit'} options={SIZING} onChange={(value) => edit(piece.id, { w: null, h: null, props: { fill: value === 'fill' } })} />
+            </Field>
+          )}
+        </Section>
+      )}
       {fields.length > 0 && (
         <Section>
           {fields.map((field) => (
@@ -86,26 +127,22 @@ function PieceInspector({ piece, zone, zoneKind, ctx }) {
           ))}
         </Section>
       )}
-      {free ? (
-        <PlaceFields piece={piece} component={component} box={boxOf(piece.id)} onBox={(box) => setBox(piece.id, box)} onPins={(pins) => setPins(piece.id, pins)} />
-      ) : (
-        <Section title="Size">
-          {row && <Field label="Width"><NumberInput label="Width" value={piece.w} min={16} max={2000} auto="Auto" onChange={(w) => edit(piece.id, { w })} /></Field>}
-          {!row && <Field label="Height"><NumberInput label="Height" value={piece.h} min={8} max={2000} auto={entry.fill ? 'Fills' : 'Auto'} onChange={(h) => edit(piece.id, { h })} /></Field>}
-        </Section>
-      )}
-      {entry.styled && (
-        <Section title="Look">
-          <StyleFields type={piece.type} style={piece.style} id={piece.id} change={(style, key) => edit(piece.id, { style }, key)} />
-        </Section>
-      )}
       {piece.type === 'stack' && ctx.target.kind !== 'component' && (
         <Section>
           <button type="button" className="button is-wide" onClick={() => makeComponent(piece.id)}><IconComponent /> Make it a component</button>
-          <p className="inspect-note">To use it again elsewhere.</p>
         </Section>
       )}
-      <Pieces ctx={ctx} title={zone.startsWith('in:') || piece.type === 'stack' ? 'In this stack' : null} within={piece.type === 'stack' ? stackZone(piece.id) : zone.startsWith('in:') ? zone : null} />
+      {piece.children && <Pieces ctx={ctx} title={piece.type === 'panel' ? 'In this panel' : 'In this stack'} within={stackZone(piece.id)} />}
+      {panel && !alone && (
+        <Section>
+          <button type="button" className="button is-wide" onClick={() => select(panel.id)}><IconWindow /> The panel it’s in</button>
+        </Section>
+      )}
+      {entry.styled && (
+        <Fold title="More">
+          <StyleFields type={piece.type} style={piece.style} id={piece.id} change={(style, key) => edit(piece.id, { style }, key)} />
+        </Fold>
+      )}
     </>
   );
 }
@@ -117,10 +154,11 @@ function Pieces({ ctx, title = 'Pieces', within = null }) {
   if (title === null) return null;
   const all = [...walk(doc)].filter((item) => !within || item.zone === within);
   if (!all.length) return null;
+  const Around = within ? Section : Fold;
   const labelOf = (zone) => (target.kind === 'layout' ? SHELL_ZONES.find((item) => item.id === zone)?.label : null);
   let last = null;
   return (
-    <Section title={title}>
+    <Around title={title}>
       <div className="inspect-pieces">
         {all.map(({ piece, zone, parents }) => {
           const Icon = pieceTypeIcon(piece, iface);
@@ -137,7 +175,7 @@ function Pieces({ ctx, title = 'Pieces', within = null }) {
           );
         })}
       </div>
-    </Section>
+    </Around>
   );
 }
 
@@ -162,7 +200,7 @@ function LayoutInspector({ ctx }) {
           <Section title="Window">
             {column('left', 'Left column')}
             {column('right', 'Right column')}
-            <Field label="Top bar of its own" info="Instead of lying over the tabs"><Switch label="Top bar of its own" checked={doc.ownBar || doc.zones.center.length > 0} onChange={(ownBar) => editDoc({ ownBar })} /></Field>
+            <Field label="Top bar of its own" info="Instead of lying over the tabs"><Switch label="Top bar of its own" disabled={needsBar({ ...doc, ownBar: false })} checked={needsBar(doc)} onChange={(ownBar) => editDoc({ ownBar })} /></Field>
           </Section>
           <Section title="Notes">
             {note('status', 'Status line')}
@@ -212,10 +250,7 @@ function CanvasInspector({ ctx }) {
       <Section title={target.kind === 'window' ? 'Window' : 'Component'}>
         <Field label="Name" stacked><TextInput label="Name" value={doc.name} onChange={(name) => name.trim() && editDoc({ name: name.trim().slice(0, 80) }, 'name')} /></Field>
         <Field label="Icon"><IconField value={doc.icon} onChange={(icon) => editDoc({ icon })} /></Field>
-        <div className="inspect-grid">
-          <label><span>W</span><NumberInput label="Width" value={doc.width} min={24} max={2400} onChange={(width) => editDoc({ width })} /></label>
-          <label><span>H</span><NumberInput label="Height" value={doc.height} min={16} max={2400} onChange={(height) => editDoc({ height })} /></label>
-        </div>
+        <p className="inspect-note">Drag its edges to give it another size.</p>
       </Section>
       {target.kind === 'window' && (
         <Section title="Opens as">
@@ -223,16 +258,16 @@ function CanvasInspector({ ctx }) {
           {doc.opensAs === 'desktop' && <Field label="Stays on top"><Switch label="Stays on top" checked={doc.onTop} onChange={(onTop) => editDoc({ onTop })} /></Field>}
         </Section>
       )}
-      <Section title="Look">
+      {uses.length > 0 && <Section title="Used in"><p className="inspect-note">{uses.join(', ')}</p></Section>}
+      <Pieces ctx={ctx} />
+      <Fold title="More">
         <StyleFields type="canvas" style={doc.style} id={doc.id} change={(style, key) => editDoc((now) => {
           const next = { ...now.style, ...style };
           for (const name of Object.keys(next)) if (next[name] == null) delete next[name];
           const { style: old, ...rest } = now;
           return Object.keys(next).length ? { ...rest, style: next } : rest;
         }, key)} />
-      </Section>
-      {uses.length > 0 && <Section title="Used in"><p className="inspect-note">{uses.join(', ')}</p></Section>}
-      <Pieces ctx={ctx} />
+      </Fold>
     </>
   );
 }
@@ -243,7 +278,7 @@ export default function Inspector({ ctx }) {
   return (
     <aside className="customize-side is-right" aria-label="Inspector">
       <div className="customize-scroll" key={found?.piece.id || ctx.target.id}>
-        {found ? <PieceInspector piece={found.piece} zone={found.zone} zoneKind={zoneKind} ctx={ctx} />
+        {found ? <PieceInspector piece={found.piece} zoneKind={zoneKind} parents={found.parents} ctx={ctx} />
           : ctx.target.kind === 'layout' ? <LayoutInspector ctx={ctx} /> : <CanvasInspector ctx={ctx} />}
       </div>
     </aside>

@@ -131,6 +131,10 @@
   --accent-bg: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
   --danger-bg: color-mix(in srgb, var(--danger) 14%, transparent);
+  /* What a filled surface is made of (a primary button, a piece in Accent),
+     fixed here: inside such a piece the names above mean something else. */
+  --accent-fill: var(--accent);
+  --on-accent: color-mix(in srgb, var(--bg) 92%, black);
   --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
   --elevated: color-mix(in srgb, var(--surface) 82%, var(--surface-2));
   --shadow-strength: 1;
@@ -369,6 +373,13 @@ a {
 .button-ghost:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
+}
+.button-subtle {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.button-subtle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
 }
 .button-large {
   height: 40px;

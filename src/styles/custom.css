@@ -21,9 +21,16 @@
   overflow-x: hidden;
   overflow-y: auto;
 }
-.zone.is-free,
-.zone.is-canvas {
-  display: block;
+/* The cells stretch with the grid (lib/grid.js has the same numbers). */
+.zone.is-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: var(--gap);
+  width: 100%;
+  height: 100%;
+  padding: var(--pad);
 }
 .piece {
   position: relative;
@@ -47,6 +54,13 @@
   flex-direction: column;
   flex: none;
 }
+.zone.is-bar > .piece.is-filling {
+  flex: 1 1 0;
+}
+.zone.is-bar > .piece.is-filling > * {
+  flex: 1;
+  min-width: 0;
+}
 .zone.is-column > .piece.is-filling {
   flex: 1 1 0;
   min-height: 120px;
@@ -55,44 +69,376 @@
   flex: 1 1 auto;
   min-height: 0;
 }
-.zone.is-free > .piece,
-.zone.is-canvas > .piece {
-  position: absolute;
+.zone.is-grid > .piece {
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
-.zone.is-free > .piece > *,
-.zone.is-canvas > .piece > * {
+.zone.is-grid > .piece > * {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
 }
-/* Small things keep their size in the middle of their box. */
-.zone.is-free > .piece:is(.is-sideToggle, .is-nav, .is-sync, .is-saved, .is-vault),
-.zone.is-canvas > .piece:is(.is-sync, .is-saved) {
+.zone.is-grid > .piece.is-box {
+  z-index: 0;
+}
+.zone.is-grid > .piece:not(.is-box) {
+  z-index: 1;
+}
+/* Small things keep their size in the middle of their cells. */
+.zone.is-grid > .piece:is(.is-sideToggle, .is-nav, .is-sync, .is-saved, .is-vault, .is-words) {
   align-items: center;
   justify-content: center;
 }
-.zone.is-free > .piece:is(.is-sideToggle, .is-nav, .is-sync, .is-saved) > *,
-.zone.is-canvas > .piece:is(.is-sync, .is-saved) > * {
+.zone.is-grid > .piece:is(.is-sideToggle, .is-nav, .is-sync, .is-saved, .is-words) > * {
   flex: none;
 }
-/* In a column, hairlines between the pieces. */
-.side-column .zone.is-column > .piece + .piece {
-  box-shadow: inset 0 1px 0 var(--line);
-}
 
-.canvas {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
+/* A window in use: its rows get no lower than this, then it scrolls. */
 .canvas.is-window {
-  min-width: 100%;
-  min-height: 100%;
+  --least: 32px;
+  height: max(100%, calc(var(--rows) * var(--least) + var(--pad) * 2));
+}
+.canvas.is-window.is-narrow {
+  --least: 44px;
+}
+.canvas-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 .canvas.is-component {
   overflow: hidden;
+}
+
+/* ---- What every piece can be given ------------------------------------------------------ */
+
+.piece {
+  --icon: 16px;
+  --control: 28px;
+  --clock: 32px;
+}
+.piece-icon {
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+}
+.piece.look-subtle {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.piece.look-secondary {
+  background: var(--surface-2);
+}
+.piece.look-accent {
+  /* Everything inside is drawn with the theme's names: on the accent, those
+     are shades of what's readable there. */
+  --text: var(--on-accent);
+  --text-soft: color-mix(in srgb, var(--on-accent) 90%, transparent);
+  --muted: color-mix(in srgb, var(--on-accent) 74%, transparent);
+  --faint: color-mix(in srgb, var(--on-accent) 60%, transparent);
+  --bg: var(--accent-fill);
+  --surface: var(--accent-fill);
+  --surface-2: color-mix(in srgb, var(--on-accent) 14%, var(--accent-fill));
+  --elevated: var(--surface-2);
+  --border: color-mix(in srgb, var(--on-accent) 32%, transparent);
+  --line: color-mix(in srgb, var(--on-accent) 20%, transparent);
+  --hover: color-mix(in srgb, var(--on-accent) 11%, transparent);
+  --active: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  --accent: var(--on-accent);
+  --accent-soft: var(--on-accent);
+  --accent-bg: color-mix(in srgb, var(--on-accent) 16%, transparent);
+  --accent-line: color-mix(in srgb, var(--on-accent) 50%, transparent);
+  background: var(--accent-fill);
+  color: var(--text);
+}
+.piece:is(.look-subtle, .look-secondary, .look-accent) {
+  border-radius: var(--r-md);
+}
+.zone.is-grid > .piece {
+  border-radius: var(--r-lg);
+}
+/* On a window's page, a piece's ground is the surface, with an edge. */
+.canvas.is-window > .piece.look-secondary {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.zone.is-column > .piece:is(.look-subtle, .look-secondary, .look-accent) {
+  margin: var(--sp-1) var(--sp-2);
+}
+.zone:is(.is-bar, .is-row) > .piece:is(.look-subtle, .look-secondary, .look-accent):not(.is-search, .is-input):has(> :is(.piece-line, .piece-status, .piece-text)) {
+  padding: 3px var(--sp-1);
+}
+/* A field is on ground of its own: its look goes to that. */
+.piece:is(.is-search, .is-input, .is-text):is(.look-subtle, .look-secondary, .look-ghost) {
+  background: none;
+  box-shadow: none;
+}
+.piece.is-text:is(.look-subtle, .look-secondary) > .piece-text {
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.piece.is-text.look-secondary > .piece-text {
+  background: var(--surface-2);
+}
+.piece.is-text:not(.look-ghost) > .piece-text {
+  padding-inline: var(--sp-2);
+}
+.piece:is(.look-subtle, .look-ghost, .look-accent) > :is(.search-trigger, .piece-input, .piece-input-with-icon > .piece-input) {
+  border-color: transparent;
+  background: transparent;
+}
+.piece.look-subtle > :is(.search-trigger, .piece-input) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.piece.size-s {
+  --fs-xs: 10px;
+  --fs-sm: 11px;
+  --fs-base: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-2xl: 21px;
+  --row-h: 24px;
+  --icon: 14px;
+  --control: 24px;
+  --clock: 24px;
+}
+.piece.size-l {
+  --fs-xs: 12.5px;
+  --fs-sm: 14px;
+  --fs-base: 15px;
+  --fs-md: 16px;
+  --fs-lg: 19px;
+  --fs-2xl: 34px;
+  --row-h: 34px;
+  --icon: 20px;
+  --control: 34px;
+  --clock: 46px;
+}
+.piece:is(.size-s, .size-l) .icon-button {
+  width: var(--control);
+  height: var(--control);
+}
+.piece:is(.size-s, .size-l) :is(.icon-button, .button, .search-trigger, .piece-icon) svg,
+.piece:is(.size-s, .size-l) svg.piece-icon {
+  width: var(--icon);
+  height: var(--icon);
+}
+.piece.size-l .piece-check {
+  width: 18px;
+  height: 18px;
+}
+.piece.size-s .note-column {
+  --editor-size: 14px !important;
+}
+.piece.size-l .note-column {
+  --editor-size: 19px !important;
+}
+
+.piece.corners-square {
+  --r-sm: 0px;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+}
+.piece.corners-round {
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-xl: 24px;
+}
+.piece.corners-round > :is(.button, .search-trigger, .icon-button, .vault-switcher, .piece-input, .piece-line, .piece-status, .piece-text:not(.is-heading)),
+.piece.corners-round > .nav-buttons > .icon-button,
+.piece.corners-round > .piece-input-with-icon > .piece-input,
+.zone:is(.is-bar, .is-row) > .piece.corners-round {
+  border-radius: 999px;
+}
+
+.icon-button.has-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto !important;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.piece-value-label,
+.piece-status {
+  gap: 6px;
+}
+.piece-value-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+.piece-line > .piece-icon,
+.piece-status > .piece-icon {
+  width: calc(var(--icon) - 2px);
+  height: calc(var(--icon) - 2px);
+}
+
+/* The files' header has its own icon and name. */
+.piece.is-files.shows-icon .sidebar-header .vault-name,
+.piece.is-files.shows-text .sidebar-header .vault-mark,
+.piece.is-files.shows-none .sidebar-header .vault-switcher {
+  display: none;
+}
+.piece.is-files.shows-icon .sidebar-header .vault-switcher {
+  flex: none;
+}
+.piece.is-files:is(.shows-icon, .shows-none) .sidebar-actions {
+  margin-left: auto;
+}
+
+/* ---- Floating panels ---------------------------------------------------------------------- */
+
+.shell-float > .piece.is-panel {
+  position: absolute;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  border-radius: var(--r-xl);
+  background: var(--elevated);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-lg);
+  pointer-events: auto;
+}
+.shell-float > .piece.is-panel.look-subtle {
+  background: color-mix(in srgb, var(--elevated) 82%, transparent);
+  backdrop-filter: blur(16px);
+}
+.shell-float > .piece.is-panel.look-ghost {
+  background: none;
+  box-shadow: none;
+}
+.shell-float > .piece.is-panel.look-accent {
+  background: var(--accent-fill);
+}
+:root[data-render="software"] .shell-float > .piece.is-panel.look-subtle {
+  background: var(--elevated);
+  backdrop-filter: none;
+}
+.shell-float .zone.is-panel {
+  overflow: hidden;
+  border-radius: inherit;
+}
+.shell-float .zone.is-panel.is-alone > .piece {
+  border-radius: inherit;
+}
+.shell-float .piece.is-files .sidebar {
+  height: 100%;
+  background: transparent;
+}
+
+/* Around a panel, once the pointer is there. */
+.float-chrome > * {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 160ms ease, scale 160ms var(--ease-out);
+}
+.shell-float > .piece:hover > .float-chrome > *,
+.shell-float > .piece.is-held > .float-chrome > *,
+.float-chrome > :focus-visible {
+  opacity: 1;
+}
+.float-grip,
+.float-close {
+  z-index: 3;
+  padding: 0;
+  border: 0;
+  background: var(--elevated);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-sm);
+  scale: 0.9;
+}
+.shell-float > .piece:is(:hover, .is-held) > .float-chrome > :is(.float-grip, .float-close),
+.float-chrome > :focus-visible {
+  scale: 1;
+}
+.float-grip {
+  top: -7px;
+  left: 50%;
+  width: 44px;
+  height: 14px;
+  border-radius: 999px;
+  cursor: grab;
+  touch-action: none;
+  translate: -50% 0;
+}
+.float-grip::before {
+  content: "";
+  position: absolute;
+  inset: -8px -12px;
+}
+.float-grip::after {
+  content: "";
+  position: absolute;
+  inset: 5px 12px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.piece.is-held .float-grip {
+  cursor: grabbing;
+}
+.float-close {
+  top: -9px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.float-close:hover {
+  color: var(--text);
+}
+.float-close:active {
+  scale: 0.92;
+}
+.float-close svg {
+  width: 12px;
+  height: 12px;
+}
+.float-grip:focus-visible,
+.float-close:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+.float-edge {
+  z-index: 2;
+  touch-action: none;
+}
+.float-edge:is(.is-n, .is-s) {
+  right: 8px;
+  left: 8px;
+  height: 7px;
+  cursor: ns-resize;
+}
+.float-edge:is(.is-e, .is-w) {
+  top: 8px;
+  bottom: 8px;
+  width: 7px;
+  cursor: ew-resize;
+}
+.float-edge:is(.is-ne, .is-se, .is-sw, .is-nw) {
+  width: 14px;
+  height: 14px;
+}
+.float-edge:is(.is-n, .is-ne, .is-nw) { top: -4px; }
+.float-edge:is(.is-s, .is-se, .is-sw) { bottom: -4px; }
+.float-edge:is(.is-e, .is-ne, .is-se) { right: -4px; }
+.float-edge:is(.is-w, .is-nw, .is-sw) { left: -4px; }
+.float-edge:is(.is-ne, .is-sw) { cursor: nesw-resize; }
+.float-edge:is(.is-nw, .is-se) { cursor: nwse-resize; }
+/* The frame around it does that in Customize mode. */
+.app[data-staged] .float-chrome {
+  display: none;
+}
+@media (hover: none) {
+  .float-grip,
+  .float-close {
+    opacity: 1;
+  }
 }
 
 /* ---- Frames ------------------------------------------------------------------------- */
@@ -106,15 +452,6 @@
   color: var(--text);
   font-size: var(--fs-base);
 }
-.piece-card.is-card {
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-}
-.shell-float .piece-card.is-card {
-  border-color: var(--border);
-  box-shadow: var(--shadow-md);
-}
 .piece-title {
   display: flex;
   align-items: center;
@@ -126,7 +463,7 @@
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-.piece-title > span:first-child {
+.piece-title > span:first-of-type {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -203,7 +540,7 @@
   font-variant-numeric: tabular-nums;
 }
 .piece-clock {
-  font-size: 32px;
+  font-size: var(--clock);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -238,20 +575,20 @@
   align-self: stretch;
   width: var(--sp-4);
 }
-.zone.is-bar > .piece.is-spacer:not([style*="width"]) {
-  flex: 1 1 var(--sp-4);
-}
 .zone.is-column > .piece.is-spacer {
   width: auto;
 }
-.zone.is-column > .piece.is-spacer:not([style*="height"]) {
-  flex: 1 1 var(--sp-4);
+.zone.is-column > .piece.is-spacer:not(.is-filling, [style*="height"]) {
+  height: var(--sp-4);
+}
+.zone.is-column > .piece.is-spacer.is-filling {
+  min-height: var(--sp-4);
 }
 .piece > .search-trigger {
   width: 200px;
 }
-.zone.is-free > .piece > .search-trigger,
-.zone.is-canvas > .piece > .search-trigger,
+.zone.is-bar > .piece.is-filling > .search-trigger,
+.zone.is-grid > .piece > .search-trigger,
 .zone.is-column > .piece > .search-trigger {
   width: 100%;
   height: 100%;
@@ -288,27 +625,6 @@
   font-size: var(--fs-sm);
   font-weight: 500;
 }
-.shell-float > .piece:is(.is-sideToggle, .is-nav, .is-sync, .is-saved, .is-vault, .is-words) {
-  width: auto !important;
-  height: auto !important;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--elevated);
-  box-shadow: var(--shadow-md);
-}
-.shell-float > .piece.is-files {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-md);
-}
-.shell-float > .piece.is-files .sidebar {
-  height: 100%;
-  background: transparent;
-}
-
 /* ---- Notes ---------------------------------------------------------------------------------- */
 
 .piece-rows {
@@ -792,6 +1108,43 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.piece-text > span {
+  min-width: 0;
+}
+.piece-text.is-heading {
+  font-size: calc(var(--fs-2xl) + 2px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.piece-text:not(.is-compact) {
+  gap: var(--sp-2);
+}
+.piece-text.is-compact.is-heading {
+  font-size: var(--fs-lg);
+}
+.piece-text.is-compact .piece-icon {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+.piece-input-with-icon {
+  position: relative;
+  display: flex;
+  width: 100%;
+}
+.piece-input-with-icon > .piece-icon {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  color: var(--muted);
+  pointer-events: none;
+  translate: 0 -50%;
+}
+.piece-input-with-icon > .piece-input {
+  height: 100%;
+  min-height: 28px;
+  padding-left: calc(var(--icon) + 16px);
+}
 .piece-text.is-button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -804,7 +1157,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.zone:is(.is-free, .is-canvas) > .piece > .piece-button {
+.zone.is-grid > .piece > .piece-button {
   width: 100%;
   height: 100%;
 }
@@ -828,7 +1181,7 @@
 .zone.is-row > .piece > .piece-input {
   width: 100%;
 }
-.zone:is(.is-free, .is-canvas) > .piece > .piece-input {
+.zone.is-grid > .piece > .piece-input {
   height: 100%;
 }
 .piece-image {
@@ -875,7 +1228,7 @@
 .zone.is-row.piece-stack {
   height: auto;
 }
-.zone:is(.is-free, .is-canvas) > .piece > .zone.is-row.piece-stack {
+.zone.is-grid > .piece > .zone.is-row.piece-stack {
   height: 100%;
 }
 .piece-box {
@@ -888,13 +1241,13 @@
   height: 1px;
   background: var(--border);
 }
-.zone:is(.is-free, .is-canvas) > .piece > .piece-divider {
+.zone.is-grid > .piece > .piece-divider {
   flex: none;
   margin: auto 0;
 }
 .zone.is-column > .piece > .piece-divider {
   flex: none;
-  margin: var(--sp-1) 0;
+  background: var(--line);
 }
 .piece-divider.is-upright {
   width: 1px;
@@ -909,11 +1262,6 @@
   height: 100%;
   border: 1px solid var(--border);
   background: var(--bg);
-}
-.window-page > .canvas {
-  flex: 1;
-  height: auto;
-  min-height: 0;
 }
 .window-page .icon-button {
   margin-right: var(--sp-1);

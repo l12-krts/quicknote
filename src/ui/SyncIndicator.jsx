@@ -17,7 +17,7 @@ function iconFor(status) {
   return IconSynced;
 }
 
-export default function SyncIndicator({ vaultId, onSettings, onResolve }) {
+export default function SyncIndicator({ show = 'icon', vaultId, onSettings, onResolve }) {
   const manager = useSync();
   const status = manager.status(vaultId);
   // "Synced · 2 min ago" stays true as time passes.
@@ -46,12 +46,13 @@ export default function SyncIndicator({ vaultId, onSettings, onResolve }) {
   return (
     <button
       type="button"
-      className={`icon-button sync-indicator is-${tone}${status.state === 'syncing' ? ' is-syncing' : ''}`}
+      className={`icon-button sync-indicator is-${tone}${status.state === 'syncing' ? ' is-syncing' : ''}${show === 'icon' ? '' : ' has-text'}`}
       aria-label={`Sync: ${label}${detail ? `, ${detail}` : ''}`}
       data-tip={label}
       onClick={open}
     >
-      <Icon />
+      {show !== 'text' && <Icon />}
+      {show !== 'icon' && <span>{label}</span>}
       {conflicts > 0 && <span className="sync-indicator-count" aria-hidden="true">{conflicts > 9 ? '9+' : conflicts}</span>}
     </button>
   );
