@@ -2,8 +2,8 @@
 // run, or when no vault can be opened) or the workspace of the open vault.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './lib/backend.js';
-import { applySettings, loadSettings, saveSettings } from './lib/settings.js';
-import { applyTheme, resolveTheme } from './lib/themes.js';
+import { legacyColumn, loadSettings, saveSettings } from './lib/settings.js';
+import { interfaceStore } from './state/interfaceStore.js';
 import { toast } from './lib/toast.js';
 import { syncManager } from './lib/sync/manager.js';
 import Workspace from './ui/Workspace.jsx';
@@ -13,7 +13,7 @@ import Tooltip from './ui/Tooltip.jsx';
 import { MenuHost } from './ui/Menu.jsx';
 import { DialogHost } from './ui/Dialog.jsx';
 import { detectPlatform, ResizeEdges, setShellPlatform } from './ui/TitleBar.jsx';
-import { setVaultIconChoices } from './ui/VaultIcon.jsx';
+import { useLook } from './ui/look.js';
 
 const errorText = (error) => String(error?.message || error);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,17 +46,6 @@ function createScratchChannel() {
   };
 }
 
-function useSystemDark() {
-  const query = useMemo(() => window.matchMedia('(prefers-color-scheme: dark)'), []);
-  const [dark, setDark] = useState(query.matches);
-  useEffect(() => {
-    const onChange = () => setDark(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, [query]);
-  return dark;
-}
-
 export default function App() {
   const [settings, setSettings] = useState(null);
   const [vaultInfo, setVaultInfo] = useState(null); // { vaults, last, default_path }
@@ -71,7 +60,7 @@ export default function App() {
   const [pendingSettings, setPendingSettings] = useState(null);
   const flushRef = useRef(null);
   const scratch = useMemo(createScratchChannel, []);
-  const systemDark = useSystemDark();
+  useLook(settings);
 
   const update = useCallback((patch) => {
     setSettings((previous) => {
@@ -91,7 +80,11 @@ export default function App() {
   useEffect(() => {
     (async () => {
       const [loaded, info, launch] = await Promise.all([
-        loadSettings(),
+        // The first layout takes over the files column's width from the settings.
+        loadSettings().then(async (stored) => {
+          await interfaceStore.load(legacyColumn);
+          return stored;
+        }),
         backend.listVaults().catch((error) => {
           toast(`Couldn’t read the vault list: ${errorText(error)}`, { tone: 'error' });
           return { vaults: [], last: null, default_path: '' };
@@ -122,16 +115,6 @@ export default function App() {
       }
     })();
   }, []);
-
-  // Theme and settings onto the document.
-  useEffect(() => {
-    if (!settings) return;
-    applyTheme(resolveTheme(settings.theme, settings.customThemes, systemDark), settings.accent);
-    applySettings(settings);
-    const vim = settings.vimKeys ? 'on' : 'off';
-    if (document.documentElement.dataset.vim !== vim) document.documentElement.dataset.vim = vim;
-    setVaultIconChoices(settings.vaultIcons);
-  }, [settings, systemDark]);
 
   // Two frames on, the first one has been drawn.
   const booted = Boolean(settings);
@@ -176,7 +159,7 @@ export default function App() {
     let alive = true;
     const flush = async () => {
       try {
-        await flushRef.current?.();
+        await Promise.all([flushRef.current?.(), interfaceStore.flush()]);
       } catch (error) {
         console.error('[close] saving failed:', error);
       }
@@ -314,7 +297,7 @@ export default function App() {
                   update={update}
                   app={app}
                   platform={platform}
-                  active={incoming}
+                  foreground={incoming}
                   scratchMode={scratchMode && incoming}
                   onExitScratch={() => setScratchMode(false)}
                   onReady={() => onWorkspaceReady(item.id)}

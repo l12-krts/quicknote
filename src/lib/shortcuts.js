@@ -172,6 +172,7 @@ export const COMMANDS = [
   { id: 'graph', label: 'Graph', group: 'General', key: 'Mod-g' },
   { id: 'outline', label: 'Outline', group: 'General', key: 'Mod-Shift-o' },
   { id: 'settings', label: 'Settings', group: 'General', key: 'Mod-Comma' },
+  { id: 'customize', label: 'Customize', group: 'General', key: 'Mod-Shift-Comma' },
   { id: 'newTab', label: 'New note in a new tab', group: 'Tabs And Panels', key: 'Mod-t' },
   { id: 'closeTab', label: 'Close tab', group: 'Tabs And Panels', key: 'Mod-w' },
   { id: 'splitRight', label: 'Split right', group: 'Tabs And Panels', key: 'Mod-Shift-Backslash' },

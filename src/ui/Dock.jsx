@@ -1,20 +1,24 @@
-// The dock: notes, outline, linked mentions and the graph are panels that
-// can be tabbed, split, dragged to another place, floated over the window and
-// docked again (the files column beside it is fixed, see Workspace.jsx).
+// The dock: notes, outline, linked mentions, the graph, settings and the
+// user's own windows are panels that can be tabbed, split, dragged to another
+// place, floated over the window and docked again (the shell around it is
+// drawn from the layout, see custom/Shell.jsx).
 // Built on dockview; the workspace owns the dock's API and decides what
 // opens where, this file renders the panels, their tabs and the group
 // headers.
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DockviewReact } from 'dockview-react';
 import NoteView from './NoteView.jsx';
 import GraphView from './GraphView.jsx';
+import { Mentions, Outline } from './NotePanels.jsx';
 import { showMenu } from './Menu.jsx';
+import SettingsTab from './Settings.jsx';
 import { useProximity } from './proximity.js';
-import { outlineOf, TOOL_PANELS } from '../lib/layout.js';
-import { plainText } from '../lib/search.js';
-import { extractLinks } from '../lib/wikiLinks.js';
+import { Canvas, EditableContext } from '../custom/pieces.jsx';
+import { pieceIcon } from '../custom/pieceIcons.js';
+import { useInterface } from '../state/interfaceStore.js';
+import { TOOL_PANELS } from '../lib/layout.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
-import { IconClose, IconDock, IconFloat, IconGraph, IconLink, IconMaximizePanel, IconMore, IconNewNote, IconNote, IconOutline, IconRestore, IconScratch, IconSearch, IconSplit, IconSplitDown } from './icons.js';
+import { IconClose, IconDock, IconFloat, IconGraph, IconLink, IconMaximizePanel, IconMore, IconNewNote, IconNote, IconOutline, IconRestore, IconScratch, IconSearch, IconSettings, IconCustomize, IconPopOut, IconSplit, IconSplitDown, IconWindow } from './icons.js';
 
 // What the panels need from the workspace (see Workspace.jsx).
 export const DockContext = createContext(null);
@@ -31,7 +35,7 @@ export const isNotePanel = (panel) => Boolean(panel?.id?.startsWith('note-'));
 // Panels render in overlays that dockview moves over their group a frame
 // after each layout. This puts the visible ones over their group now, as
 // dockview is about to, so the dock can be measured in the frame it was
-// laid out (see slideFiles in Workspace.jsx).
+// laid out (see ui/columns.js).
 export function placeOverlays(api) {
   const places = [];
   for (const panel of api?.panels || []) {
@@ -75,6 +79,7 @@ function NotePanel({ params, api }) {
       store={ws.store}
       settings={ws.settings}
       context={ws.editorContext}
+      parts={ws.parts}
       onDocChange={ws.onDocChange}
       onRename={(title) => ws.actions.renameNote(note.id, title)}
       onOpen={(id, options) => ws.actions.open(id, { focus: true, ...options })}
@@ -90,82 +95,38 @@ function GraphPanel() {
 
 function OutlinePanel() {
   const ws = useWorkspace();
-  const note = ws.activeId ? ws.store.get(ws.activeId) : null;
-  const items = useMemo(() => outlineOf(note?.content), [note?.content]);
-  if (!note)
-    return (
-      <div className="dock-empty">
-        <p>Open a note to see its outline.</p>
-      </div>
-    );
-  if (!items.length)
-    return (
-      <div className="dock-empty">
-        <p>No headings in “{note.title}”.</p>
-      </div>
-    );
-  const top = Math.min(...items.map((item) => item.level));
-  return (
-    <nav className="tool-panel outline" aria-label="Outline">
-      {items.map((item) => (
-        <button key={`${item.line}:${item.text}`} type="button" className="outline-item" style={{ '--depth': item.level - top }} onClick={() => ws.actions.jumpToLine(item.line)}>
-          {item.text}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-function linkContext(source, isTarget) {
-  for (const link of extractLinks(source.content)) {
-    if (!link.target || !isTarget(link.target)) continue;
-    const start = source.content.lastIndexOf('\n', link.from - 1) + 1;
-    let end = source.content.indexOf('\n', link.to);
-    if (end === -1) end = source.content.length;
-    const text = plainText(source.content.slice(start, end)).trim();
-    return text.length > 140 ? `${text.slice(0, 140)}…` : text;
-  }
-  return '';
+  return <Outline store={ws.store} activeId={ws.activeId} actions={ws.actions} />;
 }
 
 function BacklinksPanel() {
   const ws = useWorkspace();
-  const note = ws.activeId ? ws.store.get(ws.activeId) : null;
-  if (!note)
-    return (
-      <div className="dock-empty">
-        <p>Open a note to see what links to it.</p>
-      </div>
-    );
-  const links = ws.store.backlinks(note.id);
-  if (!links.length)
-    return (
-      <div className="dock-empty">
-        <p>No notes link to “{note.title}” yet.</p>
-      </div>
-    );
-  const isTarget = (target) => ws.store.resolve(target)?.id === note.id;
+  return <Mentions store={ws.store} activeId={ws.activeId} actions={ws.actions} />;
+}
+
+// The settings, as a tab like a note.
+const SettingsPanel = ({ params }) => <SettingsTab section={params.section} at={params.at} />;
+
+// One of the user's windows. Its pieces are arranged in Customize mode.
+function CanvasPanel({ params, api }) {
+  const ws = useWorkspace();
+  const doc = useInterface((iface) => iface.doc('window', params.windowId));
+  useEffect(() => {
+    if (doc && api.title !== doc.name) api.setTitle(doc.name);
+  }, [doc?.name]);
+  if (!doc) return <div className="dock-empty"><p>This window was deleted.</p></div>;
+  const empty = !doc.zones.canvas.length;
   return (
-    <ul className="tool-panel backlinks-panel">
-      {links.map((source) => (
-        <li key={source.id}>
-          <button
-            type="button"
-            className="backlink"
-            onClick={(event) =>
-              ws.actions.open(source.id, {
-                focus: true,
-                where: event.ctrlKey || event.metaKey ? 'tab' : undefined
-              })
-            }
-            onAuxClick={(event) => event.button === 1 && ws.actions.open(source.id, { where: 'tab' })}
-          >
-            <span className="backlink-title">{source.title}</span>
-            <span className="backlink-context">{linkContext(source, isTarget)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="canvas-panel">
+      <EditableContext.Provider value={false}>
+        <Canvas doc={doc} className="is-window" />
+      </EditableContext.Provider>
+      {empty && (
+        <div className="dock-empty">
+          <p>Nothing here yet.</p>
+          <button type="button" className="button" onClick={() => ws.actions.customize({ kind: 'window', id: doc.id })}><IconCustomize /> Customize</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -178,7 +139,9 @@ const components = {
   files: LegacyPanel,
   graph: GraphPanel,
   outline: OutlinePanel,
-  backlinks: BacklinksPanel
+  backlinks: BacklinksPanel,
+  settings: SettingsPanel,
+  canvas: CanvasPanel
 };
 
 // ---- Tabs and group headers ------------------------------------------------------
@@ -274,7 +237,9 @@ function Tab({ api, params }) {
     };
   }, [api]);
   const note = params?.noteId ? ws.store.get(params.noteId) : null;
-  const Icon = TOOL_ICONS[api.id] || (note?.scratch ? IconScratch : IconNote);
+  const canvasIcon = useInterface((iface) => (params?.windowId ? iface.doc('window', params.windowId)?.icon : null));
+  const Icon = TOOL_ICONS[api.id]
+    || (api.id.startsWith('settings-') ? IconSettings : params?.windowId ? pieceIcon(canvasIcon, IconWindow) : note?.scratch ? IconScratch : IconNote);
   const close = () => ws.actions.closePanel(api.id);
   return (
     <div
@@ -409,22 +374,29 @@ function HeaderActions({ group, containerApi, activePanel }) {
   const actionsRef = useRef(null);
   useTabFit(group);
   useProximity(actionsRef, 40);
-  const windowEnd = edges.top && edges.right;
+  const atEnd = edges.top && edges.right;
+  const windowEnd = atEnd && ws.corner;
   useEffect(() => {
-    if (windowEnd) ws.reportEnd?.(edges.size);
-  }, [windowEnd, edges.size]);
+    if (atEnd) ws.reportEnd?.(edges.size);
+  }, [atEnd, edges.size]);
   useEvent((bump) => [group.api.onDidLocationChange(bump), group.api.onDidActivePanelChange(bump), containerApi.onDidMaximizedGroupChange?.(bump)], [group, containerApi]);
   const floating = group.api.location.type === 'floating';
   const maximized = group.api.isMaximized();
   const current = group.activePanel || activePanel;
   const note = isNotePanel(current);
+  const canvas = current?.id.startsWith('canvas-') ? current.params?.windowId : null;
   // Narrow groups fold their buttons into one menu, so the tabs keep the
   // room; the top-right one (which also carries search and the window
   // controls) folds sooner.
   const folded = edges.size <= (windowEnd ? 2 : 0);
   const items = [
     // The narrowest top-right bar has no room for search either.
-    windowEnd && edges.size === 0 && { label: 'Search', icon: IconSearch, shortcut: keyLabel(SHORTCUTS.palette), run: () => ws.chrome.onSearch() },
+    windowEnd && edges.size === 0 && ws.hasSearch && { label: 'Search', icon: IconSearch, shortcut: keyLabel(SHORTCUTS.palette), run: () => ws.actions.openPalette() },
+    canvas && { label: 'Customize', icon: IconCustomize, run: () => ws.actions.customize({ kind: 'window', id: canvas }) },
+    canvas && { label: 'Open in its own window', icon: IconPopOut, run: () => {
+      ws.actions.openWindow(canvas, 'desktop');
+      ws.actions.closePanel(current.id);
+    } },
     note && !floating && { label: 'Split right', icon: IconSplit, run: () => ws.actions.split(current.id, 'right') },
     folded && note && !floating && { label: 'Split down', icon: IconSplitDown, run: () => ws.actions.split(current.id, 'below') },
     { label: floating ? 'Dock' : 'Float', icon: floating ? IconDock : IconFloat, run: () => (floating ? ws.actions.dockGroup(group) : ws.actions.floatGroup(group)) },

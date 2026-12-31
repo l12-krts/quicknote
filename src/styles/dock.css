@@ -321,21 +321,9 @@
 
 /* ---- The window's top bar, carried by the top tab bars --------------------------- */
 
-.window-start {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: 100%;
-  padding: 0 var(--sp-2);
-}
-/* On macOS the traffic lights lead, the files toggle follows. */
-.window-start .window-controls.is-mac {
-  padding-right: var(--sp-2);
-}
-
-/* Room for those fixed controls at the start of the top-left tab bar: what
-   the files column doesn't cover of them (--start-gap, set as the column
-   slides). The top-left group is the one no earlier visible view precedes
+/* Room for the fixed top-left controls (.shell-start) at the start of the
+   top-left tab bar: what the left column doesn't cover of them (--start-gap,
+   set as the column slides). The top-left group is the one no earlier visible view precedes
    at any level of the grid; a maximized group counts too, its hidden
    siblings don't. */
 .dock-start-inset {
@@ -348,8 +336,8 @@
   width: var(--start-gap, 0px);
 }
 
-/* And at the end of the top-right tab bar, room for search and the window
-   controls (.shell-end, fixed at the window's top-right corner). The
+/* And at the end of the top-right tab bar, room for .shell-end (search and
+   the window controls) at the window's top-right corner. The
    top-right group is the last visible view of every row it's in and the
    first of every column. */
 .dock-end-inset {
@@ -359,7 +347,7 @@
 }
 .dockview-theme-qn .dv-grid-view .dv-groupview:not(.dv-horizontal > .dv-view-container > .dv-view:has(~ .dv-view.visible) *):not(.dv-vertical > .dv-view-container > .dv-view.visible ~ .dv-view *):not(.dv-resize-container *) .dock-end-inset,
 .dock-end-inset.is-bare {
-  width: var(--end-w, 0px);
+  width: var(--end-gap, 0px);
 }
 
 /* Squeezed tab bars (Dock.jsx, useTabFit): titles first. */
@@ -375,22 +363,6 @@
 }
 .is-squeezed .dv-tab:not(:hover):not(.dv-active-tab) .dock-tab-close {
   display: none;
-}
-.window-end {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  height: 100%;
-  padding-left: var(--sp-2);
-}
-:root[data-platform="macos"] .window-end {
-  padding-right: var(--sp-2);
-}
-.window-end .search-trigger {
-  width: 200px;
-}
-.window-end .window-controls {
-  margin-left: var(--sp-1);
 }
 .dock-header-end {
   display: flex;
@@ -416,4 +388,17 @@
 /* A note fills its panel, so its status line sits at the bottom. */
 .dockview-theme-qn .note-view {
   height: 100%;
+}
+
+/* One of the user's windows as a panel. */
+.canvas-panel {
+  position: relative;
+  height: 100%;
+  overflow: auto;
+}
+.canvas-panel .dock-empty {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  gap: var(--sp-3);
 }

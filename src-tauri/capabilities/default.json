@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window. File access goes only through the app's own vault commands (src/vault.rs), which keep every path inside a vault the user picked.",
-  "windows": ["main"],
+  "description": "Capability for the main window and the user's own windows. File access goes only through the app's own vault commands (src/vault.rs), which keep every path inside a vault the user picked.",
+  "windows": ["main", "canvas-*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

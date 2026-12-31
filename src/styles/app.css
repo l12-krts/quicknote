@@ -10,16 +10,23 @@
   background: var(--bg);
 }
 
-/* The window: the files column at the left, the dock beside it. The files
-   toggle and back/forward (.shell-start) stay put at the top-left corner,
-   over whichever bar is under them. */
+/* The window (custom/Shell.jsx): the top bar, then the side columns around
+   the dock, the bottom bar, and what floats over it all. */
 .app {
   position: relative;
   display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
-  /* What shows where the files column opens before it has slid in: the
-     top bar, then the page. */
+  background: var(--bg);
+}
+.app-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* What shows where a column opens before it has slid in: the top bar,
+     then the page. */
   background:
     linear-gradient(var(--line), var(--line)) 0 calc(var(--titlebar-h) - 1px) / 100% 1px no-repeat,
     linear-gradient(var(--surface), var(--surface)) 0 0 / 100% var(--titlebar-h) no-repeat,
@@ -29,6 +36,7 @@
   position: relative;
   display: flex;
   flex: 1;
+  order: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -53,12 +61,21 @@
   pointer-events: none;
 }
 
+/* The top bar. Without a row of its own its two ends stay put at the
+   window's corners, over whichever bars are under them (the dock's top tab
+   bars, a column's), and its middle isn't there. */
+.shell-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 20;
+  height: 0;
+}
 .shell-start,
 .shell-end {
   position: absolute;
   top: 0;
-  z-index: 20;
   display: flex;
+  align-items: center;
   height: var(--titlebar-h);
   background: var(--surface);
   box-shadow: inset 0 -1px 0 var(--line);
@@ -69,12 +86,103 @@
 .shell-end {
   right: 0;
 }
+.shell-start .zone,
+.shell-center .zone,
+.shell-end .zone {
+  gap: var(--sp-1);
+  height: 100%;
+}
+.shell-start .zone:not(:empty) {
+  padding: 0 var(--sp-2);
+}
+.shell-end .zone:not(:empty) {
+  padding: 0 var(--sp-2);
+}
+/* On macOS the traffic lights lead, the files toggle follows. */
+.shell-start .window-controls.is-mac {
+  margin-left: var(--sp-2);
+  padding-right: var(--sp-1);
+}
+.shell-end .zone:not(:empty) + .window-controls {
+  margin-left: var(--sp-1);
+}
+.shell-end .search-trigger {
+  width: 200px;
+}
+.shell-center {
+  display: none;
+}
+.has-own-bar > .shell-top {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  flex: none;
+  height: var(--titlebar-h);
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.has-own-bar > .shell-top > * {
+  position: static;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  box-shadow: none;
+}
+.has-own-bar > .shell-top > .shell-end {
+  justify-content: flex-end;
+}
+.has-own-bar > .app-body {
+  background: var(--bg);
+}
 
-/* The files column. Its width is set by Workspace.jsx; the content keeps
-   the open width and stays pinned to the column's right edge. Closed, it
-   takes no room and waits off the left edge; it slides in and out with a
-   transform (slideFiles), over the dock while the dock's page glides along. */
-.files-column {
+/* The bottom bar. */
+.shell-bottom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  flex: none;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.shell-bottom.is-empty {
+  display: none;
+}
+.shell-bottom .zone {
+  gap: var(--sp-3);
+}
+.shell-bottom .zone.is-bottomEnd {
+  justify-content: flex-end;
+}
+.shell-bottom .icon-button {
+  width: 22px;
+  height: 22px;
+}
+.shell-bottom .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What floats over the window, under menus and dialogs. */
+.shell-float {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.shell-float > .piece {
+  pointer-events: auto;
+}
+
+/* The side columns. Their width is set by ui/columns.js; the content keeps
+   the open width and stays pinned to the edge at the dock. Closed, a column
+   takes no room and waits off the window's side; it slides in and out with a
+   transform, over the dock while the dock's page glides along. */
+.side-column {
   position: relative;
   flex: none;
   width: var(--files-w, 264px);
@@ -83,30 +191,40 @@
   background: var(--surface);
   box-shadow: inset -1px 0 0 var(--line);
 }
-.files-column.is-closed {
+.side-column.is-right {
+  order: 2;
+  box-shadow: inset 1px 0 0 var(--line);
+}
+.side-column.is-closed {
   position: absolute;
   top: 0;
   bottom: 0;
+}
+.side-column.is-left.is-closed {
   left: 0;
   transform: translateX(-100%);
 }
-.files-column.is-closed:not(.is-sliding) {
+.side-column.is-right.is-closed {
+  right: 0;
+  transform: translateX(100%);
+}
+.side-column.is-closed:not(.is-sliding) {
   visibility: hidden;
 }
-.files-column.is-sliding {
+.side-column.is-sliding {
   z-index: 10;
   will-change: transform;
 }
 /* On the way, a tab strip comes from where the dock's edge is now (under
    the column), and a page glides a little past its scroller's edge.
    (Dockview sets a group's overflow inline.) */
-.files-column.is-sliding ~ .main :is(.dv-groupview, .dv-view, .dv-split-view-container) {
+.side-column.is-sliding ~ .main :is(.dv-groupview, .dv-view, .dv-split-view-container) {
   overflow: visible !important;
 }
-.files-column.is-sliding ~ .main .note-scroll {
+.side-column.is-sliding ~ .main .note-scroll {
   overflow-x: hidden;
 }
-.files-column-inner {
+.side-column-inner {
   position: absolute;
   top: 0;
   right: 0;
@@ -115,19 +233,26 @@
   flex-direction: column;
   width: var(--files-w, 264px);
 }
-.files-column-bar {
+.side-column.is-right .side-column-inner {
+  right: auto;
+  left: 0;
+}
+.side-column-bar {
   flex: none;
   height: var(--titlebar-h);
   box-shadow: inset 0 -1px 0 var(--line);
 }
-.files-column .sidebar {
+.has-own-bar .side-column-bar {
+  display: none;
+}
+.side-column .sidebar {
   flex: 1;
   min-width: 0;
   min-height: 0;
   height: auto;
   background: transparent;
 }
-.files-sash {
+.side-sash {
   position: absolute;
   top: 0;
   right: 0;
@@ -137,32 +262,37 @@
   cursor: col-resize;
   touch-action: none;
 }
-.files-sash::after {
+.side-column.is-right .side-sash {
+  right: auto;
+  left: 0;
+}
+.side-sash::after {
   content: "";
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0 0 0 auto;
   width: 2px;
   background: var(--accent-line);
   opacity: 0;
   transition: opacity var(--dur-fast) ease;
 }
-.files-sash:hover::after {
+.side-column.is-right .side-sash::after {
+  inset: 0 auto 0 0;
+}
+.side-sash:hover::after {
   opacity: 1;
   transition-delay: 300ms;
 }
-.files-column.is-resizing .files-sash::after {
+.side-column.is-resizing .side-sash::after {
   opacity: 1;
   transition-delay: 0s;
 }
-.files-column.is-resizing,
-.files-column.is-resizing ~ .main {
+.side-column.is-resizing,
+.side-column.is-resizing ~ .main {
   cursor: col-resize;
   user-select: none;
 }
-.files-column.is-sliding .files-sash,
-.files-column.is-closed .files-sash {
+.side-column.is-sliding .side-sash,
+.side-column.is-closed .side-sash {
   display: none;
 }
 
@@ -221,15 +351,6 @@
   background: var(--surface);
   position: relative;
   z-index: 10;
-}
-.titlebar-left {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex: none;
-  min-width: 112px;
-  height: 100%;
-  padding-right: var(--sp-2);
 }
 .titlebar-spacer {
   flex: 1;
@@ -1683,7 +1804,230 @@ mark {
 
 /* ---- Settings ------------------------------------------------------------------- */
 
-/* The panel and its shadow are separate layers in the same grid cell, and
+/* Settings is a tab of the dock (ui/Settings.jsx). It can be split off to any
+   width, so what fits goes by the tab's own size. */
+.settings-tab {
+  display: flex;
+  height: 100%;
+  background: var(--bg);
+  container: settings / inline-size;
+  contain: layout paint;
+}
+.settings-page {
+  width: min(680px, 100%);
+  margin: 0 auto;
+}
+.settings-title {
+  margin: 0 0 var(--sp-4);
+  padding-top: var(--sp-8);
+  font-size: var(--fs-2xl);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.settings-title + .settings-heading,
+.settings-title + .settings-heading-row .settings-heading {
+  margin-top: 0;
+}
+@container settings (max-width: 720px) {
+  .settings-tab > .settings-nav {
+    width: auto;
+  }
+  .settings-tab > .settings-nav .settings-nav-item span {
+    display: none;
+  }
+  .settings-tab .settings-scroll {
+    padding: 0 var(--sp-5) var(--sp-6);
+  }
+}
+@container settings (max-width: 520px) {
+  .settings-tab .settings-row {
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-4);
+  }
+  .settings-tab .settings-row-control {
+    max-width: 100%;
+  }
+  .settings-tab .accent-list {
+    flex-wrap: wrap;
+  }
+}
+
+/* The way into Customize mode. */
+.customize-button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  padding: var(--sp-4);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-xl);
+  background: var(--accent-bg);
+  text-align: left;
+  transition: background-color var(--dur-fast) ease, transform 160ms var(--ease-out);
+}
+.customize-button:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.customize-button:active {
+  transform: scale(0.99);
+}
+.customize-button-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-lg);
+  background: var(--accent);
+  color: color-mix(in srgb, var(--bg) 92%, black);
+}
+.customize-button-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.customize-button-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.customize-button-text strong {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.customize-button-text span {
+  color: var(--text-soft);
+}
+
+/* The theme's ten colors (ui/ThemeEditor.jsx). */
+.theme-edit {
+  margin: var(--sp-3) 0 var(--sp-1);
+}
+.theme-editor {
+  margin: var(--sp-3) 0 var(--sp-1);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.theme-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: var(--sp-3);
+}
+.theme-editor-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.theme-editor-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+}
+.theme-editor-color {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 28px;
+}
+.theme-editor-hint {
+  margin-left: auto;
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+.range-value.is-word {
+  min-width: 72px;
+}
+
+.color-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+  transition: transform 160ms var(--ease-out);
+}
+.color-button:active {
+  transform: scale(0.94);
+}
+.color-button:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent), var(--focus-ring);
+}
+.color-button.is-empty {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px), var(--danger) calc(50% + 1px), transparent calc(50% + 1px));
+}
+.color-panel {
+  position: fixed;
+  z-index: 190;
+  display: grid;
+  gap: var(--sp-3);
+  width: 232px;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--elevated);
+  box-shadow: var(--shadow-lg);
+  animation: qn-modal-in 140ms var(--ease-out);
+}
+.color-panel:focus {
+  box-shadow: var(--shadow-lg);
+}
+.color-field,
+.color-hue {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+}
+.color-field {
+  height: 140px;
+  border-radius: var(--r-md);
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--hue);
+}
+.color-hue {
+  height: 12px;
+  margin: 2px 0;
+  border-radius: 999px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.color-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.color-hex {
+  height: 28px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.color-themed {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+.color-swatch {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+.color-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--elevated), 0 0 0 3.5px var(--accent);
+}
+
+/* The panel of the conflict resolver, over the window. The panel and its shadow are separate layers in the same grid cell, and
    the shadow is a picture of --shadow-lg (src/assets/panel-shadow.png, cut
    in nine): WebKitGTK blurs a box-shadow again whenever anything over it
    repaints, which made Settings crawl, while a picture costs next to

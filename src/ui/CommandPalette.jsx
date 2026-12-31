@@ -70,9 +70,9 @@ function Preview({ item }) {
   );
 }
 
-export default function CommandPalette({ initialPages, buildGroups, onClose, vimKeys }) {
+export default function CommandPalette({ initialPages, initialQuery = '', buildGroups, onClose, vimKeys }) {
   const [pages, setPages] = useState(initialPages || []);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState('');
   const [showHints] = useState(() => !paletteUsed());
   const inputRef = useRef(null);

@@ -63,6 +63,12 @@ export function plainText(content) {
     .replace(/\$\$/g, '');
 }
 
+export function countWords(content) {
+  const plain = plainText(content);
+  const words = plain.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu);
+  return { words: words ? words.length : 0, chars: plain.replace(/\s/g, '').length };
+}
+
 // A short excerpt of `text` around its first match of all `terms`, as
 // { text, ranges } (ranges are [from, to) inside text), or null.
 export function snippetFor(text, terms, radius = 60) {

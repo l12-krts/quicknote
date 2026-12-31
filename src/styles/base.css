@@ -133,9 +133,10 @@
   --danger-bg: color-mix(in srgb, var(--danger) 14%, transparent);
   --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
   --elevated: color-mix(in srgb, var(--surface) 82%, var(--surface-2));
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.18);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.22), 0 1px 3px rgb(0 0 0 / 0.18);
-  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.38), 0 2px 8px rgb(0 0 0 / 0.24);
+  --shadow-strength: 1;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / calc(0.18 * var(--shadow-strength)));
+  --shadow-md: 0 4px 12px rgb(0 0 0 / calc(0.22 * var(--shadow-strength))), 0 1px 3px rgb(0 0 0 / calc(0.18 * var(--shadow-strength)));
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / calc(0.38 * var(--shadow-strength))), 0 2px 8px rgb(0 0 0 / calc(0.24 * var(--shadow-strength)));
 
   /* Code highlighting */
   --syn-keyword: color-mix(in srgb, #c792ea 80%, var(--text));
@@ -156,9 +157,9 @@
   --selection: color-mix(in srgb, var(--accent) 20%, transparent);
   --accent-bg: color-mix(in srgb, var(--accent) 10%, transparent);
   --elevated: var(--bg);
-  --shadow-sm: 0 1px 2px rgb(15 15 20 / 0.06);
-  --shadow-md: 0 4px 12px rgb(15 15 20 / 0.08), 0 1px 3px rgb(15 15 20 / 0.06);
-  --shadow-lg: 0 16px 48px rgb(15 15 20 / 0.14), 0 2px 8px rgb(15 15 20 / 0.08);
+  --shadow-sm: 0 1px 2px rgb(15 15 20 / calc(0.06 * var(--shadow-strength)));
+  --shadow-md: 0 4px 12px rgb(15 15 20 / calc(0.08 * var(--shadow-strength))), 0 1px 3px rgb(15 15 20 / calc(0.06 * var(--shadow-strength)));
+  --shadow-lg: 0 16px 48px rgb(15 15 20 / calc(0.14 * var(--shadow-strength))), 0 2px 8px rgb(15 15 20 / calc(0.08 * var(--shadow-strength)));
   --syn-keyword: #8839c4;
   --syn-string: #2f7d32;
   --syn-number: #b5590f;

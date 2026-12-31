@@ -4,7 +4,7 @@
 import React, { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor from '../editor/Editor.jsx';
 import NoteHandles from './NoteHandles.jsx';
-import { plainText } from '../lib/search.js';
+import { countWords, plainText } from '../lib/search.js';
 import { styleNotePage } from '../lib/settings.js';
 import { extractLinks } from '../lib/wikiLinks.js';
 import { IconChevronRight, IconScratch } from './icons.js';
@@ -114,14 +114,8 @@ function Backlinks({ note, store, onOpen }) {
   );
 }
 
-function countWords(text) {
-  const plain = plainText(text);
-  const words = plain.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu);
-  return { words: words ? words.length : 0, chars: plain.replace(/\s/g, '').length };
-}
-
 // Follows the saves on its own: a save changes nothing else on screen.
-function SaveState({ store, scratch, onKeep }) {
+export function SaveState({ store, scratch = false, onKeep }) {
   const saveState = useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.saveState);
   if (scratch) {
     return (
@@ -136,7 +130,11 @@ function SaveState({ store, scratch, onKeep }) {
   return <span className="status-item is-quiet">Saved</span>;
 }
 
-const NoteView = forwardRef(function NoteView({ note, store, settings, context, onDocChange, onRename, onOpen, onKeepScratch }, ref) {
+// `parts`: which of them show ({ title, status, mentions, handles }, each on
+// unless it's false).
+const ALL_PARTS = {};
+
+const NoteView = forwardRef(function NoteView({ note, store, settings, context, parts = ALL_PARTS, onDocChange, onRename, onOpen, onKeepScratch }, ref) {
   const editorRef = useRef(null);
   const titleRef = useRef(null);
   const scrollRef = useRef(null);
@@ -170,30 +168,35 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
     <div className="note-view" ref={rootRef}>
       <div className="note-scroll" ref={scrollRef}>
         <article className="note-column" ref={pageRef}>
-          {note.scratch ? (
+          {parts.title === false ? null : note.scratch ? (
             <div className="note-title is-static">{note.title}</div>
           ) : (
             <TitleField key={note.id} note={note} onRename={onRename} titleRef={titleRef} onFocusEditor={(where) => editorRef.current?.focus(where)} />
           )}
           <Editor ref={editorRef} note={note} settings={settings} context={context} onDocChange={onDocChange} />
-          <Backlinks note={note} store={store} onOpen={onOpen} />
+          {parts.mentions !== false && <Backlinks note={note} store={store} onOpen={onOpen} />}
         </article>
       </div>
-      <NoteHandles
-        // A scratch note's name isn't a title.
-        title={note.scratch ? '' : note.title}
-        // The editor's text is ahead of the store's by up to a beat.
-        getContent={() => editorRef.current?.view?.state.doc.toString() ?? note.content}
-        getView={() => editorRef.current?.view ?? null}
-        rootRef={rootRef}
-      />
-      <footer className="status-bar">
-        <SaveState store={store} scratch={note.scratch} onKeep={onKeepScratch} />
-        <span className="status-spacer" />
-        <span className="status-item is-quiet">
-          {counts.words.toLocaleString()} {counts.words === 1 ? 'word' : 'words'} · {counts.chars.toLocaleString()} characters
-        </span>
-      </footer>
+      {parts.handles !== false && (
+        <NoteHandles
+          // A scratch note's name isn't a title.
+          title={note.scratch ? '' : note.title}
+          // The editor's text is ahead of the store's by up to a beat.
+          getContent={() => editorRef.current?.view?.state.doc.toString() ?? note.content}
+          getView={() => editorRef.current?.view ?? null}
+          rootRef={rootRef}
+        />
+      )}
+      {/* A scratchpad can only be kept from here. */}
+      {(parts.status !== false || note.scratch) && (
+        <footer className="status-bar">
+          <SaveState store={store} scratch={note.scratch} onKeep={onKeepScratch} />
+          <span className="status-spacer" />
+          <span className="status-item is-quiet">
+            {counts.words.toLocaleString()} {counts.words === 1 ? 'word' : 'words'} · {counts.chars.toLocaleString()} characters
+          </span>
+        </footer>
+      )}
     </div>
   );
 });

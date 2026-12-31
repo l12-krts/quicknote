@@ -15,6 +15,7 @@ import {
   noteFontStack,
   uiFontStack
 } from './fonts.js';
+import { DEFAULT_SHAPE, normalizeShape, shapeVars } from './shape.js';
 import { sanitizeOverrides, setShortcutOverrides } from './shortcuts.js';
 
 export const UI_FONT = uiFontStack(DEFAULT_UI_FONT);
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark',
   accent: null,
   customThemes: [],
+  shape: DEFAULT_SHAPE, // corners, density, lines and shadows (lib/shape.js)
   uiFont: DEFAULT_UI_FONT, // an id from lib/fonts.js
   editorFont: DEFAULT_NOTE_FONT,
   monoFont: DEFAULT_MONO_FONT,
@@ -46,10 +48,8 @@ export const DEFAULT_SETTINGS = {
   vaultIcons: {}, // vault id -> { kind: 'generated' | 'letter' | 'custom', file?, rev? }
   blockTrigger: ':', // the character that opens the block menu: ':' or '/'
   newNoteLocation: 'current', // 'current' folder or 'root'
+  dailyFolder: 'Journal', // where the calendar's daily notes go
   shortcuts: {}, // command id -> key spec (or null for none), over lib/shortcuts.js's defaults
-  // Layout
-  sidebarOpen: true,
-  sidebarWidth: 264,
   sort: 'modified' // 'modified' | 'created' | 'title'
 };
 
@@ -75,6 +75,7 @@ export function normalizeSettings(parsed) {
   settings.editorFont = fontOption(NOTE_FONTS, settings.editorFont, DEFAULT_NOTE_FONT);
   settings.monoFont = fontOption(MONO_FONTS, settings.monoFont, DEFAULT_MONO_FONT);
   if (!A_STYLES.includes(settings.aStyle)) settings.aStyle = DEFAULT_SETTINGS.aStyle;
+  settings.shape = normalizeShape(settings.shape);
   settings.shortcuts = sanitizeOverrides(settings.shortcuts);
   if (!Array.isArray(settings.customThemes)) settings.customThemes = [];
   if (!settings.vaultIcons || typeof settings.vaultIcons !== 'object' || Array.isArray(settings.vaultIcons)) settings.vaultIcons = {};
@@ -82,11 +83,17 @@ export function normalizeSettings(parsed) {
   return settings;
 }
 
+// The files column's state was a setting before layouts had columns; it is
+// carried over into the first layout (see defaultInterface).
+export let legacyColumn = {};
+
 export async function loadSettings() {
   let settings;
   try {
-    const raw = await backend.configRead('settings.json');
-    settings = normalizeSettings(raw ? JSON.parse(raw) : null);
+    const parsed = JSON.parse((await backend.configRead('settings.json')) || 'null');
+    const { sidebarOpen, sidebarWidth } = parsed?.settings || {};
+    legacyColumn = { sidebarOpen, sidebarWidth };
+    settings = normalizeSettings(parsed);
   } catch (error) {
     console.error('[Settings] Could not read settings:', error);
     settings = { ...DEFAULT_SETTINGS };
@@ -100,6 +107,7 @@ export function saveSettings(settings) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     backend.configWrite('settings.json', JSON.stringify({ version: 2, settings }, null, 2))
+      .then(() => backend.tellWindows?.({ kind: 'settings' }))
       .catch((error) => console.error('[Settings] Could not save settings:', error));
   }, 250);
 }
@@ -170,6 +178,13 @@ export function applySettings(settings) {
   setRootVar(root, '--font-ui', uiFontStack(settings.uiFont));
   setRootVar(root, '--font-mono', monoFontStack(settings.monoFont));
   setRootVar(root, '--font-features', fontFeatures(settings.aStyle));
+  for (const [name, value] of Object.entries(shapeVars(settings.shape))) {
+    if (value !== null) setRootVar(root, name, value);
+    else if (applied.has(name)) {
+      applied.delete(name);
+      root.style.removeProperty(name);
+    }
+  }
   setNoteVars({
     '--font-editor': editorFontFor(settings),
     '--editor-size': `${settings.fontSize}px`,

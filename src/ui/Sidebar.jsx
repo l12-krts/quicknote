@@ -9,7 +9,8 @@ import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
 import { showMenu } from './Menu.jsx';
 import Keys from './Keys.jsx';
 import { HighlightIndices, HighlightRanges } from './Highlight.jsx';
-import VaultIcon, { vaultIconComponent } from './VaultIcon.jsx';
+import VaultIcon from './VaultIcon.jsx';
+import { vaultMenuItems } from './vaultMenu.js';
 import SyncIndicator from './SyncIndicator.jsx';
 import {
   IconChevronRight,
@@ -23,7 +24,6 @@ import {
   IconNewFolder,
   IconNewNote,
   IconPin,
-  IconPlus,
   IconRename,
   IconSearch,
   IconSettings,
@@ -262,20 +262,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
   };
 
   const vaultMenu = (event) => {
-    showMenu(event.currentTarget.getBoundingClientRect(), [
-      { heading: 'Vaults' },
-      ...vaults.map((item) => ({
-        label: item.name,
-        icon: vaultIconComponent(item),
-        checked: item.id === vault.id,
-        disabled: item.exists === false,
-        run: () => item.id !== vault.id && actions.switchVault(item.id)
-      })),
-      'separator',
-      { label: 'Add vault…', icon: IconPlus, run: () => actions.addVault() },
-      { label: 'Manage vaults…', icon: IconSettings, run: () => actions.openSettings('vaults') },
-      { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }
-    ], { trigger: event.currentTarget, minWidth: event.currentTarget.getBoundingClientRect().width });
+    showMenu(event.currentTarget.getBoundingClientRect(), vaultMenuItems(vault, vaults, actions), { trigger: event.currentTarget, minWidth: event.currentTarget.getBoundingClientRect().width });
   };
 
   const newFolder = async (parent) => {

@@ -3,45 +3,13 @@
 // Run with `npm run test:e2e` (builds the server, needs Playwright).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { startServer, KEY } from '../sync/harness.mjs';
+import { startVite } from './vite.mjs';
 import { createClient } from '../../src/lib/sync/client.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SETTLE = 20000;
-
-function freePort() {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-async function startVite() {
-  const port = await freePort();
-  const child = spawn(process.execPath, [join(root, 'node_modules', 'vite', 'bin', 'vite.js'), '--port', String(port), '--strictPort'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-  await new Promise((resolve, reject) => {
-    let output = '';
-    const timer = setTimeout(() => reject(new Error(`Vite didn't start:\n${output}`)), 30000);
-    const onData = (chunk) => {
-      output += chunk;
-      if (output.includes(`localhost:${port}`)) {
-        clearTimeout(timer);
-        resolve();
-      }
-    };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-  });
-  return { url: `http://localhost:${port}/`, stop: () => child.kill() };
-}
 
 let server;
 let vite;
@@ -83,8 +51,8 @@ async function linkVault(page, vaultName, menuItem) {
 }
 
 async function closeSettings(page) {
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await page.locator('.settings').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Close Settings' }).click();
+  await page.locator('.settings-tab').waitFor({ state: 'detached' });
 }
 
 async function openNote(page, title) {
@@ -171,7 +139,7 @@ test('two devices set up sync in the interface and stay in step, offline include
   await b.page.getByRole('button', { name: 'Continue' }).click();
   await b.page.getByText('Sync your notes across devices').waitFor();
   await b.page.getByRole('button', { name: 'Set up sync' }).click();
-  await b.page.locator('.settings').waitFor();
+  await b.page.locator('.settings-tab').waitFor();
   await connect(b.page);
   await linkVault(b.page, 'Notes', 'Notes');
   await closeSettings(b.page);
