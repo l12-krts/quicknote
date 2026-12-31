@@ -223,7 +223,11 @@ final class QuicknoteUITests: XCTestCase {
     shoot("24 Sync, connecting")
     element("connect").tap()
     let upload = element("upload-vault")
-    wait(upload, "Couldn’t connect")
+    if !upload.waitForExistence(timeout: 20) {
+      let problem = element("connect-error")
+      XCTFail("Couldn’t connect: \(problem.exists ? problem.label : "no message")")
+      return
+    }
     upload.tap()
     let synced = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Synced'")).firstMatch
     XCTAssert(synced.waitForExistence(timeout: 30), "It didn’t sync")

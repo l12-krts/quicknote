@@ -109,7 +109,7 @@ struct SyncSettingsView: View {
       Text("Your server")
     } footer: {
       VStack(alignment: .leading, spacing: 8) {
-        if let connectError { Label(connectError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+        if let connectError { Label(connectError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityIdentifier("connect-error") }
         if let address = try? ServerAddress.normalize(url), ServerAddress.isUnencrypted(address) {
           Label("Plain http sends your notes and the key unencrypted. Use https, or a VPN like Tailscale.", systemImage: "lock.open.fill").foregroundStyle(.orange)
         }
