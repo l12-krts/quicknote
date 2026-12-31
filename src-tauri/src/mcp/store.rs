@@ -221,10 +221,10 @@ fn scan(dir: &VaultDir, folder: &str, recursive: bool) -> Result<Vec<Entry>> {
                 continue;
             }
             let path = join(folder, &name);
-            out.push(Entry { path, dir: meta.is_dir(), size: meta.len(), mtime: vault::mtime_of(&meta) });
+            out.push(Entry { path, dir: meta.is_dir(), size: meta.len(), mtime: vault::mtime_of(&meta), unreadable: false });
         }
     }
-    out.retain(|entry| !dir.is_unshared(&entry.path));
+    out.retain(|entry| !entry.unreadable && !dir.is_unshared(&entry.path));
     out.sort_by_key(|entry| entry.path.to_lowercase());
     Ok(out)
 }
@@ -253,7 +253,7 @@ pub fn all_notes(dir: &VaultDir) -> Vec<Entry> {
     if dir.root.is_dir() {
         vault::scan_dir(&dir.root, &dir.root, 0, &mut out);
     }
-    out.retain(|entry| !entry.dir && is_note_path(&entry.path) && !dir.is_unshared(&entry.path));
+    out.retain(|entry| !entry.dir && !entry.unreadable && is_note_path(&entry.path) && !dir.is_unshared(&entry.path));
     out
 }
 

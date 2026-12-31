@@ -11,6 +11,7 @@ import { useSync } from './useSync.js';
 import { Segmented, Switch } from './controls.jsx';
 import { confirmDialog } from './Dialog.jsx';
 import { showMenu } from './Menu.jsx';
+import { askHeldDeletes } from './heldDeletes.js';
 import VaultIcon from './VaultIcon.jsx';
 import {
   IconCheck,
@@ -206,6 +207,11 @@ function VaultRow({ vault, manager, current, onResolve, linkMenu }) {
       <div className="vault-item-actions">
         {link ? (
           <>
+            {status?.held && (
+              <button type="button" className="button button-ghost" onClick={() => askHeldDeletes(vault.id, status.held)}>
+                <IconWarning /> Review
+              </button>
+            )}
             {status?.conflicts > 0 && (
               <button type="button" className="button button-ghost" onClick={() => onResolve(vault.id)}>
                 <IconMerge /> Resolve

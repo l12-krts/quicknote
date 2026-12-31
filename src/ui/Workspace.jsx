@@ -26,6 +26,7 @@ import CommandPalette from './CommandPalette.jsx';
 import Settings from './Settings.jsx';
 import ConflictResolver from './ConflictResolver.jsx';
 import { syncManager } from '../lib/sync/manager.js';
+import { askHeldDeletes } from './heldDeletes.js';
 import { promptDialog } from './Dialog.jsx';
 import { createPaletteSource } from './paletteCommands.js';
 
@@ -356,6 +357,13 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     const detach = syncManager.attach(vault.id, store, async () => {
       flushPending();
       await store.flush();
+    }, flushPending);
+    const unlistenHeld = syncManager.onHeld((vaultId, held) => {
+      if (vaultId !== vault.id) return;
+      toast(`${held.count} of ${held.total} files are gone here. They’re kept on your other devices until you decide.`, {
+        duration: 15000,
+        action: { label: 'Review', run: () => askHeldDeletes(vaultId, held) }
+      });
     });
     const unlisten = syncManager.onConflict((vaultId, conflict) => {
       if (vaultId !== vault.id) return;
@@ -366,6 +374,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     });
     return () => {
       detach();
+      unlistenHeld();
       unlisten();
     };
   }, [store, loaded, scratchMode]);
@@ -1131,9 +1140,9 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     return {
       // The editor kept typing that clashed with a change from outside:
       // that change is kept (a sync conflict, or a note of its own).
-      keepOtherVersion(noteId, content) {
+      keepOtherVersion(noteId, content, base = '') {
         const note = s().get(noteId);
-        if (note) s().keepOtherVersion({ path: note.path, base: '', ours: '', theirs: encodeNoteFile(note, content) });
+        if (note) s().keepOtherVersion({ path: note.path, base: base ? encodeNoteFile(note, base) : '', ours: '', theirs: encodeNoteFile(note, content) });
       },
       openLink(target, options = {}) {
         const found = s().resolve(target);

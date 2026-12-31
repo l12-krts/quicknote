@@ -118,3 +118,24 @@ test('typing keeps the order and the links right without starting over', async (
   assert.ok(heard > 0);
   assert.equal(store.version, version);
 });
+
+test('a change on disk merged in by a save is shown', async () => {
+  const vault = { id: 'vsavemerge', name: 'SaveMerge', path: '/savemerge' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-s')}one\ntwo\nthree\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  store.updateContent('n-s', 'ONE\ntwo\nthree\n');
+  assert.equal(store.list[0].content, 'ONE\ntwo\nthree\n');
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-s')}one\ntwo\nthree\nfour\n`);
+  // What the window renders from: `list`, read again when `version` changes.
+  let { version } = store;
+  let shown = null;
+  store.subscribe(() => {
+    if (store.version === version) return;
+    version = store.version;
+    shown = store.list[0].content;
+  });
+  await store.flush();
+  assert.equal(shown, 'ONE\ntwo\nthree\nfour\n');
+  assert.match(await backend.readText(vault.id, 'Plan.md'), /ONE\ntwo\nthree\nfour\n$/);
+});

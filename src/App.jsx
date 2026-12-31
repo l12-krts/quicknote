@@ -181,8 +181,13 @@ export default function App() {
         console.error('[close] saving failed:', error);
       }
     };
+    // The last edits also go to the server, so the next device has them.
+    const flushAndSync = async () => {
+      await flush();
+      await syncManager.finish();
+    };
     backend.window?.onCloseRequested?.(async () => {
-      await Promise.race([flush(), wait(CLOSE_FLUSH_MS)]);
+      await Promise.race([flushAndSync(), wait(CLOSE_FLUSH_MS)]);
     })?.then?.((fn) => {
       if (alive) unlisten = fn;
       else fn?.();

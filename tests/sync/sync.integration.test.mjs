@@ -312,10 +312,11 @@ test('a server restart in the middle of a sync loses nothing', async () => {
   const b = await new Device('B', own, vaultId).init();
   cleanups.push(() => a.cleanup(), () => b.cleanup());
   for (let i = 0; i < 120; i += 1) await a.vault.put(`bulk/${i}.md`, note(`n-${i}`, `note ${i}\n`.repeat(200)));
-  const running = a.sync();
+  // Expected from the start: it may fail before the server is seen to exit.
+  const failed = assert.rejects(a.sync(), (error) => error instanceof SyncError);
   await new Promise((resolve) => setTimeout(resolve, 60));
   await own.stop();
-  await assert.rejects(running, (error) => error instanceof SyncError);
+  await failed;
   const restarted = await startServer({ dataDir: own.dataDir, port: own.port });
   cleanups.push(() => restarted.stop());
   await a.sync();

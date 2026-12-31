@@ -74,7 +74,7 @@ test('planner: a newer rev of the same content is adopted', () => {
   const actions = plan({
     base: { 'a.md': agreed('a.md', 'h1', 1) },
     local: { 'a.md': loc('a.md', 'h1') },
-    remote: { 'a.md': rec('A.md', 'h1', 7) }
+    remote: { 'a.md': rec('a.md', 'h1', 7) }
   });
   assert.deepEqual(actions.map((a) => [a.type, a.record.rev]), [['adopt', 7]]);
 });
@@ -163,11 +163,51 @@ test('planner: skipped files are left alone, never taken for deleted', () => {
   assert.deepEqual(plan(input), []);
 });
 
-test('planner: case-only differences are one file', () => {
-  const actions = plan({
-    base: { 'plan.md': agreed('Plan.md', 'h1', 1) },
-    local: { 'plan.md': loc('plan.md', 'h1') },
-    remote: { 'plan.md': rec('Plan.md', 'h1', 1) }
+test('planner: a change of letter case is one file, and reaches the other side', () => {
+  const input = (base, local, remote) => ({
+    base: { 'plan.md': agreed(base, 'h1', 1) },
+    local: { 'plan.md': loc(local, 'h1') },
+    remote: { 'plan.md': rec(remote, 'h1', 1) }
   });
-  assert.deepEqual(actions, []);
+  assert.deepEqual(plan(input('Plan.md', 'plan.md', 'Plan.md')).map((a) => [a.type, a.path]), [['upload', 'plan.md']]);
+  assert.deepEqual(plan(input('Plan.md', 'Plan.md', 'plan.md')).map((a) => [a.type, a.path]), [['respell-local', 'Plan.md']]);
+  // Folders spelled differently, and Unicode normalization, are left alone.
+  assert.deepEqual(plan({ base: { 'a/x.md': agreed('A/x.md', 'h1', 1) }, local: { 'a/x.md': loc('A/x.md', 'h1') }, remote: { 'a/x.md': rec('a/x.md', 'h1', 1) } }), []);
+  assert.deepEqual(plan({ base: { 'é.md': agreed('é.md', 'h1', 1) }, local: { 'é.md': loc('e\u0301.md', 'h1') }, remote: { 'é.md': rec('é.md', 'h1', 1) } }), []);
+});
+
+test('planner: a rename is one step on the other side', () => {
+  // Here: the same content at a new path (attachments too).
+  const here = {
+    base: { 'old.png': agreed('Old.png', 'h1', 1), 'gone.md': agreed('Gone.md', 'h2', 2) },
+    local: { 'b/new.png': loc('b/New.png', 'h1') },
+    remote: { 'old.png': rec('Old.png', 'h1', 1), 'gone.md': rec('Gone.md', 'h2', 2), 'b/new.png': tomb('b/New.png', 3) }
+  };
+  assert.deepEqual(plan(here).map((a) => [a.type, a.key, a.to, a.from, a.fromRev, a.base]), [
+    ['move-remote', 'old.png', 'b/new.png', 'Old.png', 1, 3],
+    ['delete-remote', 'gone.md', undefined, undefined, undefined, 2]
+  ]);
+  // There.
+  const there = {
+    base: { 'old.md': agreed('Old.md', 'h1', 1) },
+    local: { 'old.md': loc('Old.md', 'h1') },
+    remote: { 'new.md': rec('New.md', 'h1', 2), 'old.md': tomb('Old.md', 3) }
+  };
+  assert.deepEqual(plan(there).map((a) => [a.type, a.key, a.to, a.path]), [['move-local', 'old.md', 'new.md', 'Old.md']]);
+  // Renamed and edited before a sync: by note id.
+  const edited = { ...here, base: { 'old.md': agreed('Old.md', 'h1', 1) }, local: { 'new.md': loc('New.md', 'h5') }, remote: { 'old.md': rec('Old.md', 'h1', 1) } };
+  assert.deepEqual(idsNeeded(edited), { local: ['new.md'], remote: ['old.md'] });
+  assert.deepEqual(plan({ ...edited, ids: { local: { 'new.md': 'n' }, remote: { 'old.md': 'n' } } }).map((a) => a.type), ['move-remote']);
+});
+
+test('planner: renamed differently on both sides → one note, at the server’s name', () => {
+  const input = {
+    base: { 'old.md': agreed('Old.md', 'h1', 1) },
+    local: { 'mine.md': loc('Mine.md', 'h1') },
+    remote: { 'old.md': tomb('Old.md', 3), 'theirs.md': rec('Theirs.md', 'h1', 2) }
+  };
+  assert.deepEqual(idsNeeded(input), { local: ['mine.md'], remote: ['theirs.md'] });
+  const actions = plan({ ...input, ids: { local: { 'mine.md': 'n' }, remote: { 'theirs.md': 'n' } } });
+  assert.deepEqual(actions.map((a) => [a.type, a.key, a.to]), [['rename-both', 'mine.md', 'theirs.md'], ['adopt', 'old.md', undefined]]);
+  assert.deepEqual(actions[0].bases, ['h1']);
 });

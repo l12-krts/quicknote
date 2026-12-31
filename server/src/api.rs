@@ -4,14 +4,18 @@
 //   GET    /v1/info                            limits
 //   GET    /v1/vaults                          [vault]
 //   POST   /v1/vaults        {name}            vault
-//   GET    /v1/vaults/{id}/changes?since=N&wait=S   {seq, more, reset, changes: [record]}
-//   PUT    /v1/vaults/{id}/files?path=&base=&hash=[&reuse=1]   body: the file  → record | 409 {current}
+//   GET    /v1/vaults/{id}/changes?since=N&epoch=E&wait=S   {seq, epoch, more, reset, common, changes: [record]}
+//   PUT    /v1/vaults/{id}/files?path=&base=&hash=[&reuse=1][&from=&fromBase=]   body: the file
+//                                              → record (with `moved`, the tombstone at `from`) | 409 {current}
 //   DELETE /v1/vaults/{id}/files?path=&base=   → tombstone record | 409 {current}
+//   GET    /v1/vaults/{id}/versions?path=&since=N   {versions: [{rev, hash, device, updated}]}
 //   GET    /v1/blobs/{hash}                    file content
 //
 // Writes carry `base`, the rev of the record the client last saw for that
 // path (0 for none): anything else is refused with 409 and the current
-// record, so a client never overwrites a change it hasn't seen.
+// record, so a client never overwrites a change it hasn't seen. A rename is
+// one write (`from`, the old path, at rev `fromBase`): both paths change or
+// neither does.
 //
 // Every request but /v1/health needs `Authorization: Bearer <key>`. CORS
 // allows any origin without credentials (the key is a header, never a
@@ -36,12 +40,13 @@ use tokio::sync::watch;
 
 use crate::auth::{keys_match, FailureLimiter};
 use crate::paths::{clean_name, path_key, valid_device, valid_hash, valid_id, validate_path};
-use crate::store::{random_hex, Change, Outcome, Store};
+use crate::store::{random_hex, Change, Outcome, Source, Store};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 // The longest a changes request may wait for something to happen.
 pub const MAX_WAIT_SECS: u64 = 25;
 const PAGE_SIZE: usize = 500;
+const MAX_VERSIONS: usize = 1000;
 // An upload that sends nothing for this long is dropped.
 const BODY_IDLE: Duration = Duration::from_secs(60);
 const JSON_LIMIT: usize = 16 * 1024;
@@ -136,6 +141,7 @@ pub fn router(state: Shared) -> Router {
         .route("/v1/vaults", get(list_vaults).post(create_vault))
         .route("/v1/vaults/{vault}/changes", get(changes))
         .route("/v1/vaults/{vault}/files", put(put_file).delete(delete_file))
+        .route("/v1/vaults/{vault}/versions", get(versions))
         .route("/v1/blobs/{hash}", get(get_blob))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_key));
     Router::new()
@@ -264,32 +270,47 @@ fn check_vault(state: &AppState, vault: &str) -> ApiResult<()> {
 #[derive(Deserialize)]
 struct ChangesQuery {
     since: Option<i64>,
+    epoch: Option<String>,
     wait: Option<u64>,
 }
 
 async fn changes(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<ChangesQuery>) -> ApiResult<Json<serde_json::Value>> {
     check_vault(&state, &vault)?;
     let since = query.since.unwrap_or(0).max(0);
+    let epoch = query.epoch.as_deref();
     let wait = query.wait.unwrap_or(0).min(MAX_WAIT_SECS);
     // Subscribe before looking, so a change between the look and the wait
     // still wakes this request.
     let mut watcher = state.watcher(&vault);
-    let mut page = state.store.changes(&vault, since, PAGE_SIZE).map_err(ApiError::internal)?;
+    let mut page = state.store.changes(&vault, since, epoch, PAGE_SIZE).map_err(ApiError::internal)?;
     if page.changes.is_empty() && !page.reset && wait > 0 {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
         loop {
-            match tokio::time::timeout_at(deadline, watcher.changed()).await {
-                Ok(Ok(())) => {
-                    page = state.store.changes(&vault, since, PAGE_SIZE).map_err(ApiError::internal)?;
-                    if !page.changes.is_empty() || page.reset {
-                        break;
-                    }
-                }
-                _ => break,
+            // Looked at once more when the wait runs out, too.
+            let woken = matches!(tokio::time::timeout_at(deadline, watcher.changed()).await, Ok(Ok(())));
+            page = state.store.changes(&vault, since, epoch, PAGE_SIZE).map_err(ApiError::internal)?;
+            if !woken || !page.changes.is_empty() || page.reset {
+                break;
             }
         }
     }
     Ok(Json(json!(page)))
+}
+
+#[derive(Deserialize)]
+struct VersionsQuery {
+    path: String,
+    since: Option<i64>,
+}
+
+async fn versions(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<VersionsQuery>) -> ApiResult<Json<serde_json::Value>> {
+    check_vault(&state, &vault)?;
+    check_path(&query.path)?;
+    let versions = state
+        .store
+        .versions(&vault, &path_key(&query.path), query.since.unwrap_or(0).max(0), MAX_VERSIONS)
+        .map_err(ApiError::internal)?;
+    Ok(Json(json!({ "versions": versions })))
 }
 
 #[derive(Deserialize)]
@@ -301,6 +322,9 @@ struct FileQuery {
     device: Option<String>,
     name: Option<String>,
     reuse: Option<u8>,
+    from: Option<String>,
+    #[serde(rename = "fromBase")]
+    from_base: Option<i64>,
 }
 
 struct Checked {
@@ -309,8 +333,12 @@ struct Checked {
     device_name: String,
 }
 
+fn check_path(path: &str) -> ApiResult<()> {
+    validate_path(path).map_err(|reason| ApiError::new(StatusCode::BAD_REQUEST, "invalid_path", format!("Invalid path: {reason}")))
+}
+
 fn check_file_query(query: &FileQuery) -> ApiResult<Checked> {
-    validate_path(&query.path).map_err(|reason| ApiError::new(StatusCode::BAD_REQUEST, "invalid_path", format!("Invalid path: {reason}")))?;
+    check_path(&query.path)?;
     if query.base < 0 {
         return Err(ApiError::bad("Invalid base"));
     }
@@ -335,6 +363,18 @@ async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, 
         device_name: &checked.device_name,
         mtime: query.mtime.unwrap_or(0).max(0),
     };
+    let from_key = match &query.from {
+        None => None,
+        Some(from) => {
+            check_path(from)?;
+            let key = path_key(from);
+            if key == checked.key {
+                return Err(ApiError::bad("A file can't be renamed to itself"));
+            }
+            Some(key)
+        }
+    };
+    let from = from_key.as_deref().map(|key| Source { key, base: query.from_base.unwrap_or(0) });
     // Refused early when the base is already stale: no upload for nothing.
     let current = state.store.current(&vault, &checked.key).map_err(ApiError::internal)?;
     if current.as_ref().map(|r| r.rev).unwrap_or(0) != query.base {
@@ -342,7 +382,7 @@ async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, 
     }
     let outcome = if query.reuse == Some(1) {
         let size = state.store.blob_size(&hash).map_err(ApiError::internal)?.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "missing_blob", "Upload the content"))?;
-        state.store.put(&change, &hash, size, None).map_err(ApiError::internal)?
+        state.store.put(&change, &hash, size, None, from.as_ref()).map_err(ApiError::internal)?
     } else {
         let declared = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
         if declared.is_some_and(|n| n > state.max_file_size) {
@@ -357,7 +397,7 @@ async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, 
                 return Err(error);
             }
         };
-        let outcome = state.store.put(&change, &hash, size as i64, Some(&staged));
+        let outcome = state.store.put(&change, &hash, size as i64, Some(&staged), from.as_ref());
         let _ = std::fs::remove_file(&staged);
         outcome.map_err(ApiError::internal)?
     };
@@ -365,6 +405,12 @@ async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, 
         Outcome::Written(record) => {
             state.notify(&vault, record.rev);
             Ok(Json(json!(record)))
+        }
+        Outcome::Moved(record, tombstone) => {
+            state.notify(&vault, tombstone.rev);
+            let mut body = json!(record);
+            body["moved"] = json!(tombstone);
+            Ok(Json(body))
         }
         Outcome::Conflict(current) => Err(conflict(current)),
     }
@@ -417,7 +463,7 @@ async fn delete_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String
         mtime: query.mtime.unwrap_or(0).max(0),
     };
     match state.store.delete(&change).map_err(ApiError::internal)? {
-        Outcome::Written(record) => {
+        Outcome::Written(record) | Outcome::Moved(record, _) => {
             state.notify(&vault, record.rev);
             Ok(Json(json!(record)))
         }

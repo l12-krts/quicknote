@@ -17,15 +17,20 @@ export function describeStatus(status, now = Date.now()) {
   if (!status) return { tone: 'muted', label: 'Not synced', detail: '' };
   const conflicts = status.conflicts || 0;
   const conflictText = conflicts ? `${conflicts} ${conflicts === 1 ? 'conflict' : 'conflicts'}` : '';
+  const held = status.held?.count || 0;
+  const progress = status.progress;
   switch (status.state) {
     case 'syncing':
-      return { tone: 'busy', label: 'Syncing…', detail: conflictText };
+      return { tone: 'busy', label: progress ? `Syncing ${progress.done} of ${progress.total}…` : 'Syncing…', detail: conflictText };
     case 'offline':
       return { tone: 'muted', label: 'Offline', detail: conflictText || 'Changes sync when the server is back' };
     case 'error':
       return { tone: 'error', label: 'Error', detail: status.error || 'Sync failed' };
     case 'synced': {
+      if (held) return { tone: 'warn', label: `${held} deletes on hold`, detail: 'Delete them on every device?' };
       if (conflicts) return { tone: 'warn', label: conflictText, detail: `Synced ${timeAgo(status.at, now)}` };
+      const failed = status.errors?.length || 0;
+      if (failed) return { tone: 'warn', label: `${failed} ${failed === 1 ? 'file' : 'files'} not synced`, detail: 'Trying again soon' };
       const skipped = status.skipped?.length || 0;
       return { tone: 'ok', label: `Synced · ${timeAgo(status.at, now)}`, detail: skipped ? `${skipped} ${skipped === 1 ? 'file' : 'files'} can’t sync` : '' };
     }

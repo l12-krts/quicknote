@@ -118,7 +118,7 @@ The first time Quicknote starts, it asks where to keep your notes (a `Quicknote`
 
 ## Sync your notes
 
-Keep your vaults the same on all your devices, through a small sync server **you** run: on a home server, a VPS, in Docker, or inside Quicknote on one of your computers. Edits you make offline are merged when you're back. If two devices change the same lines, you choose what to keep side by side, and nothing is lost meanwhile.
+Keep your vaults the same on all your devices, through a small sync server **you** run: on a home server, a VPS, in Docker, or inside Quicknote on one of your computers. Edits you make offline are merged when you're back. If two devices change the same words, you choose what to keep side by side, and nothing is lost meanwhile.
 
 Sync is off until you turn it on in Settings → Sync. The server is on the releases page too (`quicknote-sync-server` for Linux and Windows). **[Set up sync →](docs/sync.md)**
 

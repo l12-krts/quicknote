@@ -39,6 +39,8 @@ function linksOf(note) {
   return links;
 }
 
+const asWritten = (raw) => raw.replace(/\r\n?/g, '\n');
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -54,6 +56,9 @@ export class VaultStore {
     this.version = 0;
     this.loaded = false;
     this.saveState = { pending: 0, error: null, savedAt: null };
+    // Counts every change this store made to the vault's files (saves,
+    // renames, deletes, attachments), so sync knows there's something to send.
+    this.diskChanges = 0;
     this.timers = new Map(); // id -> { timer, first }
     this.dirty = new Set(); // ids with unsaved changes
     this.written = new Map(); // pathKey -> text on disk (as last read/written)
@@ -217,7 +222,7 @@ export class VaultStore {
       pinned: Boolean(meta.pinned),
       mtime: mtime || 0
     };
-    this.written.set(pathKey(path), raw.replace(/\r\n?/g, '\n'));
+    this.written.set(pathKey(path), asWritten(raw));
     if (converted || (meta.id !== id && meta.id)) this.dirty.add(id);
     return note;
   }
@@ -226,13 +231,39 @@ export class VaultStore {
     return this.dirty.has(id) || this.timers.has(id);
   }
 
+  touched() {
+    this.diskChanges += 1;
+    this.emit();
+  }
+
+  // Would `raw`, written to the note's file, merge cleanly with the edits
+  // not saved yet? (adoptDiskText does that merge.)
+  canAbsorb(id, raw) {
+    const note = this.get(id);
+    if (!note) return false;
+    return mergeNoteText(this.written.get(pathKey(note.path)) ?? '', encodeNoteFile(note, note.content), asWritten(raw)).clean;
+  }
+
+  // The file at `from` is at `to` now (inside exclusive()): its note, with
+  // any unsaved edits, goes along.
+  adoptMove(from, to) {
+    const known = this.written.get(pathKey(from));
+    this.written.delete(pathKey(from));
+    this.cache = {};
+    const note = this.byPath(from);
+    if (!note) return;
+    if (known !== undefined) this.written.set(pathKey(to), known);
+    this.notes.set(note.id, { ...note, path: to, ...noteLocation(to) });
+    this.cache = {};
+  }
+
   // A file changed on disk under a note with unsaved edits: the edits are
   // merged into the new text (the text last read or written is the common
   // ancestor). Clean: the note shows the merge, saved soon. Not clean: the
   // note keeps the user's text and the other version goes to onConflict.
   async mergeFromDisk(note, raw, mtime) {
     const key = pathKey(note.path);
-    const theirs = raw.replace(/\r\n?/g, '\n');
+    const theirs = asWritten(raw);
     const base = this.written.get(key) ?? '';
     const ours = encodeNoteFile(note, note.content);
     this.written.set(key, theirs);
@@ -284,15 +315,20 @@ export class VaultStore {
       const note = this.noteFromFile(existing.path, raw, mtime, seen);
       if (note.id !== existing.id) this.notes.delete(existing.id);
       this.notes.set(note.id, note);
-      this.written.set(key, raw.replace(/\r\n?/g, '\n'));
+      this.written.set(key, asWritten(raw));
     }
     this.emit();
   }
 
   // Pick up changes made outside the app (another editor, a sync tool):
   // files whose time changed are read again; under unsaved edits the change
-  // is merged in (mergeFromDisk).
-  async refresh() {
+  // is merged in (mergeFromDisk). Between two saves: a file read before a
+  // save and looked at after it would put the old text back.
+  refresh() {
+    return this.exclusive(() => this.readChanges());
+  }
+
+  async readChanges() {
     if (!this.loaded) return;
     let entries;
     try {
@@ -321,14 +357,14 @@ export class VaultStore {
       const key = pathKey(entry.path);
       present.add(key);
       const existing = byPath.get(key);
-      if (existing && existing.mtime >= entry.mtime) continue;
+      if (existing && existing.mtime === entry.mtime) continue;
       let text;
       try {
         text = await backend.readText(this.vault.id, entry.path);
       } catch {
         continue;
       }
-      if (existing && this.written.get(key) === text.replace(/\r\n?/g, '\n')) {
+      if (existing && this.written.get(key) === asWritten(text)) {
         this.notes.set(existing.id, { ...(this.get(existing.id) || existing), mtime: entry.mtime });
         continue;
       }
@@ -403,9 +439,21 @@ export class VaultStore {
     }
     const text = encodeNoteFile(note, note.content);
     const key = pathKey(note.path);
-    if (this.written.get(key) === text) {
+    const known = this.written.get(key);
+    if (known === text) {
       this.dirty.delete(id);
       return;
+    }
+    if (known !== undefined) {
+      // Another program may have changed the file since it was read: that
+      // change is merged in, not overwritten (and saved right after).
+      const disk = await backend.readText(this.vault.id, note.path).catch(() => null);
+      if (disk !== null && asWritten(disk) !== known) {
+        await this.mergeFromDisk(this.get(id) || note, disk, note.mtime);
+        // The end of a save alone doesn't show the note again.
+        this.emit();
+        return;
+      }
     }
     try {
       const mtime = await backend.writeText(this.vault.id, note.path, text);
@@ -414,6 +462,7 @@ export class VaultStore {
       if (current && pathKey(current.path) === key && !this.replaceNote(current, { ...current, mtime: mtime || Date.now() })) this.cache = {};
       if (this.get(id)?.content === note.content) this.dirty.delete(id);
       this.saveState = { ...this.saveState, error: null, savedAt: Date.now() };
+      this.diskChanges += 1;
     } catch (error) {
       this.saveState = { ...this.saveState, error: String(error?.message || error) };
       // Try again a little later; the edit stays in memory meanwhile.
@@ -424,12 +473,16 @@ export class VaultStore {
 
   // Write everything pending now (window closing, switching vaults).
   async flush() {
-    for (const [id, { timer }] of this.timers) {
-      clearTimeout(timer);
-      this.timers.delete(id);
-      this.enqueueWrite(id);
+    // Again when a save found something to merge, which it leaves to be saved.
+    for (let round = 0; round < 3; round += 1) {
+      for (const [id, { timer }] of this.timers) {
+        clearTimeout(timer);
+        this.timers.delete(id);
+        this.enqueueWrite(id);
+      }
+      await this.queue;
+      if (!this.timers.size) return;
     }
-    await this.queue;
   }
 
   async flushNote(id) {
@@ -528,10 +581,19 @@ export class VaultStore {
     for (const { id } of moves) await this.flushNote(id);
     for (const { id, path } of moves) {
       const note = this.get(id);
-      if (!note || pathKey(note.path) === pathKey(path) && note.path === path) continue;
-      if (!note.scratch) await backend.move(this.vault.id, note.path, path);
-      this.written.delete(pathKey(note.path));
-      this.notes.set(id, { ...note, path, ...noteLocation(path) });
+      if (!note || note.path === path) continue;
+      if (note.scratch) {
+        this.notes.set(id, { ...note, path, ...noteLocation(path) });
+        continue;
+      }
+      // Between two saves: one in the middle would write the old path again.
+      await this.exclusive(async () => {
+        const from = this.get(id)?.path;
+        if (!from) return;
+        await backend.move(this.vault.id, from, path);
+        this.adoptMove(from, path);
+        this.diskChanges += 1;
+      });
     }
     this.cache = {};
     const after = createLinkResolver(this.list);
@@ -599,14 +661,15 @@ export class VaultStore {
     this.notes.delete(id);
     this.emit();
     if (note.scratch) return async () => this.addScratch(note);
-    const trashed = await backend.trash(this.vault.id, note.path);
+    const trashed = await this.exclusive(() => backend.trash(this.vault.id, note.path));
     this.written.delete(pathKey(note.path));
+    this.touched();
     return async () => {
       const path = this.freeNotePath(note.folder, note.title);
       await backend.restore(this.vault.id, trashed, path);
       this.notes.set(note.id, { ...note, path, ...noteLocation(path) });
       this.written.set(pathKey(path), encodeNoteFile(note, note.content));
-      this.emit();
+      this.touched();
       return this.get(note.id);
     };
   }
@@ -638,13 +701,15 @@ export class VaultStore {
     const inside = this.notesIn(folder);
     for (const note of inside) await this.flushNote(note.id);
     const before = createLinkResolver(this.list);
-    await backend.move(this.vault.id, folder, target);
     const rebase = (path) => target + path.slice(folder.length);
-    for (const note of inside) {
-      this.written.delete(pathKey(note.path));
-      const path = rebase(note.path);
-      this.notes.set(note.id, { ...note, path, ...noteLocation(path) });
-    }
+    await this.exclusive(async () => {
+      await backend.move(this.vault.id, folder, target);
+      for (const { id } of inside) {
+        const from = this.get(id)?.path;
+        if (from) this.adoptMove(from, rebase(from));
+      }
+      this.diskChanges += 1;
+    });
     const prefix = `${pathKey(folder)}/`;
     this.folders = new Set([...this.folders].map((f) => (pathKey(f) === pathKey(folder) || pathKey(f).startsWith(prefix) ? rebase(f) : f)));
     this.addFolderChain(target);
@@ -684,18 +749,17 @@ export class VaultStore {
       this.timers.delete(note.id);
       this.dirty.delete(note.id);
     }
-    await this.queue;
-    const trashed = await backend.trash(this.vault.id, folder);
+    const trashed = await this.exclusive(() => backend.trash(this.vault.id, folder));
     const prefix = `${pathKey(folder)}/`;
     const removedFolders = [...this.folders].filter((f) => pathKey(f) === pathKey(folder) || pathKey(f).startsWith(prefix));
     for (const note of inside) this.notes.delete(note.id);
     for (const f of removedFolders) this.folders.delete(f);
-    this.emit();
+    this.touched();
     return async () => {
       await backend.restore(this.vault.id, trashed, folder);
       for (const note of inside) this.notes.set(note.id, note);
       for (const f of removedFolders) this.folders.add(f);
-      this.emit();
+      this.touched();
     };
   }
 
@@ -708,7 +772,7 @@ export class VaultStore {
     const path = await backend.writeBytes(this.vault.id, joinPath(ATTACHMENTS_DIR, fileName), bytes);
     this.files.add(path);
     this.addFolderChain(ATTACHMENTS_DIR);
-    this.emit();
+    this.touched();
     return path;
   }
 
@@ -717,7 +781,7 @@ export class VaultStore {
     paths.forEach((path) => this.files.add(path));
     if (paths.length) {
       this.addFolderChain(ATTACHMENTS_DIR);
-      this.emit();
+      this.touched();
     }
     return paths;
   }

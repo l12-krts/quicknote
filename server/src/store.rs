@@ -11,6 +11,16 @@
 // Blobs no record points at any more (an older version of a file, a deleted
 // file's content) are kept for a retention period, so a device can still
 // fetch the common ancestor of two edits to merge them, then collected.
+//
+// Every write is also logged in `versions` (path, rev, hash; no content), so
+// a device whose upload went through while the answer got lost can find out
+// that the current version descends from its own.
+//
+// Each time the store opens, every vault begins a new epoch at its current
+// sequence number. A data folder restored from a backup (or rolled back by a
+// power cut) reuses numbers devices have already seen for other changes; a
+// device that names the epoch its cursor belongs to is told how far its
+// history and this one agree.
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use std::fs;
@@ -50,6 +60,23 @@ CREATE TABLE IF NOT EXISTS blobs (
   released INTEGER
 );
 CREATE INDEX IF NOT EXISTS blobs_by_released ON blobs (released);
+CREATE TABLE IF NOT EXISTS versions (
+  vault TEXT NOT NULL,
+  key TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  hash TEXT,
+  device TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  PRIMARY KEY (vault, key, rev)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS versions_by_updated ON versions (updated);
+CREATE TABLE IF NOT EXISTS epochs (
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
+  vault TEXT NOT NULL,
+  epoch TEXT NOT NULL,
+  start INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS epochs_by_vault ON epochs (vault, epoch);
 ";
 
 pub fn now_ms() -> i64 {
@@ -87,15 +114,21 @@ pub struct Changes {
     pub seq: i64,
     // More changes wait past this page.
     pub more: bool,
-    // The cursor asked from is ahead of the vault (the server lost data or
-    // was restored from a backup): the client starts over from 0.
+    // The cursor asked from isn't part of this vault's history (the server
+    // lost data or was restored from a backup): these changes start from 0.
     pub reset: bool,
+    // With `reset`: the last sequence number both histories share.
+    pub common: i64,
+    // The epoch `seq` belongs to; sent back with the next request.
+    pub epoch: String,
     pub changes: Vec<Record>,
 }
 
 #[derive(Debug)]
 pub enum Outcome {
     Written(Record),
+    // A rename: the record at the new path, and the old path's tombstone.
+    Moved(Record, Record),
     // The precondition failed: the current record (None if there is none).
     Conflict(Option<Record>),
 }
@@ -110,8 +143,23 @@ pub struct Change<'a> {
     pub mtime: i64,
 }
 
+// The file a write renames: deleted together with the write, or not at all.
+pub struct Source<'a> {
+    pub key: &'a str,
+    pub base: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Version {
+    pub rev: i64,
+    pub hash: Option<String>,
+    pub device: String,
+    pub updated: i64,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
+    epoch: String,
     blobs: PathBuf,
     tmp: PathBuf,
 }
@@ -154,10 +202,13 @@ impl Store {
         fs::create_dir_all(&tmp).map_err(err)?;
         let conn = Connection::open(data_dir.join("index.sqlite3")).map_err(err)?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
-        conn.pragma_update(None, "synchronous", "NORMAL").map_err(err)?;
+        // A write that was answered survives a power cut.
+        conn.pragma_update(None, "synchronous", "FULL").map_err(err)?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(err)?;
         conn.execute_batch(SCHEMA).map_err(err)?;
-        Ok(Store { conn: Mutex::new(conn), blobs, tmp })
+        let epoch = random_hex(8);
+        conn.execute("INSERT INTO epochs (vault, epoch, start) SELECT id, ?1, seq FROM vaults", [&epoch]).map_err(err)?;
+        Ok(Store { conn: Mutex::new(conn), epoch, blobs, tmp })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -195,17 +246,42 @@ impl Store {
 
     pub fn create_vault(&self, name: &str) -> StoreResult<VaultInfo> {
         let vault = VaultInfo { id: random_hex(16), name: name.to_string(), seq: 0, created: now_ms() };
-        self.lock()
-            .execute("INSERT INTO vaults (id, name, created, seq) VALUES (?1, ?2, ?3, 0)", params![vault.id, vault.name, vault.created])
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(err)?;
+        tx.execute("INSERT INTO vaults (id, name, created, seq) VALUES (?1, ?2, ?3, 0)", params![vault.id, vault.name, vault.created])
             .map_err(err)?;
+        tx.execute("INSERT INTO epochs (vault, epoch, start) VALUES (?1, ?2, 0)", params![vault.id, self.epoch]).map_err(err)?;
+        tx.commit().map_err(err)?;
         Ok(vault)
     }
 
-    pub fn changes(&self, vault: &str, since: i64, limit: usize) -> StoreResult<Changes> {
+    // How much of the history a client has seen (`since`, in `epoch`) this
+    // vault shares: all of it (None), or up to some sequence number.
+    fn diverged(tx: &rusqlite::Transaction<'_>, vault: &str, since: i64, seq: i64, epoch: Option<&str>) -> StoreResult<Option<i64>> {
+        let Some(epoch) = epoch else {
+            // A client from before epochs: only a cursor from the future shows.
+            return Ok((since > seq).then_some(0));
+        };
+        let n: Option<i64> = tx
+            .query_row("SELECT n FROM epochs WHERE vault = ?1 AND epoch = ?2", params![vault, epoch], |row| row.get(0))
+            .optional()
+            .map_err(err)?;
+        let Some(n) = n else { return Ok(Some(0)) };
+        // That epoch ended where the next one began.
+        let end: Option<i64> = tx
+            .query_row("SELECT start FROM epochs WHERE vault = ?1 AND n > ?2 ORDER BY n LIMIT 1", params![vault, n], |row| row.get(0))
+            .optional()
+            .map_err(err)?;
+        let end = end.unwrap_or(seq);
+        Ok((since > end).then_some(end))
+    }
+
+    pub fn changes(&self, vault: &str, since: i64, epoch: Option<&str>, limit: usize) -> StoreResult<Changes> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(err)?;
         let seq: i64 = tx.query_row("SELECT seq FROM vaults WHERE id = ?1", [vault], |row| row.get(0)).map_err(err)?;
-        let reset = since > seq;
+        let diverged = Self::diverged(&tx, vault, since, seq, epoch)?;
+        let reset = diverged.is_some();
         let from = if reset { 0 } else { since.max(0) };
         let mut stmt = tx
             .prepare(&format!("SELECT {RECORD_COLUMNS} FROM files WHERE vault = ?1 AND rev > ?2 ORDER BY rev LIMIT ?3"))
@@ -220,7 +296,23 @@ impl Store {
         let more = changes.len() > limit;
         let changes: Vec<Record> = changes.into_iter().take(limit).collect();
         let next = if more { changes.last().map(|r| r.rev).unwrap_or(from) } else { seq };
-        Ok(Changes { seq: next, more, reset, changes })
+        Ok(Changes { seq: next, more, reset, common: diverged.unwrap_or(0), epoch: self.epoch.clone(), changes })
+    }
+
+    // What a path held after `since`, oldest first (the newest `limit`).
+    pub fn versions(&self, vault: &str, key: &str, since: i64, limit: usize) -> StoreResult<Vec<Version>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT rev, hash, device, updated FROM versions WHERE vault = ?1 AND key = ?2 AND rev > ?3 ORDER BY rev DESC LIMIT ?4")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(params![vault, key, since, limit as i64], |row| {
+                Ok(Version { rev: row.get(0)?, hash: row.get(1)?, device: row.get(2)?, updated: row.get(3)? })
+            })
+            .map_err(err)?;
+        let mut versions = rows.collect::<Result<Vec<_>, _>>().map_err(err)?;
+        versions.reverse();
+        Ok(versions)
     }
 
     pub fn current(&self, vault: &str, key: &str) -> StoreResult<Option<Record>> {
@@ -243,7 +335,9 @@ impl Store {
 
     // Write a file's record: `staged` is its uploaded content (a temp file
     // whose SHA-256 is `hash`), or None to point at a blob already stored.
-    pub fn put(&self, change: &Change<'_>, hash: &str, size: i64, staged: Option<&Path>) -> StoreResult<Outcome> {
+    // With `from`, the write is a rename: that file goes in the same step, so
+    // no device ever sees the note at both paths, or at neither.
+    pub fn put(&self, change: &Change<'_>, hash: &str, size: i64, staged: Option<&Path>, from: Option<&Source<'_>>) -> StoreResult<Outcome> {
         let blob = self.blob_path(hash).ok_or("invalid hash")?;
         let mut conn = self.lock();
         let now = now_ms();
@@ -268,18 +362,28 @@ impl Store {
             params![hash, size, now],
         )
         .map_err(err)?;
-        let current = tx
-            .query_row(&format!("SELECT {RECORD_COLUMNS} FROM files WHERE vault = ?1 AND key = ?2"), params![change.vault, change.key], row_record)
-            .optional()
-            .map_err(err)?;
+        let current = Self::record(&tx, change.vault, change.key)?;
         let current_rev = current.as_ref().map(|r| r.rev).unwrap_or(0);
         if current_rev != change.base {
             // The uploaded blob stays released (collected after the retention).
             tx.commit().map_err(err)?;
             return Ok(Outcome::Conflict(current));
         }
+        let source = match from {
+            None => None,
+            Some(from) => {
+                let found = Self::record(&tx, change.vault, from.key)?;
+                match found {
+                    Some(record) if record.rev == from.base && !record.deleted => Some(record),
+                    other => {
+                        tx.commit().map_err(err)?;
+                        return Ok(Outcome::Conflict(other));
+                    }
+                }
+            }
+        };
         if let Some(record) = &current {
-            if !record.deleted && record.hash.as_deref() == Some(hash) && record.path == change.path {
+            if source.is_none() && !record.deleted && record.hash.as_deref() == Some(hash) && record.path == change.path {
                 tx.commit().map_err(err)?;
                 return Ok(Outcome::Written(record.clone()));
             }
@@ -299,12 +403,48 @@ impl Store {
             mtime: change.mtime,
             updated: now,
         };
-        Self::upsert(&tx, change, &record)?;
+        Self::upsert(&tx, change.vault, change.key, &record)?;
         if let Some(old) = current.and_then(|r| r.hash) {
             Self::release_if_unused(&tx, &old, now)?;
         }
+        let outcome = match (from, source) {
+            (Some(from), Some(source)) => {
+                let tombstone = Self::bury(&tx, change, from.key, source, now)?;
+                Outcome::Moved(record, tombstone)
+            }
+            _ => Outcome::Written(record),
+        };
         tx.commit().map_err(err)?;
-        Ok(Outcome::Written(record))
+        Ok(outcome)
+    }
+
+    fn record(tx: &rusqlite::Transaction<'_>, vault: &str, key: &str) -> StoreResult<Option<Record>> {
+        tx.query_row(&format!("SELECT {RECORD_COLUMNS} FROM files WHERE vault = ?1 AND key = ?2"), params![vault, key], row_record)
+            .optional()
+            .map_err(err)
+    }
+
+    // A tombstone in place of `current`, the live record at `key`.
+    fn bury(tx: &rusqlite::Transaction<'_>, change: &Change<'_>, key: &str, current: Record, now: i64) -> StoreResult<Record> {
+        let seq: i64 = tx
+            .query_row("UPDATE vaults SET seq = seq + 1 WHERE id = ?1 RETURNING seq", [change.vault], |row| row.get(0))
+            .map_err(err)?;
+        let record = Record {
+            path: current.path,
+            hash: None,
+            size: 0,
+            rev: seq,
+            deleted: true,
+            device: change.device.to_string(),
+            device_name: change.device_name.to_string(),
+            mtime: change.mtime,
+            updated: now,
+        };
+        Self::upsert(tx, change.vault, key, &record)?;
+        if let Some(old) = current.hash {
+            Self::release_if_unused(tx, &old, now)?;
+        }
+        Ok(record)
     }
 
     // Delete a file: a tombstone in place of its record.
@@ -312,10 +452,7 @@ impl Store {
         let mut conn = self.lock();
         let now = now_ms();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
-        let current = tx
-            .query_row(&format!("SELECT {RECORD_COLUMNS} FROM files WHERE vault = ?1 AND key = ?2"), params![change.vault, change.key], row_record)
-            .optional()
-            .map_err(err)?;
+        let current = Self::record(&tx, change.vault, change.key)?;
         let Some(current) = current else {
             tx.commit().map_err(err)?;
             return Ok(Outcome::Conflict(None));
@@ -328,37 +465,20 @@ impl Store {
             tx.commit().map_err(err)?;
             return Ok(Outcome::Written(current));
         }
-        let seq: i64 = tx
-            .query_row("UPDATE vaults SET seq = seq + 1 WHERE id = ?1 RETURNING seq", [change.vault], |row| row.get(0))
-            .map_err(err)?;
-        let record = Record {
-            path: current.path.clone(),
-            hash: None,
-            size: 0,
-            rev: seq,
-            deleted: true,
-            device: change.device.to_string(),
-            device_name: change.device_name.to_string(),
-            mtime: change.mtime,
-            updated: now,
-        };
-        Self::upsert(&tx, change, &record)?;
-        if let Some(old) = current.hash {
-            Self::release_if_unused(&tx, &old, now)?;
-        }
+        let record = Self::bury(&tx, change, change.key, current, now)?;
         tx.commit().map_err(err)?;
         Ok(Outcome::Written(record))
     }
 
-    fn upsert(tx: &rusqlite::Transaction<'_>, change: &Change<'_>, record: &Record) -> StoreResult<()> {
+    fn upsert(tx: &rusqlite::Transaction<'_>, vault: &str, key: &str, record: &Record) -> StoreResult<()> {
         tx.execute(
             "INSERT INTO files (vault, key, path, hash, size, rev, deleted, device, device_name, mtime, updated)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(vault, key) DO UPDATE SET path = ?3, hash = ?4, size = ?5, rev = ?6, deleted = ?7,
                device = ?8, device_name = ?9, mtime = ?10, updated = ?11",
             params![
-                change.vault,
-                change.key,
+                vault,
+                key,
                 record.path,
                 record.hash,
                 record.size,
@@ -369,6 +489,11 @@ impl Store {
                 record.mtime,
                 record.updated
             ],
+        )
+        .map_err(err)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO versions (vault, key, rev, hash, device, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![vault, key, record.rev, record.hash, record.device, record.updated],
         )
         .map_err(err)?;
         Ok(())
@@ -386,9 +511,11 @@ impl Store {
         Ok(())
     }
 
-    // Remove blobs released before `before` (ms). Returns how many went.
+    // Remove blobs released before `before` (ms), and the log of versions
+    // older than that. Returns how many blobs went.
     pub fn collect_garbage(&self, before: i64) -> StoreResult<usize> {
         let conn = self.lock();
+        conn.execute("DELETE FROM versions WHERE updated < ?1", [before]).map_err(err)?;
         let hashes: Vec<String> = {
             let mut stmt = conn
                 .prepare("SELECT hash FROM blobs WHERE released IS NOT NULL AND released < ?1")
@@ -440,15 +567,15 @@ mod tests {
         let (_dir, store) = store();
         let vault = store.create_vault("Notes").unwrap().id;
         let (h1, s1) = stage(&store, b"one");
-        let Outcome::Written(first) = store.put(&change(&vault, "A.md", "a.md", 0), &h1, 3, Some(&s1)).unwrap() else { panic!() };
+        let Outcome::Written(first) = store.put(&change(&vault, "A.md", "a.md", 0), &h1, 3, Some(&s1), None).unwrap() else { panic!() };
         assert_eq!(first.rev, 1);
         // A stale base is refused with the current record.
         let (h2, s2) = stage(&store, b"two");
-        let Outcome::Conflict(Some(current)) = store.put(&change(&vault, "A.md", "a.md", 0), &h2, 3, Some(&s2)).unwrap() else { panic!() };
+        let Outcome::Conflict(Some(current)) = store.put(&change(&vault, "A.md", "a.md", 0), &h2, 3, Some(&s2), None).unwrap() else { panic!() };
         assert_eq!(current, first);
         // The right base goes through, and the case-only spelling follows.
         let (h3, s3) = stage(&store, b"three");
-        let Outcome::Written(second) = store.put(&change(&vault, "a.md", "a.md", 1), &h3, 5, Some(&s3)).unwrap() else { panic!() };
+        let Outcome::Written(second) = store.put(&change(&vault, "a.md", "a.md", 1), &h3, 5, Some(&s3), None).unwrap() else { panic!() };
         assert_eq!((second.rev, second.path.as_str()), (2, "a.md"));
         // Delete needs the current rev too, and leaves a tombstone.
         assert!(matches!(store.delete(&change(&vault, "a.md", "a.md", 1)).unwrap(), Outcome::Conflict(Some(_))));
@@ -456,9 +583,9 @@ mod tests {
         assert!(tomb.deleted && tomb.hash.is_none() && tomb.rev == 3);
         // Re-creating over a tombstone needs the tombstone's rev.
         let (h4, s4) = stage(&store, b"four");
-        assert!(matches!(store.put(&change(&vault, "a.md", "a.md", 0), &h4, 4, Some(&s4)).unwrap(), Outcome::Conflict(Some(_))));
+        assert!(matches!(store.put(&change(&vault, "a.md", "a.md", 0), &h4, 4, Some(&s4), None).unwrap(), Outcome::Conflict(Some(_))));
         let (h4, s4) = stage(&store, b"four");
-        assert!(matches!(store.put(&change(&vault, "a.md", "a.md", 3), &h4, 4, Some(&s4)).unwrap(), Outcome::Written(_)));
+        assert!(matches!(store.put(&change(&vault, "a.md", "a.md", 3), &h4, 4, Some(&s4), None).unwrap(), Outcome::Written(_)));
     }
 
     #[test]
@@ -468,16 +595,16 @@ mod tests {
         for i in 0..5 {
             let name = format!("n{i}.md");
             let (hash, staged) = stage(&store, name.as_bytes());
-            store.put(&change(&vault, &name, &name, 0), &hash, 3, Some(&staged)).unwrap();
+            store.put(&change(&vault, &name, &name, 0), &hash, 3, Some(&staged), None).unwrap();
         }
-        let page = store.changes(&vault, 0, 2).unwrap();
+        let page = store.changes(&vault, 0, None, 2).unwrap();
         assert_eq!((page.changes.len(), page.more, page.seq), (2, true, 2));
-        let page = store.changes(&vault, page.seq, 10).unwrap();
+        let page = store.changes(&vault, page.seq, None, 10).unwrap();
         assert_eq!((page.changes.len(), page.more, page.seq), (3, false, 5));
-        let page = store.changes(&vault, 5, 10).unwrap();
+        let page = store.changes(&vault, 5, None, 10).unwrap();
         assert!(page.changes.is_empty() && !page.reset);
         // A cursor from the future: start over.
-        let page = store.changes(&vault, 99, 10).unwrap();
+        let page = store.changes(&vault, 99, None, 10).unwrap();
         assert!(page.reset && page.changes.len() == 5);
     }
 
@@ -486,9 +613,9 @@ mod tests {
         let (_dir, store) = store();
         let vault = store.create_vault("Notes").unwrap().id;
         let (h1, s1) = stage(&store, b"old");
-        store.put(&change(&vault, "a.md", "a.md", 0), &h1, 3, Some(&s1)).unwrap();
+        store.put(&change(&vault, "a.md", "a.md", 0), &h1, 3, Some(&s1), None).unwrap();
         let (h2, s2) = stage(&store, b"new");
-        store.put(&change(&vault, "a.md", "a.md", 1), &h2, 3, Some(&s2)).unwrap();
+        store.put(&change(&vault, "a.md", "a.md", 1), &h2, 3, Some(&s2), None).unwrap();
         // The old version is still there to merge against.
         assert_eq!(store.blob_size(&h1).unwrap(), Some(3));
         assert_eq!(store.collect_garbage(now_ms() - 60_000).unwrap(), 0);
@@ -500,7 +627,7 @@ mod tests {
         // A blob another file still uses stays when one record lets go of it.
         let (h3, s3) = stage(&store, b"new");
         assert_eq!(h3, h2);
-        store.put(&change(&vault, "b.md", "b.md", 0), &h3, 3, Some(&s3)).unwrap();
+        store.put(&change(&vault, "b.md", "b.md", 0), &h3, 3, Some(&s3), None).unwrap();
         store.delete(&change(&vault, "a.md", "a.md", 2)).unwrap();
         assert_eq!(store.collect_garbage(now_ms() + 1).unwrap(), 0);
         assert_eq!(store.blob_size(&h2).unwrap(), Some(3));
@@ -511,9 +638,90 @@ mod tests {
         let (_dir, store) = store();
         let vault = store.create_vault("Notes").unwrap().id;
         let missing = "0".repeat(64);
-        assert!(store.put(&change(&vault, "a.png", "a.png", 0), &missing, 3, None).is_err());
+        assert!(store.put(&change(&vault, "a.png", "a.png", 0), &missing, 3, None, None).is_err());
         let (hash, staged) = stage(&store, b"png");
-        store.put(&change(&vault, "a.png", "a.png", 0), &hash, 3, Some(&staged)).unwrap();
-        assert!(matches!(store.put(&change(&vault, "b.png", "b.png", 0), &hash, 3, None).unwrap(), Outcome::Written(_)));
+        store.put(&change(&vault, "a.png", "a.png", 0), &hash, 3, Some(&staged), None).unwrap();
+        assert!(matches!(store.put(&change(&vault, "b.png", "b.png", 0), &hash, 3, None, None).unwrap(), Outcome::Written(_)));
+    }
+
+    #[test]
+    fn a_rename_is_one_step() {
+        let (_dir, store) = store();
+        let vault = store.create_vault("Notes").unwrap().id;
+        let (hash, staged) = stage(&store, b"text");
+        store.put(&change(&vault, "Old.md", "old.md", 0), &hash, 4, Some(&staged), None).unwrap();
+        // A stale source refuses the whole rename.
+        let stale = Source { key: "old.md", base: 9 };
+        let Outcome::Conflict(Some(current)) = store.put(&change(&vault, "New.md", "new.md", 0), &hash, 4, None, Some(&stale)).unwrap() else { panic!() };
+        assert_eq!(current.path, "Old.md");
+        assert!(store.current(&vault, "new.md").unwrap().is_none());
+        let source = Source { key: "old.md", base: 1 };
+        let Outcome::Moved(new, old) = store.put(&change(&vault, "New.md", "new.md", 0), &hash, 4, None, Some(&source)).unwrap() else { panic!() };
+        assert_eq!((new.path.as_str(), new.rev, new.deleted), ("New.md", 2, false));
+        assert_eq!((old.path.as_str(), old.rev, old.deleted), ("Old.md", 3, true));
+        // The content is still in use.
+        assert_eq!(store.collect_garbage(now_ms() + 1).unwrap(), 0);
+        assert_eq!(store.blob_size(&hash).unwrap(), Some(4));
+    }
+
+    #[test]
+    fn versions_are_logged_and_pruned() {
+        let (_dir, store) = store();
+        let vault = store.create_vault("Notes").unwrap().id;
+        let mut hashes = Vec::new();
+        for (i, text) in ["one", "two", "three"].iter().enumerate() {
+            let (hash, staged) = stage(&store, text.as_bytes());
+            store.put(&change(&vault, "a.md", "a.md", i as i64), &hash, 3, Some(&staged), None).unwrap();
+            hashes.push(Some(hash));
+        }
+        let all = store.versions(&vault, "a.md", 0, 10).unwrap();
+        assert_eq!(all.iter().map(|v| v.hash.clone()).collect::<Vec<_>>(), hashes);
+        let last = store.versions(&vault, "a.md", 1, 1).unwrap();
+        assert_eq!(last.iter().map(|v| v.rev).collect::<Vec<_>>(), [3]);
+        store.collect_garbage(now_ms() + 1).unwrap();
+        assert!(store.versions(&vault, "a.md", 0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_restored_backup_is_told_from_the_history_devices_saw() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = tempfile::tempdir().unwrap();
+        let write = |store: &Store, vault: &str, name: &str| {
+            let (hash, staged) = stage(store, name.as_bytes());
+            store.put(&change(vault, name, name, 0), &hash, 3, Some(&staged), None).unwrap();
+        };
+        let store = Store::open(dir.path()).unwrap();
+        let vault = store.create_vault("Notes").unwrap().id;
+        write(&store, &vault, "a.md");
+        write(&store, &vault, "b.md");
+        let first = store.changes(&vault, 0, None, 10).unwrap().epoch;
+        drop(store);
+        fs::copy(dir.path().join("index.sqlite3"), backup.path().join("index.sqlite3")).unwrap();
+
+        // An ordinary restart: cursors stay good, from either epoch.
+        let store = Store::open(dir.path()).unwrap();
+        let page = store.changes(&vault, 2, Some(&first), 10).unwrap();
+        assert!(!page.reset && page.changes.is_empty());
+        let second = page.epoch;
+        assert_ne!(first, second);
+        write(&store, &vault, "c.md");
+        write(&store, &vault, "d.md");
+        assert!(!store.changes(&vault, 4, Some(&second), 10).unwrap().reset);
+        drop(store);
+
+        // The backup (made at 2) moves on by itself past 4: a device that saw
+        // 4 in the lost history starts over, sharing everything up to 2.
+        let store = Store::open(backup.path()).unwrap();
+        for name in ["x.md", "y.md", "z.md"] {
+            write(&store, &vault, name);
+        }
+        let page = store.changes(&vault, 4, Some(&second), 10).unwrap();
+        assert!(page.reset);
+        assert_eq!((page.common, page.changes.len(), page.seq), (0, 5, 5));
+        // Its epoch is unknown there. One the backup knows ends where it did.
+        let page = store.changes(&vault, 3, Some(&first), 10).unwrap();
+        assert!(page.reset);
+        assert_eq!(page.common, 2);
+        assert!(!store.changes(&vault, 2, Some(&first), 10).unwrap().reset);
     }
 }

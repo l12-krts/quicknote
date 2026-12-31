@@ -8,8 +8,10 @@ Sync is **off** until you set it up.
 
 - Changes sync a moment after you save, and arrive on the other devices within seconds.
 - Offline, you keep working. When the device is back, changes from both sides are merged.
-- Two edits to *different lines* of a note merge on their own. Two edits to the *same lines*
-  become a **conflict** that you settle in a resolver; nothing is lost meanwhile.
+- Two edits to a note merge on their own, down to different words of the same line. Only edits
+  to the *same words* become a **conflict** that you settle in a resolver; nothing is lost
+  meanwhile.
+- Changes also arrive in a note while you're typing in it.
 
 ## 1. Run a server
 
@@ -103,12 +105,12 @@ files only one side has are copied to the other, identical files are left as the
 that differ become conflicts.
 
 The status cloud in the files column (next to Settings) shows how it's going: **Synced**,
-**Syncing…**, **Offline** (changes wait and go when the server is reachable again), or an error.
-Its menu syncs now and opens conflicts.
+**Syncing…**, **Offline** (changes wait and go when the server is reachable again), files that
+couldn't be synced yet, or an error. Its menu syncs now and opens conflicts.
 
 ## Conflicts
 
-When two devices change the same lines of a note before they've seen each other's change, the
+When two devices change the same words of a note before they've seen each other's change, the
 device that syncs second gets a conflict. Its own text stays in the note (keep writing if you
 like), the other version is kept aside, and the note isn't sent until you choose. The status
 cloud shows a count; open **Resolve…** to see both side by side and pick:
@@ -121,17 +123,27 @@ Everything else is decided for you, never by throwing something away:
 
 | Both devices… | Result |
 | --- | --- |
-| edited different lines of a note | merged |
+| edited different lines of a note, or different words of a line | merged |
+| added text at the same place | both kept, one after the other |
 | made the same edit | nothing to do |
 | changed an attachment (image, PDF…) | both kept: yours as "name (conflict *device* *date*).ext" |
 | one edited, the other deleted | the edit wins; the note comes back |
 | one renamed or moved a note, the other edited it | the edit goes to the new name |
+| renamed the same note differently | one note, under the name that reached the server first |
 | created different notes with the same name | both kept, the second numbered |
 
 A note's metadata line (dates, pinned) is merged on its own, so two edits never conflict just
 because both changed the "last edited" time.
 
 Deleted files go to the vault's `.trash` folder on every device, never straight to nothing.
+
+### When most of a vault disappears
+
+If more than half of a vault's files (at least five), or all of them, are suddenly gone from a
+device, that's more often a drive that isn't connected than a wish. Quicknote then holds those
+deletes and shows **deletes on hold**; everything else keeps syncing. **Review** asks what you
+meant: **Bring them back** downloads the files again, **Delete everywhere** deletes them on your
+other devices too. Files and folders Quicknote can't read at the moment never count as deleted.
 
 ## What syncs
 
@@ -172,6 +184,19 @@ device merges first. Each device remembers, per file, the version it last agreed
 server: that's the common ancestor for a three-way merge. Replaced versions stay on the server
 for the retention period so a device that was away can still fetch them.
 
+What keeps it right when things go wrong:
+
+- **An answer gets lost** (the connection drops after an upload arrived): the device remembers what
+  it sent and recognizes it on the server later, instead of merging with itself.
+- **The server is restored from a backup**: it starts a new *epoch* each time it opens its data, and
+  devices say which one they last saw. If the histories went apart, the device compares everything
+  again, and sends back what the backup didn't have.
+- **A rename is one step** on the server, so no device sees the note missing or twice.
+- **Contents are on disk before they're announced**, on the server and in the app, so a power cut
+  leaves the old file or the new one.
+
+To back up the server, stop it and copy its data folder.
+
 API (all under `/v1`, JSON, `Authorization: Bearer <key>`):
 
 | Request | Does |
@@ -179,8 +204,9 @@ API (all under `/v1`, JSON, `Authorization: Bearer <key>`):
 | `GET /v1/health` | `{service: "quicknote-sync"}`, no key needed |
 | `GET /v1/info` | limits |
 | `GET /v1/vaults`, `POST /v1/vaults {name}` | list / create vaults |
-| `GET /v1/vaults/{id}/changes?since=N&wait=S` | records changed after N; waits up to S (≤ 25) seconds for one |
-| `PUT /v1/vaults/{id}/files?path=…&base=REV&hash=…` | write a file (body: its content); 409 with the current record when `base` isn't current |
+| `GET /v1/vaults/{id}/changes?since=N&wait=S&epoch=E` | records changed after N; waits up to S (≤ 25) seconds for one. With the `epoch` of the last answer, `reset` says that the server's history is no longer the one the device knew |
+| `GET /v1/vaults/{id}/versions?path=…&since=REV` | the versions a file had after REV (within the retention period) |
+| `PUT /v1/vaults/{id}/files?path=…&base=REV&hash=…` | write a file (body: its content); 409 with the current record when `base` isn't current. `from=…&fromBase=REV` renames that file in the same step |
 | `DELETE /v1/vaults/{id}/files?path=…&base=REV` | delete (a tombstone); same rule |
 | `GET /v1/blobs/{sha256}` | a content |
 

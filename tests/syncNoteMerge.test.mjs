@@ -60,8 +60,9 @@ test('notes without a header merge as plain text, CRLF kept', () => {
 test('a header gained on one side is kept', () => {
   const theirs = note({ updatedAt: '2026-01-02T00:00:00.000Z' }, 'a\nb\n');
   const result = mergeNoteText('a\n', 'a\nmine\n', theirs);
-  // Base "a", ours added "mine", theirs added "b": two insertions at the end.
-  assert.equal(result.clean, false);
+  // Base "a", ours added "mine", theirs added "b": two insertions at the end, both kept.
+  assert.equal(result.clean, true);
+  assert.equal(parseNoteFile(result.text).content, 'a\nb\nmine\n');
   assert.equal(parseNoteFile(result.text).meta.id, 'n-1');
   const clean = mergeNoteText('a\nz\n', 'A\nz\n', note({}, 'a\nz\nb\n'));
   assert.equal(clean.clean, true);
