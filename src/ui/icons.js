@@ -145,5 +145,16 @@ export {
   TbUser as IconPerson,
   TbFlag as IconFlag,
   TbBell as IconBell,
-  TbMail as IconMail
+  TbMail as IconMail,
+  TbBold as IconBold,
+  TbItalic as IconItalic,
+  TbStrikethrough as IconStrike,
+  TbHighlight as IconHighlight,
+  TbHeading as IconHeading,
+  TbIndentIncrease as IconIndent,
+  TbIndentDecrease as IconOutdent,
+  TbList as IconBulletList,
+  TbKeyboardHide as IconKeyboardHide,
+  TbCalendarEvent as IconToday,
+  TbChevronLeft as IconChevronLeft
 } from 'react-icons/tb';

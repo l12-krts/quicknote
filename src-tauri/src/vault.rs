@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+pub(crate) use quicknote_sync::paths::percent_decode;
+
 const REGISTRY_FILE: &str = "vaults.json";
 // Deleted notes and attachments are moved here (inside the vault) instead of
 // being destroyed, so a delete can always be undone by hand.
@@ -433,25 +435,6 @@ pub async fn vault_write_text(state: State<'_, VaultState>, id: String, path: St
     let _guard = crate::sync::write_lock();
     write_atomic(&file, text.as_bytes())?;
     Ok(fs::metadata(&file).map(|m| mtime_of(&m)).unwrap_or(0))
-}
-
-pub(crate) fn percent_decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
-            if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 // Write an attachment: the raw request body, at the header `x-path`

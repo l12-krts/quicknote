@@ -121,10 +121,17 @@ impl Config {
 
 // The saved settings, with a key made (and saved) if there is none yet.
 pub fn load(path: &Path) -> Result<Config, String> {
-    let mut config: Config = fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
+    load_or(path, Config::default())
+}
+
+// The same, starting from `fresh` when nothing was ever saved. Settings that
+// can't be read are never taken for that: they become the defaults (off).
+pub fn load_or(path: &Path, fresh: Config) -> Result<Config, String> {
+    let mut config = match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fresh,
+        Err(_) => Config::default(),
+    };
     if config.port < 1024 {
         config.port = DEFAULT_PORT;
     }
@@ -198,9 +205,19 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_start_is_not_a_broken_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let fresh = Config { enabled: true, ..Config::default() };
+        assert!(load_or(&path, fresh.clone()).unwrap().enabled);
+        fs::write(&path, "{ not json").unwrap();
+        assert!(!load_or(&path, fresh).unwrap().enabled);
+    }
+
+    #[test]
     fn load_makes_and_keeps_a_key() {
-        let dir = std::env::temp_dir().join(format!("qn-mcp-config-{}", crate::vault::now_millis()));
-        let path = dir.join(FILE_NAME);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
         let first = load(&path).unwrap();
         assert!(is_valid_key(&first.key));
         assert_eq!(load(&path).unwrap().key, first.key);
@@ -209,6 +226,5 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

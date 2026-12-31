@@ -16,6 +16,7 @@ import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
 import { isBound, matches, SHORTCUTS } from '../lib/shortcuts.js';
 import { toast } from '../lib/toast.js';
+import { writeClipboard } from '../lib/clipboard.js';
 import { attachFiles } from '../editor/interactions.js';
 import { MinimalBar } from './TitleBar.jsx';
 import Dock, { isNotePanel, leaveTab, placeOverlays } from './Dock.jsx';
@@ -36,8 +37,8 @@ import { interfaceStore, useInterface } from '../state/interfaceStore.js';
 import { chooseLayout, getDoc, setDoc, walk } from '../lib/interface.js';
 import { captureText, dailyNote, dailyPath, tickTask } from '../custom/noteActions.js';
 import { createEditorContext } from './editorContext.js';
+import { useNoteEdits, useOutsideChanges } from './useNoteEdits.js';
 
-const DOC_SYNC_MS = 120;
 const LAYOUT_VERSION = 1;
 const errorText = (error) => String(error?.message || error);
 
@@ -74,7 +75,6 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const views = useRef(new Map()); // note panel id -> NoteView handle
   const sidebarRef = useRef(null);
   const fileInputRef = useRef(null);
-  const pending = useRef(null); // { id, view, timer }
   const attachView = useRef(null);
   const saved = useRef(null); // the workspace as loaded
   const [dockReady, setDockReady] = useState(false);
@@ -143,24 +143,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   // ---- Edits from the editor -------------------------------------------------------
 
-  const flushPending = useCallback(() => {
-    const item = pending.current;
-    if (!item) return;
-    clearTimeout(item.timer);
-    pending.current = null;
-    item.view.qnPendingChange = false;
-    store.updateContent(item.id, item.view.state.doc.toString());
-  }, [store]);
-
-  const onDocChange = useCallback((id, view) => {
-    if (!id) return;
-    if (pending.current && (pending.current.id !== id || pending.current.view !== view)) flushPending();
-    view.qnPendingChange = true;
-    const item = pending.current || { id, view };
-    clearTimeout(item.timer);
-    item.timer = setTimeout(flushPending, DOC_SYNC_MS);
-    pending.current = item;
-  }, [flushPending]);
+  const { flushPending, onDocChange } = useNoteEdits(store);
 
   // ---- Loading ----------------------------------------------------------------------
 
@@ -190,7 +173,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     app.registerFlush(async () => {
       flushPending();
       await store.flush();
-    });
+    }, store);
     return () => {
       flushPending();
       store.flush();
@@ -240,48 +223,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     setResolving(vaultId);
   }, [store]);
 
-  // Changes made outside Quicknote, picked up when the window comes back.
-  useEffect(() => {
-    const onFocus = () => {
-      flushPending();
-      store.refresh().catch(() => {});
-    };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [store]);
-
-  // Changes an agent made through the MCP server (Settings → Agents), shown
-  // at once. A burst of them is one refresh at a time, plus one after.
-  useEffect(() => {
-    let alive = true;
-    let unlisten = null;
-    let running = false;
-    let again = false;
-    const refresh = async () => {
-      if (running) {
-        again = true;
-        return;
-      }
-      running = true;
-      flushPending();
-      await store.refresh().catch(() => {});
-      running = false;
-      if (again && alive) {
-        again = false;
-        refresh();
-      }
-    };
-    backend.onVaultChanged?.((change) => {
-      if (change?.vault === store.vault.id) refresh();
-    })?.then?.((fn) => {
-      if (alive) unlisten = fn;
-      else fn?.();
-    });
-    return () => {
-      alive = false;
-      unlisten?.();
-    };
-  }, [store]);
+  useOutsideChanges(store, flushPending);
 
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
@@ -913,7 +855,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     linkText: (id) => linkTextFor(store.get(id), store.list),
     copyLink(id) {
       const text = `[[${linkTextFor(store.get(id), store.list)}]]`;
-      navigator.clipboard?.writeText(text).then(() => toast(`Copied ${text}`)).catch(() => toast('Couldn’t copy', { tone: 'error' }));
+      writeClipboard({ 'text/plain': text }).then((copied) => (copied ? toast(`Copied ${text}`) : toast('Couldn’t copy', { tone: 'error' })));
     },
     reveal(path) {
       backend.reveal(vault.id, path).catch((error) => toast(errorText(error), { tone: 'error' }));

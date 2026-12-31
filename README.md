@@ -12,6 +12,7 @@
   <a href="https://github.com/l12-krts/quicknote/releases">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/sync.md">Sync</a> ·
+  <a href="docs/umbrel.md">Umbrel</a> ·
   <a href="docs/mcp.md">AI agents</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a>
 </p>
@@ -140,6 +141,14 @@ Sync is off until you turn it on in Settings → Sync. The server is on the rele
   </tr>
 </table>
 
+## In the browser, on your Umbrel
+
+The Quicknote app for [Umbrel](https://umbrel.com) puts Quicknote in every browser on your network: the full window on a computer, and a layout of its own on a phone. The same app is a sync server for the desktop app, and an MCP server for AI agents. **[Quicknote on an Umbrel →](docs/umbrel.md)**
+
+<p align="center">
+  <img src="docs/screenshots/web-phone.png" width="85%" alt="Quicknote on a phone: recent notes, a note with a task list and a table, and the tasks of all notes">
+</p>
+
 ## Use with AI agents (MCP)
 
 Quicknote can let AI agents such as Claude Code, Claude Desktop or Cursor read, search and edit your notes through MCP (the Model Context Protocol). Their changes show up in the open app right away.
@@ -198,4 +207,11 @@ npm run dev         # or just the interface in a browser; add ?demo to the URL f
 npm test            # unit tests
 ```
 
-The sync server lives in [`server/`](server) (`cargo build --release`).
+The sync server lives in [`server/`](server) (`cargo build --release`). The web app it can serve is the same interface, built with `npx vite build --mode web` into `dist-web`:
+
+```bash
+cargo run --manifest-path server/Cargo.toml -- --data /tmp/quicknote --web dist-web
+npx vite --mode web   # or, while that runs, the web app with live reload
+```
+
+[`server/Dockerfile`](server/Dockerfile) builds both into one image. `npm run test:sync` and `npm run test:e2e` test them together.

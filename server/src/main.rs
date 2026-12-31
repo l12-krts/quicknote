@@ -20,6 +20,8 @@ Options:
   --max-file-mb <n>       Largest file synced, in MiB (default 100)
   --retention-days <n>    How long replaced versions are kept for merging (default 60)
   --trust-proxy           Take client addresses from X-Forwarded-For from any peer
+  --web <dir>             Also serve the web app in <dir>, and agents at /mcp. The web app
+                          asks for no key: only behind a login (see docs/umbrel.md)
   -h, --help              Show this help
   -V, --version           Show the version
 
@@ -34,6 +36,7 @@ struct Args {
     max_file_mb: u64,
     retention_days: u64,
     trust_proxy: bool,
+    web: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -43,6 +46,7 @@ fn parse_args() -> Result<Option<Args>, String> {
     let mut max_file_mb = DEFAULT_MAX_FILE_MB;
     let mut retention_days = DEFAULT_RETENTION_DAYS;
     let mut trust_proxy = false;
+    let mut web = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
@@ -61,11 +65,12 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--max-file-mb" => max_file_mb = value("--max-file-mb")?.parse().ok().filter(|n| (1..=4096).contains(n)).ok_or("--max-file-mb must be from 1 to 4096")?,
             "--retention-days" => retention_days = value("--retention-days")?.parse().ok().filter(|n| (1..=3650).contains(n)).ok_or("--retention-days must be from 1 to 3650")?,
             "--trust-proxy" => trust_proxy = true,
+            "--web" => web = Some(PathBuf::from(value("--web")?)),
             other => return Err(format!("Unknown option {other}")),
         }
     }
     let data = data.ok_or("--data <dir> is required")?;
-    Ok(Some(Args { data, port, bind, max_file_mb, retention_days, trust_proxy }))
+    Ok(Some(Args { data, port, bind, max_file_mb, retention_days, trust_proxy, web }))
 }
 
 #[tokio::main]
@@ -112,6 +117,7 @@ async fn main() -> ExitCode {
     config.max_file_size = args.max_file_mb * 1024 * 1024;
     config.retention_days = args.retention_days;
     config.trust_proxy = args.trust_proxy;
+    config.web = args.web.clone();
     let server = match Server::bind(config).await {
         Ok(server) => server,
         Err(StartError::Listen(error)) => {
@@ -128,7 +134,12 @@ async fn main() -> ExitCode {
     println!("  Listening on http://{address}");
     println!("  Data: {}", args.data.display());
     println!("{key_note}");
-    println!("  Reach it from other devices with `tailscale funnel {}` (see docs/sync.md).", args.port);
+    if args.web.is_some() {
+        println!("  Web app: http://{address}/ (no key asked: keep it behind a login)");
+        println!("  Agents: http://{address}/mcp");
+    } else {
+        println!("  Reach it from other devices with `tailscale funnel {}` (see docs/sync.md).", args.port);
+    }
     server.run(shutdown_signal()).await;
     println!("Stopped.");
     ExitCode::SUCCESS

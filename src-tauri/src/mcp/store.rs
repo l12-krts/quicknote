@@ -3,23 +3,17 @@
 // hidden or app folders (`.trash`, `.git`, …), no symlinks on the way, and
 // only `.md` files are ever written. Deletes move to the vault's .trash, like
 // the app's. Errors name vault paths only, never where the vault is on disk.
-use super::links::{self, LinkNote};
-use super::note_file::{self, Meta, NoteFile, NOTE_EXTENSION};
 use crate::vault::{self, Entry};
-use serde::Serialize;
-use serde_json::Value;
-use sha2::{Digest, Sha256};
+use quicknote_sync::agents::links;
+use quicknote_sync::agents::note_file::{self, NOTE_EXTENSION};
+use quicknote_sync::agents::notebook::{
+    check_size, check_version, file_name, is_note_path, join, new_note_text, parent, rewrite_links, updated_note_text, FileEntry, Indexed, Listing, Moved, Note, NoteEntry, NoteRef, Notebook,
+    Result, MAX_LIST, MAX_READ_BYTES,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-
-pub type Result<T> = std::result::Result<T, String>;
-
-// Largest note an agent may write, and read.
-pub const MAX_NOTE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_LIST: usize = 5000;
 
 pub struct VaultDir {
     pub id: String,
@@ -139,22 +133,6 @@ pub fn note_rel(rel: &str) -> Result<String> {
     Ok(if links::strip_md(&clean) == clean { format!("{clean}{NOTE_EXTENSION}") } else { clean })
 }
 
-fn is_note_path(rel: &str) -> bool {
-    links::strip_md(rel) != rel && !parent(rel).to_lowercase().ends_with(".assets")
-}
-
-fn parent(rel: &str) -> &str {
-    rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("")
-}
-
-fn file_name(rel: &str) -> &str {
-    rel.rsplit_once('/').map(|(_, n)| n).unwrap_or(rel)
-}
-
-fn join(folder: &str, name: &str) -> String {
-    if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") }
-}
-
 // Lowercased names in a folder (file names ignore case on Windows / macOS).
 fn taken_names(dir: &Path) -> HashSet<String> {
     fs::read_dir(dir)
@@ -180,30 +158,6 @@ fn folder_for_new(dir: &VaultDir, folder: &str) -> Result<String> {
 }
 
 // ---- Listing ---------------------------------------------------------------------------
-
-#[derive(Serialize)]
-pub struct NoteEntry {
-    pub path: String,
-    pub title: String,
-    pub size: u64,
-    pub modified: String,
-}
-
-#[derive(Serialize)]
-pub struct FileEntry {
-    pub path: String,
-    pub size: u64,
-}
-
-#[derive(Serialize)]
-pub struct Listing {
-    pub folder: String,
-    pub folders: Vec<String>,
-    pub notes: Vec<NoteEntry>,
-    pub files: Vec<FileEntry>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub truncated: bool,
-}
 
 fn scan(dir: &VaultDir, folder: &str, recursive: bool) -> Result<Vec<Entry>> {
     let base = if folder.is_empty() { dir.root.clone() } else { locate(dir, folder)? };
@@ -259,47 +213,6 @@ pub fn all_notes(dir: &VaultDir) -> Vec<Entry> {
 
 // ---- Reading ---------------------------------------------------------------------------
 
-pub struct Note {
-    pub path: String,
-    pub raw: String,
-    pub file: NoteFile,
-    pub size: u64,
-    pub mtime: u64,
-}
-
-impl Note {
-    pub fn title(&self) -> &str {
-        links::strip_md(file_name(&self.path))
-    }
-
-    // Changes whenever the file's text does: pass it back to a write to be
-    // sure nothing changed in between.
-    pub fn version(&self) -> String {
-        version_of(&self.raw)
-    }
-
-    // What an agent sees about a note besides its text.
-    pub fn summary(&self, vault: &VaultDir) -> Value {
-        serde_json::json!({
-            "vault": vault.id,
-            "path": self.path,
-            "title": self.title(),
-            "folder": parent(&self.path),
-            "id": self.file.meta.id_str(),
-            "createdAt": Meta::time_str(&self.file.meta.created_at),
-            "updatedAt": Meta::time_str(&self.file.meta.updated_at),
-            "pinned": self.file.meta.pinned,
-            "size": self.size,
-            "modified": note_file::iso_time(self.mtime),
-            "version": self.version(),
-        })
-    }
-}
-
-pub fn version_of(raw: &str) -> String {
-    Sha256::digest(raw.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
-}
-
 pub fn read_note(dir: &VaultDir, rel: &str) -> Result<Note> {
     let path = note_rel(rel)?;
     let file = locate(dir, &path)?;
@@ -340,42 +253,12 @@ fn read_head(file: &Path) -> Option<String> {
 
 // ---- Writing ---------------------------------------------------------------------------
 
-fn check_size(body: &str) -> Result<()> {
-    if body.len() > MAX_NOTE_BYTES {
-        return Err(format!("A note can be at most {} MiB", MAX_NOTE_BYTES / 1024 / 1024));
-    }
-    Ok(())
-}
-
-pub fn normalize(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-fn check_version(note: &Note, expected: Option<&str>) -> Result<()> {
-    match expected {
-        Some(version) if version != note.version() => Err(format!(
-            "{} changed since you read it (version is now {}). Read it again before changing it.",
-            note.path,
-            note.version()
-        )),
-        _ => Ok(()),
-    }
-}
-
 // The note with a new body: same header, `updatedAt` now (a note without a
 // header gets one, with a new id).
 pub fn write_body(dir: &VaultDir, note: &Note, body: &str, expected: Option<&str>, now_ms: u64) -> Result<Note> {
     check_version(note, expected)?;
     check_size(body)?;
-    let mut meta = note.file.meta.clone();
-    if meta.id_str().is_none() {
-        meta.id = Some(Value::String(note_file::new_note_id(now_ms)));
-    }
-    if Meta::time_str(&meta.created_at).is_none() {
-        meta.created_at = Some(Value::String(note_file::iso_time(now_ms)));
-    }
-    meta.updated_at = Some(Value::String(note_file::iso_time(now_ms)));
-    let text = note_file::encode(&meta, body);
+    let text = updated_note_text(note, body, now_ms);
     let file = locate(dir, &note.path)?;
     vault::write_atomic(&file, text.as_bytes()).map_err(|_| format!("Couldn't write {}", note.path))?;
     read_note(dir, &note.path)
@@ -388,14 +271,7 @@ pub fn create_note(dir: &VaultDir, folder: &str, title: &str, body: &str, now_ms
     let base = note_file::safe_path_segment(title, "Untitled");
     let folder_path = if folder.is_empty() { dir.root.clone() } else { locate(dir, &folder)? };
     fs::create_dir_all(&folder_path).map_err(|e| io_error(e, &folder))?;
-    let stamp = note_file::iso_time(now_ms);
-    let meta = Meta {
-        id: Some(Value::String(note_file::new_note_id(now_ms))),
-        created_at: Some(Value::String(stamp.clone())),
-        updated_at: Some(Value::String(stamp)),
-        pinned: false,
-    };
-    let text = note_file::encode(&meta, body);
+    let text = new_note_text(body, now_ms);
     let taken = taken_names(&folder_path);
     for n in 0..10_000 {
         let name = if n == 0 { base.clone() } else { note_file::safe_path_segment(&format!("{base} {n}"), "Untitled") };
@@ -420,84 +296,13 @@ pub fn create_note(dir: &VaultDir, folder: &str, title: &str, body: &str, now_ms
 
 // ---- Moving, with links ----------------------------------------------------------------
 
-struct Indexed {
-    note: LinkNote,
-    header: String,
-    body: String,
-    version: String,
-}
-
-// Every note with its body, ordered like the app's note list (most recently
-// updated first), which decides who wins a shared title.
-fn link_index(dir: &VaultDir) -> Vec<Indexed> {
-    let mut notes: Vec<(i64, Indexed)> = all_notes(dir)
-        .into_iter()
-        .filter_map(|entry| {
-            let file = locate(dir, &entry.path).ok()?;
-            if entry.size > MAX_READ_BYTES {
-                return None;
-            }
-            let raw = String::from_utf8_lossy(&fs::read(file).ok()?).into_owned();
-            let parsed = note_file::parse(&raw);
-            let stamp = [&parsed.meta.updated_at, &parsed.meta.created_at]
-                .into_iter()
-                .find_map(|value| Meta::time_str(value).and_then(note_file::parse_iso_time))
-                .unwrap_or(entry.mtime as i64);
-            let note = LinkNote::from_path(&entry.path);
-            Some((stamp, Indexed { note, header: parsed.header, body: parsed.body, version: version_of(&raw) }))
-        })
-        .collect();
-    notes.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
-    notes.into_iter().map(|(_, indexed)| indexed).collect()
-}
-
-// Rewrite links to the notes that moved (`moves`: old path → new path, as
-// pathKeys of the old ones). Returns the paths of the notes it changed.
+// Rewrite links to the notes that moved. Returns the paths it changed.
 fn relink(dir: &VaultDir, index: &[Indexed], moves: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    let before: Vec<LinkNote> = index.iter().map(|i| i.note.clone()).collect();
-    let mut moved = HashSet::new();
-    let after: Vec<LinkNote> = before
-        .iter()
-        .enumerate()
-        .map(|(i, note)| match moves(&note.path) {
-            Some(path) => {
-                moved.insert(i);
-                LinkNote::from_path(&path)
-            }
-            None => note.clone(),
-        })
-        .collect();
-    let bodies: Vec<String> = index.iter().map(|i| i.body.clone()).collect();
-    let mut changed = Vec::new();
-    for (i, body) in links::rewrite_after_move(&before, &after, &moved, &bodies) {
-        let path = &after[i].path;
-        let Ok(file) = locate(dir, path) else { continue };
-        // The app may have saved the note since it was read: rewrite what's
-        // there now, so the user's edit isn't lost.
-        let Ok(bytes) = fs::read(&file) else { continue };
-        let raw = String::from_utf8_lossy(&bytes);
-        let text = if version_of(&raw) == index[i].version {
-            format!("{}{}", index[i].header, body)
-        } else {
-            let fresh = note_file::parse(&raw);
-            match links::rewrite_after_move(&before, &after, &moved, std::slice::from_ref(&fresh.body)).pop() {
-                Some((_, body)) => format!("{}{}", fresh.header, body),
-                None => continue,
-            }
-        };
-        if vault::write_atomic(&file, text.as_bytes()).is_ok() {
-            changed.push(path.clone());
-        }
-    }
-    changed
-}
-
-#[derive(Serialize)]
-pub struct Moved {
-    pub from: String,
-    pub to: String,
-    // Notes whose links were rewritten to follow.
-    pub relinked: Vec<String>,
+    rewrite_links(index, moves, &|path, rewrite| {
+        let Ok(file) = locate(dir, path) else { return false };
+        let Ok(bytes) = fs::read(&file) else { return false };
+        rewrite(&String::from_utf8_lossy(&bytes)).is_some_and(|text| vault::write_atomic(&file, text.as_bytes()).is_ok())
+    })
 }
 
 fn same_key(a: &str, b: &str) -> bool {
@@ -537,7 +342,7 @@ pub fn move_note(dir: &VaultDir, rel: &str, folder: Option<&str>, title: Option<
             .find(|path| !taken.contains(&file_name(path).to_lowercase()))
             .ok_or("Couldn't find a free name")?
     };
-    let index = link_index(dir);
+    let index = dir.link_index();
     vault::move_within(&dir.root, &from, &to).map_err(|e| format!("Couldn't move {from}: {e}"))?;
     let exact = index.iter().any(|item| item.note.path == from);
     let relinked = relink(dir, &index, &|path| (if exact { path == from } else { same_key(path, &from) }).then(|| to.clone()));
@@ -592,7 +397,7 @@ pub fn move_folder(dir: &VaultDir, rel: &str, to: &str) -> Result<Moved> {
     if !same_key(&from, &to) && locate(dir, &to)?.exists() {
         return Err(format!("Something with that name already exists: {to}"));
     }
-    let index = link_index(dir);
+    let index = dir.link_index();
     vault::move_within(&dir.root, &from, &to).map_err(|e| format!("Couldn't move {from}: {e}"))?;
     let exact = format!("{from}/");
     let any_exact = index.iter().any(|item| item.note.path.starts_with(&exact));
@@ -621,122 +426,54 @@ pub fn trash(dir: &VaultDir, rel: &str, note: bool) -> Result<(String, String)> 
     Ok((path, trashed))
 }
 
-// ---- Search and links ------------------------------------------------------------------
+// ---- As the tools use it ---------------------------------------------------------------
 
-#[derive(Serialize)]
-pub struct Hit {
-    pub vault: String,
-    pub path: String,
-    pub title: String,
-    pub matches: Vec<Snippet>,
-}
-
-#[derive(Serialize)]
-pub struct Snippet {
-    pub line: usize,
-    pub text: String,
-}
-
-const SNIPPET_CHARS: usize = 160;
-const SNIPPETS_PER_NOTE: usize = 3;
-
-// A line shortened around its first match.
-fn snippet(line: &str, at: usize) -> String {
-    let chars: Vec<char> = line.trim_end().chars().collect();
-    if chars.len() <= SNIPPET_CHARS {
-        return chars.into_iter().collect();
+impl Notebook for VaultDir {
+    fn id(&self) -> &str {
+        &self.id
     }
-    // `at` is only roughly where the match is (see search): it may not fall
-    // between two characters.
-    let at = line.get(..at.min(line.len())).map_or(0, |before| before.chars().count());
-    let start = at.saturating_sub(SNIPPET_CHARS / 3).min(chars.len() - SNIPPET_CHARS);
-    let mut out: String = chars[start..start + SNIPPET_CHARS].iter().collect();
-    if start > 0 {
-        out.insert(0, '…');
+    fn name(&self) -> &str {
+        &self.name
     }
-    if start + SNIPPET_CHARS < chars.len() {
-        out.push('…');
+    fn clean_folder(&self, folder: &str) -> Result<String> {
+        if folder.split(['/', '\\']).all(str::is_empty) { Ok(String::new()) } else { clean_rel(folder) }
     }
-    out
-}
-
-// Notes containing every term (in the title or text, ignoring case), with
-// the lines that match. `limit` hits at most; true when there were more.
-pub fn search(dir: &VaultDir, terms: &[String], folder: &str, limit: usize, hits: &mut Vec<Hit>) -> Result<bool> {
-    let prefix = if folder.split(['/', '\\']).all(str::is_empty) { String::new() } else { format!("{}/", clean_rel(folder)?.to_lowercase()) };
-    let mut notes = all_notes(dir);
-    notes.retain(|entry| entry.path.to_lowercase().starts_with(&prefix));
-    notes.sort_by_key(|entry| std::cmp::Reverse(entry.mtime));
-    for entry in notes {
-        let Ok(note) = read_note(dir, &entry.path) else { continue };
-        let title = note.title().to_string();
-        let haystack = format!("{}\n{}", title.to_lowercase(), note.file.body.to_lowercase());
-        if !terms.iter().all(|term| haystack.contains(term.as_str())) {
-            continue;
-        }
-        if hits.len() >= limit {
-            return Ok(true);
-        }
-        let matches = note
-            .file
-            .body
-            .lines()
-            .enumerate()
-            .filter_map(|(i, line)| {
-                let lower = line.to_lowercase();
-                let at = terms.iter().filter_map(|term| lower.find(term.as_str())).min()?;
-                // Lowercasing can change byte lengths (even when the total
-                // stays the same); map the offset back roughly.
-                let at = if lower.len() == line.len() { at } else { 0 };
-                Some(Snippet { line: i + 1, text: snippet(line, at) })
-            })
-            .take(SNIPPETS_PER_NOTE)
-            .collect();
-        hits.push(Hit { vault: dir.id.clone(), path: note.path, title, matches });
+    fn list(&self, folder: &str, recursive: bool) -> Result<Listing> {
+        list(self, folder, recursive)
     }
-    Ok(false)
-}
-
-#[derive(Serialize)]
-pub struct OutLink {
-    pub target: String,
-    // The note it finds, or null for a link to a missing note.
-    pub path: Option<String>,
-}
-
-#[derive(Serialize)]
-pub struct NoteLinks {
-    pub path: String,
-    pub outgoing: Vec<OutLink>,
-    pub backlinks: Vec<String>,
-}
-
-pub fn note_links(dir: &VaultDir, rel: &str) -> Result<NoteLinks> {
-    let path = read_note(dir, rel)?.path;
-    let index = link_index(dir);
-    let notes: Vec<LinkNote> = index.iter().map(|i| i.note.clone()).collect();
-    let resolver = links::Resolver::new(&notes);
-    let me = notes.iter().position(|n| n.path == path).ok_or_else(|| format!("Not found: {path}"))?;
-    let mut outgoing = Vec::new();
-    let mut seen = HashSet::new();
-    for link in links::extract_links(&index[me].body) {
-        if !link.target.is_empty() && seen.insert(link.target.to_lowercase()) {
-            let found = resolver.resolve(&link.target).map(|i| notes[i].path.clone());
-            outgoing.push(OutLink { target: link.target, path: found });
-        }
+    fn all_notes(&self) -> Vec<NoteRef> {
+        all_notes(self).into_iter().map(|entry| NoteRef { path: entry.path, size: entry.size, mtime: entry.mtime }).collect()
     }
-    let backlinks = index
-        .iter()
-        .enumerate()
-        .filter(|(i, item)| *i != me && links::extract_links(&item.body).iter().any(|l| resolver.resolve(&l.target) == Some(me)))
-        .map(|(_, item)| item.note.path.clone())
-        .collect();
-    Ok(NoteLinks { path, outgoing, backlinks })
+    fn read_note(&self, rel: &str) -> Result<Note> {
+        read_note(self, rel)
+    }
+    fn find_by_id(&self, id: &str) -> Result<String> {
+        find_by_id(self, id)
+    }
+    fn write_body(&self, note: &Note, body: &str, expected: Option<&str>, now_ms: u64) -> Result<Note> {
+        write_body(self, note, body, expected, now_ms)
+    }
+    fn create_note(&self, folder: &str, title: &str, body: &str, now_ms: u64) -> Result<Note> {
+        create_note(self, folder, title, body, now_ms)
+    }
+    fn move_note(&self, rel: &str, folder: Option<&str>, title: Option<&str>) -> Result<Moved> {
+        move_note(self, rel, folder, title)
+    }
+    fn create_folder(&self, rel: &str) -> Result<(String, bool)> {
+        create_folder(self, rel)
+    }
+    fn move_folder(&self, rel: &str, to: &str) -> Result<Moved> {
+        move_folder(self, rel, to)
+    }
+    fn trash(&self, rel: &str, note: bool) -> Result<(String, String)> {
+        trash(self, rel, note)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quicknote_sync::agents::note_file::Meta;
 
     fn temp_vault(name: &str) -> VaultDir {
         let root = std::env::temp_dir().join(format!("qn-mcp-store-{name}-{}", vault::now_millis()));
@@ -781,7 +518,7 @@ mod tests {
         let line = format!("\u{212A}\u{130}\u{130}{}", "a".repeat(200));
         create_note(&dir, "", "Fold", &line, 1).unwrap();
         let mut hits = Vec::new();
-        search(&dir, &["\u{130}".to_lowercase()], "", 10, &mut hits).unwrap();
+        dir.search(&["\u{130}".to_lowercase()], "", 10, &mut hits).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].matches[0].line, 1);
         fs::remove_dir_all(&dir.root).unwrap();
@@ -807,7 +544,7 @@ mod tests {
         assert!(listing.folders.iter().chain(listing.notes.iter().map(|n| &n.path)).all(|p| !p.contains("Private")), "{:?}", listing.folders);
         assert!(list(&dir, "Work/Private", false).is_err());
         let mut hits = Vec::new();
-        search(&dir, &["unshared".into()], "", 10, &mut hits).unwrap();
+        dir.search(&["unshared".into()], "", 10, &mut hits).unwrap();
         assert!(hits.is_empty());
         let secret_id = note_file::parse(&fs::read_to_string(dir.root.join("Work/Private/Secret.md")).unwrap()).meta.id_str().unwrap().to_string();
         assert!(find_by_id(&dir, &secret_id).is_err());
@@ -825,7 +562,7 @@ mod tests {
         let dir = temp_vault("race");
         create_note(&dir, "", "Plan", "", 1).unwrap();
         create_note(&dir, "", "Index", "See [[Plan]].", 2).unwrap();
-        let index = link_index(&dir);
+        let index = dir.link_index();
         // The app saves Index after it was read, before the links are rewritten.
         let file = dir.root.join("Index.md");
         let saved = fs::read_to_string(&file).unwrap().replace("See [[Plan]].", "See [[Plan]]. Typed just now.");
@@ -927,17 +664,17 @@ mod tests {
         create_note(&dir, "x", "Gamma", "beta again, [[Alpha]] [[Nowhere]]", 2).unwrap();
         create_note(&dir, "", "Other", "nothing", 1).unwrap();
         let mut hits = Vec::new();
-        assert!(!search(&dir, &["beta".into()], "", 10, &mut hits).unwrap());
+        assert!(!dir.search(&["beta".into()], "", 10, &mut hits).unwrap());
         assert_eq!(hits.len(), 2);
         let mut hits = Vec::new();
-        search(&dir, &["beta".into(), "gamma".into()], "", 10, &mut hits).unwrap();
+        dir.search(&["beta".into(), "gamma".into()], "", 10, &mut hits).unwrap();
         assert_eq!(hits.len(), 2); // Gamma matches by its title
         let mut hits = Vec::new();
-        search(&dir, &["beta".into()], "x", 10, &mut hits).unwrap();
+        dir.search(&["beta".into()], "x", 10, &mut hits).unwrap();
         assert_eq!(hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), vec!["x/Gamma.md"]);
         assert_eq!(hits[0].matches[0].line, 1);
 
-        let found = note_links(&dir, "x/Gamma").unwrap();
+        let found = dir.note_links("x/Gamma").unwrap();
         assert_eq!(found.backlinks, vec!["Alpha.md".to_string()]);
         assert_eq!(found.outgoing.len(), 2);
         assert_eq!(found.outgoing[0].path.as_deref(), Some("Alpha.md"));

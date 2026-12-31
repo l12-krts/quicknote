@@ -25,9 +25,10 @@ import {
   usesOf
 } from '../lib/shortcuts.js';
 import { MONO_FONTS, NOTE_FONTS, UI_FONTS } from '../lib/fonts.js';
-import { backend } from '../lib/backend.js';
+import { backend, hosted } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
 import { toast } from '../lib/toast.js';
+import { writeClipboard } from '../lib/clipboard.js';
 import VaultIcon from './VaultIcon.jsx';
 import { showMenu } from './Menu.jsx';
 import { Keys, Segmented, Select, Switch } from './controls.jsx';
@@ -36,6 +37,7 @@ import { confirmDialog, promptDialog } from './Dialog.jsx';
 import { claudeCommand, jsonConfig, maskedKey } from '../lib/mcpConnect.js';
 import {
   IconAgent,
+  IconChevronRight,
   IconCopy,
   IconCustomize,
   IconEditor,
@@ -60,6 +62,7 @@ import {
   IconSync
 } from './icons.js';
 import SyncSettings from './SyncSettings.jsx';
+import { DeletedFiles, ServerSync } from './ServerSettings.jsx';
 import { ShapeControls, ThemeColors } from './ThemeEditor.jsx';
 
 // What the tab needs from the workspace (Workspace.jsx). A context, as the
@@ -192,7 +195,7 @@ const Appearance = memo(function Appearance({ settings, update, onCustomize }) {
   const mono = settings.monospaceNotes;
   return (
     <>
-      <CustomizeButton onCustomize={onCustomize} />
+      {onCustomize && <CustomizeButton onCustomize={onCustomize} />}
       <h3 className="settings-heading">Theme</h3>
       <div className="theme-grid">
         {themes.map(([id, theme]) => (
@@ -387,7 +390,7 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
       <div className="settings-heading-row">
         <h3 className="settings-heading">
           Vaults
-          <InfoTip label="Vaults" text="Folders of plain Markdown notes" />
+          <InfoTip label="Vaults" text={hosted ? 'Notes kept apart: work, home, a project' : 'Folders of plain Markdown notes'} />
         </h3>
         <button type="button" className="button" onClick={actions.addVault}>
           <IconPlus /> Add vault
@@ -411,7 +414,7 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
                 {vault.id === currentId && <span className="badge">Open</span>}
                 {vault.exists === false && <span className="badge is-danger">Folder not found</span>}
               </div>
-              <div className="vault-item-path" title={vault.path}>{vault.path}</div>
+              {!hosted && <div className="vault-item-path" title={vault.path}>{vault.path}</div>}
             </div>
             <div className="vault-item-actions">
               {vault.id !== currentId && vault.exists !== false && (
@@ -425,18 +428,21 @@ function Vaults({ vaults, currentId, actions, settings, update }) {
               <button type="button" className="icon-button" aria-label="Rename" data-tip="Rename" onClick={() => actions.renameVault(vault)}>
                 <IconRename />
               </button>
-              {vault.exists !== false && (
+              {vault.exists !== false && !hosted && (
                 <button type="button" className="icon-button" aria-label="Show in folder" data-tip="Show in folder" onClick={() => actions.revealVault(vault.id)}>
                   <IconFolder />
                 </button>
               )}
-              <button type="button" className="icon-button" aria-label="Remove from list" data-tip="Remove from list" disabled={vault.id === currentId} onClick={() => actions.removeVault(vault)}>
-                <IconTrash />
-              </button>
+              {!hosted && (
+                <button type="button" className="icon-button" aria-label="Remove from list" data-tip="Remove from list" disabled={vault.id === currentId} onClick={() => actions.removeVault(vault)}>
+                  <IconTrash />
+                </button>
+              )}
             </div>
           </li>
         ))}
       </ul>
+      {hosted && currentId && <DeletedFiles vault={vaults.find((vault) => vault.id === currentId)} />}
     </>
   );
 }
@@ -456,16 +462,37 @@ function useCopy() {
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = useCallback(async (id, text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(null), COPIED_MS);
-    } catch (error) {
-      toast(`Couldn’t copy: ${errorText(error)}`, { tone: 'error' });
+    if (!(await writeClipboard({ 'text/plain': text }))) {
+      toast('Couldn’t copy', { tone: 'error' });
+      return;
     }
+    setCopied(id);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(null), COPIED_MS);
   }, []);
   return [copied, copy];
+}
+
+// A secret: hidden until asked for, copied either way. `onNew` replaces it.
+function KeyField({ value, label, onNew }) {
+  const [revealed, setRevealed] = useState(false);
+  const [copied, copy] = useCopy();
+  return (
+    <div className="mcp-key">
+      <code className={`mcp-key-value${revealed ? ' is-revealed' : ''}`} aria-label={label}>{revealed ? value : maskedKey(value)}</code>
+      <button type="button" className="icon-button" aria-label={revealed ? 'Hide key' : 'Show key'} data-tip={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)}>
+        {revealed ? <IconHide /> : <IconEye />}
+      </button>
+      <button type="button" className={`icon-button${copied ? ' is-copied' : ''}`} aria-label="Copy key" data-tip={copied ? 'Copied' : 'Copy'} onClick={() => copy('key', value)}>
+        {copied ? <IconCheck /> : <IconCopy />}
+      </button>
+      {onNew && (
+        <button type="button" className="icon-button" aria-label="New key" data-tip="New key" onClick={onNew}>
+          <IconRefresh />
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ServerStatus({ status, busy }) {
@@ -501,7 +528,6 @@ function CommitInput({ value, onCommit, className = '', ...props }) {
 function Agents({ vaults }) {
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [revealed, setRevealed] = useState(false);
   const [snippet, setSnippet] = useState('claude');
   const [copied, copy] = useCopy();
 
@@ -546,7 +572,6 @@ function Agents({ vaults }) {
   if (!info) return null;
   const { config, status } = info;
   const { key } = config;
-  const shownKey = revealed ? key : maskedKey(key);
   const snippetFor = (k) => (snippet === 'claude' ? claudeCommand(config, k) : jsonConfig(config, k));
   const chosen = new Set(config.vaults);
   const toggleVault = (id, on) => save({ vaults: on ? [...config.vaults, id] : config.vaults.filter((item) => item !== id) });
@@ -566,36 +591,27 @@ function Agents({ vaults }) {
           <span>{status.message}{status.code === 'port-in-use' ? '. Choose another port.' : ''}</span>
         </div>
       )}
-      <Row label="Port" info="On 127.0.0.1, for your tunnel">
-        <CommitInput
-          className="mcp-port"
-          inputMode="numeric"
-          aria-label="Port"
-          value={String(config.port)}
-          onCommit={(text, undo) => {
-            const port = Number(text);
-            if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-              toast('Choose a port from 1024 to 65535', { tone: 'error' });
-              undo();
-              return;
-            }
-            save({ port });
-          }}
-        />
-      </Row>
+      {!hosted && (
+        <Row label="Port" info="On 127.0.0.1, for your tunnel">
+          <CommitInput
+            className="mcp-port"
+            inputMode="numeric"
+            aria-label="Port"
+            value={String(config.port)}
+            onCommit={(text, undo) => {
+              const port = Number(text);
+              if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+                toast('Choose a port from 1024 to 65535', { tone: 'error' });
+                undo();
+                return;
+              }
+              save({ port });
+            }}
+          />
+        </Row>
+      )}
       <Row label="Access key" info="Agents send it with every request">
-        <div className="mcp-key">
-          <code className={`mcp-key-value${revealed ? ' is-revealed' : ''}`} aria-label="Access key">{shownKey}</code>
-          <button type="button" className="icon-button" aria-label={revealed ? 'Hide key' : 'Show key'} data-tip={revealed ? 'Hide' : 'Show'} onClick={() => setRevealed(!revealed)}>
-            {revealed ? <IconHide /> : <IconEye />}
-          </button>
-          <button type="button" className={`icon-button${copied === 'key' ? ' is-copied' : ''}`} aria-label="Copy key" data-tip={copied === 'key' ? 'Copied' : 'Copy'} onClick={() => copy('key', key)}>
-            {copied === 'key' ? <IconCheck /> : <IconCopy />}
-          </button>
-          <button type="button" className="icon-button" aria-label="New key" data-tip="New key" onClick={regenerate}>
-            <IconRefresh />
-          </button>
-        </div>
+        <KeyField value={key} label="Access key" onNew={regenerate} />
       </Row>
 
       <h3 className="settings-heading">Access</h3>
@@ -621,16 +637,18 @@ function Agents({ vaults }) {
       </Row>
 
       <h3 className="settings-heading">Connect</h3>
-      <Row label="Public URL" info="Your tunnel’s HTTPS address">
-        <CommitInput
-          className="mcp-url"
-          type="url"
-          aria-label="Public URL"
-          placeholder="https://name.tailnet.ts.net"
-          value={config.publicUrl}
-          onCommit={(text) => save({ publicUrl: text.trim() })}
-        />
-      </Row>
+      {!hosted && (
+        <Row label="Public URL" info="Your tunnel’s HTTPS address">
+          <CommitInput
+            className="mcp-url"
+            type="url"
+            aria-label="Public URL"
+            placeholder="https://name.tailnet.ts.net"
+            value={config.publicUrl}
+            onCommit={(text) => save({ publicUrl: text.trim() })}
+          />
+        </Row>
+      )}
       <div className="mcp-snippet">
         <div className="mcp-snippet-bar">
           <Segmented label="Client" value={snippet} options={SNIPPETS} onChange={setSnippet} />
@@ -638,10 +656,10 @@ function Agents({ vaults }) {
             {copied === 'snippet' ? <IconCheck /> : <IconCopy />} {copied === 'snippet' ? 'Copied' : 'Copy'}
           </button>
         </div>
-        <pre className="mcp-snippet-code">{snippetFor(shownKey)}</pre>
+        <pre className="mcp-snippet-code">{snippetFor(maskedKey(key))}</pre>
       </div>
       <p className="settings-note mcp-note">
-        Share it only through an HTTPS tunnel, like Tailscale Funnel or cloudflared.{' '}
+        {hosted ? 'Whoever has the key can use these notes.' : 'Share it only through an HTTPS tunnel, like Tailscale Funnel or cloudflared.'}{' '}
         <a href={MCP_DOCS} onClick={(event) => { event.preventDefault(); backend.openUrl(MCP_DOCS); }}>
           Setup guide <IconExternal aria-hidden="true" />
         </a>
@@ -875,7 +893,7 @@ function About() {
       <img className="about-logo" src={logoUrl} alt="" width="64" height="64" />
       <div className="about-name">Quicknote</div>
       <div className="about-version">Version {versionLabel(VERSION)}</div>
-      <p className="about-text">Fast notes in plain Markdown files, in folders you choose.</p>
+      <p className="about-text">{hosted ? 'Fast notes in Markdown, kept on your own server.' : 'Fast notes in plain Markdown files, in folders you choose.'}</p>
       <div className="about-links">
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote')}>Source code</button>
         <button type="button" className="button" onClick={() => backend.openUrl('https://github.com/l12-krts/quicknote/releases')}>Releases</button>
@@ -915,10 +933,15 @@ function About() {
 }
 
 // What Settings → Sync builds its rows from.
-const SYNC_PARTS = { Row, CommitInput, useCopy };
+const SYNC_PARTS = { Row, CommitInput, KeyField, useCopy };
 
 // How long a dragged slider rests before the notes behind follow it.
 const SETTLE_MS = 200;
+
+// On a phone (`phone`) the sections are a list first, and each a screen of
+// its own; what only a big window has is left out.
+const PHONE_SECTIONS = SECTIONS.filter((item) => item.id !== 'shortcuts');
+export const sectionLabel = (id) => SECTIONS.find((item) => item.id === id)?.label;
 
 const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   const onNavKey = (event) => {
@@ -956,9 +979,10 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
 });
 
 // `section`: the one to show; `at` changes when it's asked for again.
-export default function SettingsTab({ section: asked = 'appearance', at }) {
+export default function SettingsTab({ section: asked = 'appearance', at, phone = null }) {
   const { settings, update, vaults, currentVaultId, vaultActions, onResolveConflicts, onCustomize } = useContext(SettingsContext);
-  const [section, setSection] = useState(SECTIONS.some((item) => item.id === asked) ? asked : 'appearance');
+  const [chosen, setSection] = useState(SECTIONS.some((item) => item.id === asked) ? asked : 'appearance');
+  const section = phone ? phone.section : chosen;
   const [draft, setDraft] = useState(null);
   const panelRef = useRef(null);
 
@@ -1026,16 +1050,31 @@ export default function SettingsTab({ section: asked = 'appearance', at }) {
     }
   };
 
+  if (phone && !section) {
+    return (
+      <nav className="phone-settings" aria-label="Settings">
+        {PHONE_SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" className="phone-row" onClick={() => phone.open(id)}>
+            <Icon className="phone-row-icon" aria-hidden="true" />
+            <span className="phone-row-title">{label}</span>
+            <IconChevronRight className="phone-row-more" aria-hidden="true" />
+          </button>
+        ))}
+      </nav>
+    );
+  }
+
   return (
     <div className="settings-tab" role="region" aria-label="Settings" ref={panelRef}>
-      <Nav section={section} setSection={setSection} vimKeys={view.vimKeys} />
+      {!phone && <Nav section={section} setSection={setSection} vimKeys={view.vimKeys} />}
       <div className="settings-scroll" key={section}>
         <div className="settings-page">
-          <h2 className="settings-title">{SECTIONS.find((item) => item.id === section)?.label}</h2>
-          {section === 'appearance' && <Appearance settings={view} update={change} onCustomize={customize} />}
+          {!phone && <h2 className="settings-title">{sectionLabel(section)}</h2>}
+          {section === 'appearance' && <Appearance settings={view} update={change} onCustomize={phone ? null : customize} />}
           {section === 'editor' && <EditorSettings settings={view} update={change} />}
           {section === 'vaults' && <Vaults vaults={vaults} currentId={currentVaultId} actions={actions} settings={view} update={change} />}
-          {section === 'sync' && (
+          {section === 'sync' && hosted && <ServerSync parts={SYNC_PARTS} />}
+          {section === 'sync' && !hosted && (
             <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
           )}
           {section === 'agents' && <Agents vaults={vaults} />}

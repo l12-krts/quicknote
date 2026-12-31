@@ -1,5 +1,6 @@
 // The menu of the vault switcher: in the files column, and as a piece of its
 // own (custom/pieces.jsx).
+import { hosted } from '../lib/backend.js';
 import { vaultIconComponent } from './VaultIcon.jsx';
 import { IconFolder, IconPlus, IconSettings } from './icons.js';
 
@@ -15,5 +16,5 @@ export const vaultMenuItems = (vault, vaults, actions) => [
   'separator',
   { label: 'Add vault…', icon: IconPlus, run: () => actions.addVault() },
   { label: 'Manage vaults…', icon: IconSettings, run: () => actions.openSettings('vaults') },
-  { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }
-];
+  !hosted && { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }
+].filter(Boolean);

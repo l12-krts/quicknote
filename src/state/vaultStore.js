@@ -231,6 +231,13 @@ export class VaultStore {
     return this.dirty.has(id) || this.timers.has(id);
   }
 
+  // Edits that may not outlive a page that goes away right now, even with a
+  // flush() on the way: they couldn't be saved, or are too long to be sent
+  // while it goes (the web app; see SMALL_BYTES in lib/web/vault.js).
+  get atRisk() {
+    return this.dirty.size > 0 && (Boolean(this.saveState.error) || [...this.dirty].some((id) => (this.get(id)?.content.length || 0) > 20000));
+  }
+
   touched() {
     this.diskChanges += 1;
     this.emit();
@@ -464,6 +471,13 @@ export class VaultStore {
       this.saveState = { ...this.saveState, error: null, savedAt: Date.now() };
       this.diskChanges += 1;
     } catch (error) {
+      if (error?.code === 'changed') {
+        // Someone else wrote the file at that very moment (the web app's
+        // server says so): their text is merged in first, like any change.
+        if (known === undefined) this.written.set(key, '');
+        this.scheduleSave(id, 200);
+        return;
+      }
       this.saveState = { ...this.saveState, error: String(error?.message || error) };
       // Try again a little later; the edit stays in memory meanwhile.
       setTimeout(() => this.scheduleSave(id, 0), 3000);

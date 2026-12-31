@@ -49,7 +49,7 @@ const PAGE_SIZE: usize = 500;
 const MAX_VERSIONS: usize = 1000;
 // An upload that sends nothing for this long is dropped.
 const BODY_IDLE: Duration = Duration::from_secs(60);
-const JSON_LIMIT: usize = 16 * 1024;
+pub(crate) const JSON_LIMIT: usize = 16 * 1024;
 const MAX_VAULTS: usize = 1000;
 
 pub struct AppState {
@@ -58,6 +58,9 @@ pub struct AppState {
     pub max_file_size: u64,
     pub retention_days: u64,
     pub trust_proxy: bool,
+    // Every client comes from one address (behind a gateway that doesn't pass
+    // on theirs): one of them guessing keys mustn't lock out the others.
+    pub shared_address: bool,
     pub limiter: FailureLimiter,
     // Per vault: its latest seq, for changes requests waiting on it.
     watchers: Mutex<HashMap<String, watch::Sender<i64>>>,
@@ -65,7 +68,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(store: Store, key: String, max_file_size: u64, retention_days: u64, trust_proxy: bool) -> AppState {
-        AppState { store, key, max_file_size, retention_days, trust_proxy, limiter: FailureLimiter::default(), watchers: Mutex::new(HashMap::new()) }
+        AppState { store, key, max_file_size, retention_days, trust_proxy, shared_address: false, limiter: FailureLimiter::default(), watchers: Mutex::new(HashMap::new()) }
     }
 
     fn watcher(&self, vault: &str) -> watch::Receiver<i64> {
@@ -73,7 +76,7 @@ impl AppState {
         watchers.entry(vault.to_string()).or_insert_with(|| watch::channel(0).0).subscribe()
     }
 
-    fn notify(&self, vault: &str, seq: i64) {
+    pub fn notify(&self, vault: &str, seq: i64) {
         let watchers = self.watchers.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(sender) = watchers.get(vault) {
             sender.send_replace(seq);
@@ -81,7 +84,7 @@ impl AppState {
     }
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 
 // The address a request came from, set by the connection loop.
 #[derive(Clone, Copy)]
@@ -97,16 +100,16 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> ApiError {
+    pub(crate) fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> ApiError {
         ApiError { status, code, message: message.into(), extra: None }
     }
-    fn bad(message: impl Into<String>) -> ApiError {
+    pub(crate) fn bad(message: impl Into<String>) -> ApiError {
         ApiError::new(StatusCode::BAD_REQUEST, "bad_request", message)
     }
-    fn not_found(message: impl Into<String>) -> ApiError {
+    pub(crate) fn not_found(message: impl Into<String>) -> ApiError {
         ApiError::new(StatusCode::NOT_FOUND, "not_found", message)
     }
-    fn internal(error: impl std::fmt::Display) -> ApiError {
+    pub(crate) fn internal(error: impl std::fmt::Display) -> ApiError {
         // Details go to the server's log, never to the client.
         eprintln!("[quicknote-sync] internal error: {error}");
         ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal server error")
@@ -127,7 +130,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = Result<T, ApiError>;
+pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
 fn conflict(current: Option<crate::store::Record>) -> ApiError {
     ApiError { status: StatusCode::CONFLICT, code: "conflict", message: "The file changed on the server".into(), extra: Some(json!({ "current": current })) }
@@ -136,6 +139,19 @@ fn conflict(current: Option<crate::store::Record>) -> ApiError {
 // ---- Router ------------------------------------------------------------------------
 
 pub fn router(state: Shared) -> Router {
+    with_cors(v1(state).fallback(no_endpoint))
+}
+
+pub(crate) async fn no_endpoint() -> ApiError {
+    ApiError::not_found("No such endpoint")
+}
+
+pub(crate) fn with_cors(router: Router) -> Router {
+    router.layer(middleware::from_fn(cors))
+}
+
+// The /v1 endpoints on their own (web.rs has more around them).
+pub(crate) fn v1(state: Shared) -> Router {
     let protected = Router::new()
         .route("/v1/info", get(info))
         .route("/v1/vaults", get(list_vaults).post(create_vault))
@@ -147,9 +163,7 @@ pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/v1/health", get(health))
         .merge(protected)
-        .fallback(|| async { ApiError::not_found("No such endpoint") })
         .layer(axum::extract::DefaultBodyLimit::max(JSON_LIMIT))
-        .layer(middleware::from_fn(cors))
         .with_state(state)
 }
 
@@ -177,7 +191,7 @@ async fn cors(request: Request, next: Next) -> Response {
 // cloudflared) every request comes from the tunnel on this machine, so a
 // loopback peer's forwarding header is believed (or any peer's, with
 // --trust-proxy): the right-most entry, the one the proxy added.
-fn client_ip(state: &AppState, request: &Request) -> IpAddr {
+pub(crate) fn client_ip(state: &AppState, request: &Request) -> IpAddr {
     let peer = request.extensions().get::<Peer>().map(|p| p.0.ip()).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     if peer.is_loopback() || state.trust_proxy {
         let headers = request.headers();
@@ -201,26 +215,29 @@ fn client_ip(state: &AppState, request: &Request) -> IpAddr {
 
 async fn require_key(State(state): State<Shared>, request: Request, next: Next) -> Response {
     let ip = client_ip(&state, &request);
-    if let Some(wait) = state.limiter.blocked(ip) {
-        let mut response = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many failed attempts; try again later").into_response();
-        if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
-            response.headers_mut().insert(header::RETRY_AFTER, value);
-        }
-        return response;
-    }
     let given = request
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if given.is_empty() || !keys_match(given.trim(), &state.key) {
+    let right = !given.is_empty() && keys_match(given.trim(), &state.key);
+    if let Some(wait) = state.limiter.blocked(ip).filter(|_| !(right && state.shared_address)) {
+        let mut response = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many failed attempts; try again later").into_response();
+        if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        return response;
+    }
+    if !right {
         state.limiter.fail(ip);
         let mut response = ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Wrong or missing access key").into_response();
         response.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
         return response;
     }
-    state.limiter.succeed(ip);
+    if !state.shared_address {
+        state.limiter.succeed(ip);
+    }
     next.run(request).await
 }
 
@@ -230,7 +247,7 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "service": "quicknote-sync", "api": 1 }))
 }
 
-async fn info(State(state): State<Shared>) -> Json<serde_json::Value> {
+pub(crate) async fn info(State(state): State<Shared>) -> Json<serde_json::Value> {
     Json(json!({
         "service": "quicknote-sync",
         "api": 1,
@@ -241,17 +258,17 @@ async fn info(State(state): State<Shared>) -> Json<serde_json::Value> {
     }))
 }
 
-async fn list_vaults(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+pub(crate) async fn list_vaults(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     let vaults = state.store.list_vaults().map_err(ApiError::internal)?;
     Ok(Json(json!({ "vaults": vaults })))
 }
 
 #[derive(Deserialize)]
-struct NewVault {
-    name: String,
+pub(crate) struct NewVault {
+    pub(crate) name: String,
 }
 
-async fn create_vault(State(state): State<Shared>, Json(body): Json<NewVault>) -> ApiResult<Response> {
+pub(crate) async fn create_vault(State(state): State<Shared>, Json(body): Json<NewVault>) -> ApiResult<Response> {
     let name = clean_name(&body.name, 100).ok_or_else(|| ApiError::bad("A vault needs a name"))?;
     if state.store.list_vaults().map_err(ApiError::internal)?.len() >= MAX_VAULTS {
         return Err(ApiError::bad("Too many vaults"));
@@ -260,7 +277,7 @@ async fn create_vault(State(state): State<Shared>, Json(body): Json<NewVault>) -
     Ok((StatusCode::CREATED, Json(json!(vault))).into_response())
 }
 
-fn check_vault(state: &AppState, vault: &str) -> ApiResult<()> {
+pub(crate) fn check_vault(state: &AppState, vault: &str) -> ApiResult<()> {
     if !valid_id(vault) || state.store.vault(vault).map_err(ApiError::internal)?.is_none() {
         return Err(ApiError::not_found("No such vault"));
     }
@@ -268,13 +285,13 @@ fn check_vault(state: &AppState, vault: &str) -> ApiResult<()> {
 }
 
 #[derive(Deserialize)]
-struct ChangesQuery {
+pub(crate) struct ChangesQuery {
     since: Option<i64>,
     epoch: Option<String>,
     wait: Option<u64>,
 }
 
-async fn changes(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<ChangesQuery>) -> ApiResult<Json<serde_json::Value>> {
+pub(crate) async fn changes(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<ChangesQuery>) -> ApiResult<Json<serde_json::Value>> {
     check_vault(&state, &vault)?;
     let since = query.since.unwrap_or(0).max(0);
     let epoch = query.epoch.as_deref();
@@ -314,7 +331,7 @@ async fn versions(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, 
 }
 
 #[derive(Deserialize)]
-struct FileQuery {
+pub(crate) struct FileQuery {
     path: String,
     base: i64,
     hash: Option<String>,
@@ -333,7 +350,7 @@ struct Checked {
     device_name: String,
 }
 
-fn check_path(path: &str) -> ApiResult<()> {
+pub(crate) fn check_path(path: &str) -> ApiResult<()> {
     validate_path(path).map_err(|reason| ApiError::new(StatusCode::BAD_REQUEST, "invalid_path", format!("Invalid path: {reason}")))
 }
 
@@ -350,7 +367,7 @@ fn check_file_query(query: &FileQuery) -> ApiResult<Checked> {
     Ok(Checked { key: path_key(&query.path), device, device_name })
 }
 
-async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<FileQuery>, headers: HeaderMap, body: Body) -> ApiResult<Json<serde_json::Value>> {
+pub(crate) async fn put_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<FileQuery>, headers: HeaderMap, body: Body) -> ApiResult<Json<serde_json::Value>> {
     check_vault(&state, &vault)?;
     let checked = check_file_query(&query)?;
     let hash = query.hash.clone().filter(|h| valid_hash(h)).ok_or_else(|| ApiError::bad("Invalid hash"))?;
@@ -450,7 +467,7 @@ async fn receive(state: &AppState, mut body: Body, staged: &std::path::Path, has
     Ok(size)
 }
 
-async fn delete_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<FileQuery>) -> ApiResult<Json<serde_json::Value>> {
+pub(crate) async fn delete_file(State(state): State<Shared>, UrlPath(vault): UrlPath<String>, Query(query): Query<FileQuery>) -> ApiResult<Json<serde_json::Value>> {
     check_vault(&state, &vault)?;
     let checked = check_file_query(&query)?;
     let change = Change {

@@ -2,23 +2,18 @@
 // on, then running inside the app on 127.0.0.1, restarted whenever its
 // settings change. Changes it makes reach the open app as
 // `quicknote://vault-changed` events.
-pub mod config;
-mod guard;
-mod links;
-mod note_file;
 pub mod server;
 mod store;
-mod tools;
 
 #[cfg(test)]
 mod tests;
 
 use crate::vault::VaultState;
-use config::{Config, Patch};
+use quicknote_sync::agents::config::{self, Config, Patch};
 use serde::Serialize;
 use server::{Host, Running};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Clone, Serialize)]
@@ -120,10 +115,10 @@ impl McpState {
 
 // The app as the server sees it: the vault registry, and the event that tells
 // the open window what changed.
-fn host(app: &AppHandle) -> Arc<Host> {
+fn host(app: &AppHandle) -> Host {
     let registry_app = app.clone();
     let events_app = app.clone();
-    Arc::new(Host {
+    Host {
         vaults: Box::new(move || {
             registry_app
                 .try_state::<VaultState>()
@@ -133,7 +128,7 @@ fn host(app: &AppHandle) -> Arc<Host> {
         changed: Box::new(move |vault, paths| {
             let _ = events_app.emit("quicknote://vault-changed", serde_json::json!({ "vault": vault, "paths": paths }));
         }),
-    })
+    }
 }
 
 // At launch: start the server if it was left on (no settings file: never set up).

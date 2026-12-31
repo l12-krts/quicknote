@@ -7,6 +7,10 @@ import Keys from './Keys.jsx';
 
 let openMenuSetter = null;
 
+// On a phone a menu is a sheet at the bottom of the screen (phone.css): it
+// has no place to keep to, and closing it doesn't bring the keyboard back.
+const isSheet = () => 'phone' in document.documentElement.dataset;
+
 // The last menu closed by pressing outside it. Pressing a dropdown's button
 // while its menu is open closes the menu on pointerdown; the click that
 // follows must not open it again, so the button works as a toggle.
@@ -74,23 +78,29 @@ function MenuSurface({ menu, onClose }) {
   useEffect(() => {
     const onPointer = (event) => {
       if (ref.current?.contains(event.target)) return;
+      // It closes on the click: closed any sooner, that click would go to
+      // what is under it.
+      if (event.target.className === 'menu-backdrop') return;
       lastDismiss = { x: event.clientX, y: event.clientY, target: event.target, time: Date.now() };
       onClose();
     };
     const onBlur = () => onClose();
+    // The keyboard going away resizes the page too.
+    const { innerWidth } = window;
+    const onResize = () => (!isSheet() || window.innerWidth !== innerWidth) && onClose();
     document.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('blur', onBlur);
-    window.addEventListener('resize', onBlur);
+    window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('blur', onBlur);
-      window.removeEventListener('resize', onBlur);
+      window.removeEventListener('resize', onResize);
     };
   }, [onClose]);
 
   const run = (item) => {
     onClose();
-    if (restoreFocus.current?.isConnected) restoreFocus.current.focus?.({ preventScroll: true });
+    if (!isSheet() && restoreFocus.current?.isConnected) restoreFocus.current.focus?.({ preventScroll: true });
     item.run?.();
   };
 
@@ -172,5 +182,11 @@ export function MenuHost() {
     };
   }, []);
   if (!menu) return null;
-  return createPortal(<MenuSurface key={menu.key} menu={menu} onClose={() => setMenu(null)} />, document.body);
+  return createPortal(
+    <>
+      {isSheet() && <div className="menu-backdrop" onClick={() => setMenu(null)} />}
+      <MenuSurface key={menu.key} menu={menu} onClose={() => setMenu(null)} />
+    </>,
+    document.body
+  );
 }

@@ -184,6 +184,8 @@ export function applyTheme(theme, accentOverride = null) {
   const scheme = theme.scheme || 'dark';
   if (root.dataset.scheme !== scheme) root.dataset.scheme = scheme;
   if (root.style.colorScheme !== scheme) root.style.colorScheme = scheme;
+  // A phone's status bar and browser bars.
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = theme.bg;
 }
 
 export const ACCENTS = [

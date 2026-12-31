@@ -1,7 +1,8 @@
 # Builds Quicknote for Windows (NSIS installer + portable exe) and Linux
 # (AppImage), and the sync server (quicknote-sync-server, Linux and Windows),
 # on every push to main, and publishes them as a new release tagged
-# v<package.json version>-build.<run number>.
+# v<package.json version>-build.<run number>. The server with its web app is
+# published as a container image of the same version too (image.yml).
 name: Release
 
 on:
@@ -180,6 +181,17 @@ jobs:
           name: quicknote-sync-server-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
+
+  # On its own: a release doesn't wait for it, nor fail with it.
+  image:
+    needs: version
+    uses: ./.github/workflows/image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ needs.version.outputs.full }}
+      push: true
 
   release:
     name: Publish release

@@ -1,8 +1,8 @@
 // The server end to end: started on a free port over a temporary vault and
 // driven with plain HTTP, as an agent behind a tunnel would.
-use super::config::{self, Config};
 use super::server::{self, Host, Running};
 use crate::vault::Vault;
+use quicknote_sync::agents::config::{self, Config};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -62,10 +62,10 @@ impl Fixture {
         ];
         let changes = Arc::new(Mutex::new(Vec::new()));
         let sink = changes.clone();
-        let host = Arc::new(Host {
+        let host = Host {
             vaults: Box::new(move || vaults.clone()),
             changed: Box::new(move |vault, paths| sink.lock().unwrap().push((vault.to_string(), paths.to_vec()))),
-        });
+        };
         let mut config = Config { enabled: true, port: 0, key: config::new_key().unwrap(), all_vaults: false, vaults: vec!["vone".into()], ..Config::default() };
         edit(&mut config);
         let key = config.key.clone();
@@ -196,7 +196,7 @@ async fn speaks_mcp() {
     assert_eq!(init["result"]["serverInfo"]["name"], "quicknote");
     assert!(init["result"]["capabilities"]["tools"].is_object());
     let newer = f.rpc("initialize", json!({ "protocolVersion": "2099-01-01" })).await;
-    assert_eq!(newer["result"]["protocolVersion"], server::PROTOCOL_VERSIONS[0]);
+    assert_eq!(newer["result"]["protocolVersion"], quicknote_sync::agents::http::PROTOCOL_VERSIONS[0]);
 
     let note = f.rpc_with("/mcp", Some(&f.auth()), json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
     assert_eq!(note.status, 202);
@@ -337,7 +337,7 @@ async fn frees_the_port_when_stopped() {
     let port = f.port;
     let base = f.base.clone();
     let config = Config { enabled: true, port, key: f.key.clone(), ..Config::default() };
-    let host = || Arc::new(Host { vaults: Box::new(Vec::new), changed: Box::new(|_, _| {}) });
+    let host = || Host { vaults: Box::new(Vec::new), changed: Box::new(|_, _| {}) };
     // Taken while running.
     let busy = server::start(config.clone(), host()).err().unwrap();
     assert_eq!(busy.kind(), std::io::ErrorKind::AddrInUse);
