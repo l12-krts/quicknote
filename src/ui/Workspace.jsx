@@ -87,7 +87,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
 
   // ---- The shell ----------------------------------------------------------------
 
-  const layout = useInterface((iface) => iface.layout(vault.id));
+  // Its pieces draw themselves; this only has what else is in it.
+  const layout = useInterface((iface) => iface.frame(vault.id));
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const ownBar = hasOwnBar(layout);
@@ -397,7 +398,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   };
   // The files sit in a column, float, or aren't in this layout at all.
   const filesPlace = () => {
-    for (const { piece, zone } of walk(layoutRef.current)) if (piece.type === 'files') return zone;
+    for (const { piece, zone } of walk(interfaceStore.layout(vault.id))) if (piece.type === 'files') return zone;
     return null;
   };
   const revealFiles = () => {
@@ -1326,7 +1327,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     <SettingsContext.Provider value={settingsValue}>
       <PieceContext.Provider value={env}>
         <FilesContext.Provider value={files}>
-          <Shell layout={layout} columns={columns} loaded={loaded} {...(customizing ? { inert: '' } : {})}>
+          <Shell layout={layout} vaultId={vault.id} columns={columns} loaded={loaded} {...(customizing ? { inert: '' } : {})}>
             {loaded ? dock : <div className="dock-placeholder" data-tauri-drag-region />}
           </Shell>
           {customizing && (

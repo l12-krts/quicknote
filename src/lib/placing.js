@@ -1,5 +1,5 @@
-// Free placement: where a piece sits in a floating layer or a canvas, and how
-// it follows when that area changes size. Pure, so Node can test it.
+// Where a panel floats over the notes, and how it follows when that area
+// changes size. Pure, so Node can test it.
 //
 // A place is { h, v, x, y, x2, y2 }: `h` says which side the piece keeps its
 // distance from ('left', 'right', 'center', or 'both' to stretch), x that
@@ -97,81 +97,40 @@ export function placeStyle(place, w, h) {
   return style;
 }
 
-// ---- Snapping -------------------------------------------------------------------------
+// ---- The grid under it -------------------------------------------------------------------
 
-const near = (value, lines, reach) => {
-  let best = null;
-  for (const line of lines) {
-    const distance = Math.abs(line - value);
-    if (distance <= reach && (!best || distance < best.distance)) best = { line, distance };
-  }
-  return best;
-};
+// Panels move in steps, `pad` away from the area's edges. The steps stretch a
+// little, so that they end exactly at both edges.
+export const FLOAT = { step: 24, pad: 16 };
+const roomIn = (size) => Math.max(FLOAT.step, size - FLOAT.pad * 2);
+export const floatStep = (size) => roomIn(size) / Math.max(1, Math.round(roomIn(size) / FLOAT.step));
 
-function snapAxis(points, lines, reach) {
-  let best = null;
-  for (const point of points) {
-    const hit = near(point, lines, reach);
-    if (hit && (!best || hit.distance < best.distance - 0.01)) best = { shift: hit.line - point, line: hit.line, distance: hit.distance };
-  }
-  return best;
+const onStep = (value, room) => FLOAT.pad + Math.round((value - FLOAT.pad) / floatStep(room)) * floatStep(room);
+
+// A moved panel: by the nearer one of its two edges, and always in the area.
+function settleMove(at, size, room) {
+  const start = onStep(at, room);
+  const end = onStep(at + size, room) - size;
+  const best = Math.abs(end - at) < Math.abs(start - at) - 0.01 ? end : start;
+  return Math.max(FLOAT.pad, Math.min(room - FLOAT.pad - size, best));
+}
+export function snapFloat(box, W, H_) {
+  return { ...box, x: settleMove(box.x, box.w, W), y: settleMove(box.y, box.h, H_) };
 }
 
-const linesOf = (others, room, margin, x, w) => {
-  const lines = [0, room / 2, room];
-  if (margin) lines.push(margin, room - margin);
-  for (const box of others) lines.push(box[x], box[x] + box[w] / 2, box[x] + box[w]);
-  return lines;
-};
-
-// Moves a dragged box onto a line it's close to: another piece's edges or
-// middle, the area's edges, middle or margin; otherwise onto the grid.
-// Returns { x, y, guides: { x: line|null, y: line|null } }.
-export function snapMove(box, others, W, H_, { reach = 6, grid = 0, margin = 16 } = {}) {
-  const hitX = snapAxis([box.x, box.x + box.w / 2, box.x + box.w], linesOf(others, W, margin, 'x', 'w'), reach);
-  const hitY = snapAxis([box.y, box.y + box.h / 2, box.y + box.h], linesOf(others, H_, margin, 'y', 'h'), reach);
-  const onGrid = (value) => (grid ? Math.round(value / grid) * grid : Math.round(value));
-  return {
-    x: hitX ? box.x + hitX.shift : onGrid(box.x),
-    y: hitY ? box.y + hitY.shift : onGrid(box.y),
-    guides: { x: hitX ? hitX.line : null, y: hitY ? hitY.line : null }
+// One that's resized: only the edges being dragged move. `edges`: a string of
+// n, s, e, w; `least`: { w, h }.
+export function snapFloatSize(box, edges, W, H_, least) {
+  const axis = (at, size, room, first, second, min) => {
+    if (edges.includes(second)) return [at, Math.max(min, Math.min(room - FLOAT.pad, onStep(at + size, room)) - at)];
+    if (!edges.includes(first)) return [at, size];
+    const end = at + size;
+    const start = Math.min(end - min, Math.max(FLOAT.pad, onStep(at, room)));
+    return [start, end - start];
   };
-}
-
-// The same for a resize: only the edges being dragged move. `edges`: a string
-// of n, s, e, w.
-export function snapResize(box, edges, others, W, H_, { reach = 6, grid = 0, margin = 16, min = 16 } = {}) {
-  let { x, y, w, h } = box;
-  const guides = { x: null, y: null };
-  const settle = (value, lines) => {
-    const hit = near(value, lines, reach);
-    return hit ? [hit.line, hit.line] : [grid ? Math.round(value / grid) * grid : Math.round(value), null];
-  };
-  const linesX = linesOf(others, W, margin, 'x', 'w');
-  const linesY = linesOf(others, H_, margin, 'y', 'h');
-  if (edges.includes('e')) {
-    const [to, line] = settle(x + w, linesX);
-    w = Math.max(min, to - x);
-    guides.x = line;
-  } else if (edges.includes('w')) {
-    const [to, line] = settle(x, linesX);
-    const right = x + w;
-    x = Math.min(to, right - min);
-    w = right - x;
-    guides.x = line;
-  }
-  if (edges.includes('s')) {
-    const [to, line] = settle(y + h, linesY);
-    h = Math.max(min, to - y);
-    guides.y = line;
-  } else if (edges.includes('n')) {
-    const [to, line] = settle(y, linesY);
-    const bottom = y + h;
-    y = Math.min(to, bottom - min);
-    h = bottom - y;
-    guides.y = line;
-  }
-  return { x, y, w, h, guides };
+  const [x, w] = axis(box.x, box.w, W, 'w', 'e', least.w);
+  const [y, h] = axis(box.y, box.h, H_, 'n', 's', least.h);
+  return { x, y, w, h };
 }
 
 // ---- Lists --------------------------------------------------------------------------------

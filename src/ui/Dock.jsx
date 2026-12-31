@@ -118,7 +118,7 @@ function CanvasPanel({ params, api }) {
   return (
     <div className="canvas-panel">
       <EditableContext.Provider value={false}>
-        <Canvas doc={doc} className="is-window" />
+        <Canvas doc={doc} kind="window" fluid />
       </EditableContext.Provider>
       {empty && (
         <div className="dock-empty">

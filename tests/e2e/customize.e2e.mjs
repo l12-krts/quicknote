@@ -1,5 +1,6 @@
-// Customize mode through the real interface: dragging pieces, undo, a
-// component of one's own, a window, and what a component's code can't do.
+// Customize mode through the real interface: dragging pieces, the grid,
+// floating panels, undo, a component of one's own, a window, and what a
+// component's code can't do.
 // Run with `npm run test:e2e` (needs Playwright).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -81,7 +82,8 @@ test('pieces go where they are dropped, and undo takes them back', async (t) => 
   let layout = layoutOf(await stored(page));
   assert.deepEqual(types(layout, 'right'), ['calendar']);
   assert.deepEqual(types(layout, 'bottomStart'), ['clock']);
-  assert.deepEqual(types(layout, 'float'), ['tasks']);
+  assert.deepEqual(types(layout, 'float'), ['panel']);
+  assert.deepEqual(layout.zones.float[0].children.map((piece) => piece.type), ['tasks']);
 
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
@@ -92,6 +94,100 @@ test('pieces go where they are dropped, and undo takes them back', async (t) => 
   await done(page);
   assert.equal(await page.locator('.side-column.is-right .piece').count(), 0);
   assert.equal(await page.locator('.app').evaluate((app) => app.style.transform), '');
+  assert.deepEqual(errors, []);
+});
+
+test('a bar is laid out with dividers and spaces', async (t) => {
+  const { page, errors } = await start(t);
+  await customize(page);
+  await drag(page, await middle(entry(page, 'Clock')), await inApp(page, 0.1, 0.99));
+  await drag(page, await middle(entry(page, 'Divider')), await inApp(page, 0.3, 0.99));
+  await drag(page, await middle(entry(page, 'Flexible space')), await inApp(page, 0.3, 0.99));
+  await drag(page, await middle(entry(page, 'Small space')), await inApp(page, 0.3, 0.99));
+  const { bottomStart } = layoutOf(await stored(page)).zones;
+  assert.deepEqual(bottomStart.map((piece) => piece.type).sort(), ['clock', 'divider', 'spacer', 'spacer']);
+  assert.deepEqual(bottomStart.filter((piece) => piece.type === 'spacer').map((piece) => piece.props.fill).sort(), [false, true]);
+  assert.deepEqual(errors, []);
+});
+
+const overlaps = ({ cell: a }, { cell: b }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const noneOverlap = (pieces) => pieces.every((one, index) => pieces.slice(index + 1).every((other) => !overlaps(one, other)));
+
+test('a window is a grid: what is in the way makes room', async (t) => {
+  const { page, errors } = await start(t);
+  await customize(page);
+  await page.getByRole('button', { name: 'New window' }).click();
+  await page.locator('.customize-board.is-window').waitFor();
+  await page.waitForTimeout(200); // it's drawn before it's put in its place
+  const board = await page.locator('.customize-board').boundingBox();
+  const at = (x, y) => ({ x: board.x + board.width * x, y: board.y + board.height * y });
+  const canvas = async () => (await stored(page)).windows.at(-1).zones.canvas;
+  await drag(page, await middle(entry(page, 'Tasks')), at(0.25, 0.4));
+  await drag(page, await middle(entry(page, 'Clock')), at(0.75, 0.2));
+  const before = await canvas();
+  assert.deepEqual(before.map((piece) => piece.type), ['tasks', 'clock']);
+  assert.ok(noneOverlap(before));
+
+  // The clock on top of the tasks.
+  await drag(page, await middle(page.locator('.customize-board [data-type="clock"]')), at(0.25, 0.25));
+  const after = await canvas();
+  assert.ok(noneOverlap(after));
+  assert.ok(after[1].cell.x < before[1].cell.x);
+  assert.notDeepEqual(after[0].cell, before[0].cell);
+
+  // Its edge goes from cell to cell.
+  const edge = await middle(page.locator('.customize-frame.is-selected .is-e'));
+  await drag(page, edge, { x: edge.x + board.width / 12 + 6, y: edge.y });
+  const wider = await canvas();
+  assert.equal(wider[1].cell.w, after[1].cell.w + 1);
+  assert.ok(noneOverlap(wider));
+  await page.keyboard.press('Shift+ArrowLeft');
+  assert.equal((await canvas())[1].cell.w, after[1].cell.w);
+  assert.deepEqual(errors, []);
+});
+
+test('pieces over the notes float in a panel, and join each other’s', async (t) => {
+  const { page, errors } = await start(t);
+  await customize(page);
+  await drag(page, await middle(entry(page, 'Tasks')), await inApp(page, 0.6, 0.45));
+  const panel = page.locator('.shell-float > .piece.is-panel');
+  const box = await page.locator('.customize-frame.is-selected').boundingBox();
+  await drag(page, await middle(entry(page, 'Clock')), { x: box.x + box.width - 3, y: box.y + 40 });
+  const floats = async () => layoutOf(await stored(page)).zones.float;
+  const joined = await floats();
+  assert.equal(joined.length, 1);
+  assert.deepEqual(joined[0].children.map((piece) => piece.type), ['tasks', 'clock']);
+  assert.ok(noneOverlap(joined[0].children));
+  assert.ok(joined[0].w > 320);
+  await done(page);
+
+  // In use it's moved and closed by hand.
+  await panel.hover();
+  const grip = await middle(page.locator('.float-grip'));
+  await drag(page, grip, { x: grip.x - 200, y: grip.y + 60 });
+  assert.notDeepEqual((await floats())[0].place, joined[0].place);
+  await page.keyboard.press('Escape');
+  await panel.hover();
+  await page.locator('.float-close').click();
+  assert.deepEqual(await floats(), []);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.equal((await floats()).length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('each piece has a look, a size, corners, and an icon or text', async (t) => {
+  const { page, errors } = await start(t);
+  await customize(page);
+  await entry(page, 'Tasks').click();
+  await page.getByRole('radio', { name: 'Accent' }).click();
+  const side = page.locator('.customize-side.is-right');
+  for (const name of ['Both', 'L', 'Round']) await side.getByRole('button', { name, exact: true }).click();
+  await side.getByRole('button', { name: /^Icon:/ }).click();
+  await page.getByRole('button', { name: 'star', exact: true }).click();
+  const [tasks] = layoutOf(await stored(page)).zones.right;
+  const { look, show, size, corners, icon } = tasks.props;
+  assert.deepEqual({ look, show, size, corners, icon }, { look: 'accent', show: 'both', size: 'l', corners: 'round', icon: 'star' });
+  await page.locator('.app .piece.is-tasks.look-accent.size-l.corners-round.shows-both .piece-icon').first().waitFor();
   assert.deepEqual(errors, []);
 });
 

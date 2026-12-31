@@ -4,7 +4,7 @@
 // in for the layout, component or window being edited, and nothing is saved.
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { backend } from '../lib/backend.js';
-import { layoutFor, normalizeInterface } from '../lib/interface.js';
+import { layoutFor, needsBar, normalizeInterface } from '../lib/interface.js';
 
 const FILE = 'interface.json';
 const SAVE_MS = 300;
@@ -81,7 +81,25 @@ class InterfaceStore {
   layout(vaultId) {
     return this.doc('layout', layoutFor(this.value, vaultId).id);
   }
+
+  // The layout as far as the workspace needs it: another object only when
+  // something other than the pieces in its zones changed. The zones draw
+  // themselves (custom/Shell.jsx), so moving a piece leaves the notes, and
+  // everything else around it, alone.
+  frame(vaultId) {
+    const layout = this.layout(vaultId);
+    if (layout === this.framed?.latest) return this.framed.layout;
+    const key = frameKey(layout);
+    this.framed = key === this.framed?.key ? { ...this.framed, latest: layout } : { key, layout, latest: layout };
+    return this.framed.layout;
+  }
 }
+
+const frameKey = (layout) => {
+  const { zones, ...rest } = layout;
+  const filled = Object.entries(zones).map(([zone, list]) => [zone, list.length > 0, list.some((item) => item.type === 'files'), list.some((item) => item.type === 'search')]);
+  return JSON.stringify([rest, filled, needsBar(layout)]);
+};
 
 export const interfaceStore = new InterfaceStore();
 

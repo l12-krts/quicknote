@@ -1,12 +1,14 @@
 // Customize mode's left side: everything that can be placed. A piece is
-// dragged from here, or clicked to put it where it fits best. The user's own
-// components and windows come first, and open for editing from here.
-import React, { useMemo, useState } from 'react';
+// dragged from here, or clicked to put it where it fits best. What's used
+// most is shown as it looks, live; the rest is under a fold. The user's own
+// components and windows open for editing from here.
+import React, { memo, useMemo, useState } from 'react';
 import { filterItems } from '../ui/CommandPalette.jsx';
 import { showMenu } from '../ui/Menu.jsx';
-import { IconComponent, IconMore, IconPlus, IconSearch, IconWindow } from '../ui/icons.js';
-import { CATALOG, fits, GROUPS } from './catalog.js';
+import { IconChevronRight, IconComponent, IconMore, IconPlus, IconSearch, IconWindow } from '../ui/icons.js';
+import { CATALOG, fits, sizeOf } from './catalog.js';
 import { pieceIcon } from './pieceIcons.js';
+import { Grid } from './pieces.jsx';
 import { piece } from '../lib/interface.js';
 
 // A new piece of a type, with the props and look it starts with.
@@ -15,9 +17,36 @@ export function newPiece(type) {
   return piece(type, { ...entry.props }, { ...(entry.style ? { style: { ...entry.style } } : {}), ...(type === 'stack' ? { children: [] } : {}) });
 }
 
-function Item({ label, icon: Icon, off, tip, onGrab, onPick, onMenu }) {
+// What a bar or a column is laid out with.
+const SPACES = [
+  { id: 'divider', label: 'Divider', make: () => piece('divider') },
+  { id: 'small', label: 'Small space', make: () => piece('spacer', { fill: false }) },
+  { id: 'flexible', label: 'Flexible space', make: () => piece('spacer', { fill: true }) }
+];
+
+const TILE = { w: 98, h: 68 }; // the room for a miniature, about
+const WHOLE = { cols: 1, rows: 1, gap: 0, pad: 0 };
+
+// The piece itself, small. What doesn't fit fades out at the bottom.
+const Miniature = memo(function Miniature({ type }) {
+  const shown = useMemo(() => ({ ...newPiece(type), cell: { x: 0, y: 0, w: 1, h: 1 } }), [type]);
+  const size = sizeOf(shown);
+  const w = Math.min(size.w, 210);
+  const scale = Math.min(0.85, TILE.w / w);
+  const cut = size.h * scale > TILE.h;
   return (
-    <div className={`library-item${off ? ' is-off' : ''}`}>
+    <div className={`library-miniature${cut ? ' is-cut' : ''}`} inert="" aria-hidden="true">
+      <div style={{ width: w * scale, height: size.h * scale }}>
+        <div style={{ width: w, height: size.h, transform: `scale(${scale})` }}><Grid kind="grid" pieces={[shown]} grid={WHOLE} /></div>
+      </div>
+    </div>
+  );
+});
+
+function Item({ label, icon: Icon, off, tip, className = '', picture = null, onGrab, onPick, onMenu }) {
+  return (
+    <div className={`library-item${off ? ' is-off' : ''} ${className}`}>
+      {picture}
       <button
         type="button"
         className="library-piece"
@@ -27,7 +56,7 @@ function Item({ label, icon: Icon, off, tip, onGrab, onPick, onMenu }) {
         // A press that turned into a drag isn't a click (Customize.jsx).
         onClick={(event) => onPick(event)}
       >
-        <Icon aria-hidden="true" />
+        {Icon && <Icon aria-hidden="true" />}
         <span>{label}</span>
       </button>
       {onMenu && <button type="button" className="icon-button is-small library-more" aria-label={`More: ${label}`} onClick={(event) => showMenu(event.currentTarget.getBoundingClientRect(), onMenu(), { align: 'end' })}><IconMore /></button>}
@@ -38,6 +67,7 @@ function Item({ label, icon: Icon, off, tip, onGrab, onPick, onMenu }) {
 export default function Library({ ctx }) {
   const { iface, target, doc, grabNew, addPiece, openDoc, newDoc, docMenu, select, canUse } = ctx;
   const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
   const present = useMemo(() => {
     const map = new Map();
     const look = (list) => {
@@ -50,23 +80,26 @@ export default function Library({ ctx }) {
     return map;
   }, [doc]);
 
-  const kinds = target.kind === 'layout' ? ['bar', 'column', 'free'] : ['canvas'];
+  const kinds = target.kind === 'layout' ? ['bar', 'column', 'panel'] : ['grid'];
   const parts = Object.entries(CATALOG)
-    .filter(([type, entry]) => entry.group && kinds.some((kind) => fits(type, kind)))
-    .map(([type, entry]) => ({ type, label: entry.label, icon: entry.icon, group: entry.group, one: entry.one, keywords: entry.group }));
+    .filter(([type, entry]) => entry.group && !entry.old && !(entry.parts && target.kind === 'layout') && kinds.some((kind) => fits(type, kind)))
+    .map(([type, entry]) => ({ type, label: entry.label, icon: entry.icon, group: entry.group, one: entry.one, popular: entry.popular, keywords: entry.group }));
   const components = iface.components.filter((item) => canUse(item.id));
   const shownParts = filterItems(parts, query);
+  const spaces = target.kind === 'layout' ? filterItems(SPACES, query) : [];
   const own = filterItems(components.map((item) => ({ id: item.id, label: item.name, icon: pieceIcon(item.icon, IconComponent), keywords: 'component' })), query);
   const windows = filterItems(iface.windows.map((item) => ({ id: item.id, label: item.name, icon: pieceIcon(item.icon, IconWindow), keywords: 'window' })), query);
   const searching = Boolean(query.trim());
 
-  const partItem = (item) => {
+  const partItem = (item, live = false) => {
     const there = item.one && present.has(item.type);
     return (
       <Item
         key={item.type}
         label={item.label}
-        icon={item.icon}
+        icon={live ? null : item.icon}
+        className={live ? 'is-tile' : ''}
+        picture={live ? <Miniature type={item.type} /> : null}
         off={there}
         tip={there ? 'Already in the layout' : undefined}
         onGrab={(event) => grabNew(event, () => newPiece(item.type))}
@@ -88,6 +121,22 @@ export default function Library({ ctx }) {
         <input className="input" value={query} placeholder="Find a piece" aria-label="Find a piece" onChange={(event) => setQuery(event.target.value)} />
       </div>
       <div className="customize-scroll">
+        {spaces.length > 0 && (
+          <section className="library-group">
+            <div className="library-spaces">
+              {spaces.map((item) => <Item key={item.id} label={item.label} className="is-space" picture={<div className={`library-space is-${item.id}`} aria-hidden="true"><i /><b /><i /></div>} onGrab={(event) => grabNew(event, item.make)} onPick={() => addPiece(item.make())} />)}
+            </div>
+          </section>
+        )}
+        {searching ? (
+          <section className="library-group"><div className="library-list">{shownParts.map((item) => partItem(item))}</div></section>
+        ) : (
+          <section className="library-group">
+            <div className="library-grid">{parts.filter((item) => item.popular).map((item) => partItem(item, true))}</div>
+            <button type="button" className={`fold-button${open ? ' is-open' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}><IconChevronRight aria-hidden="true" />More pieces</button>
+            {open && <div className="library-list">{parts.filter((item) => !item.popular).map((item) => partItem(item))}</div>}
+          </section>
+        )}
         {(!searching || own.length > 0) && (
           <section className="library-group">
             {heading('Your components', 'component')}
@@ -118,21 +167,10 @@ export default function Library({ ctx }) {
                   />
                 ))}
               </div>
-            ) : <p className="inspect-note">A canvas of its own, as a tab, floating, or on the desktop.</p>}
+            ) : <p className="inspect-note">A page of your own pieces, as a tab, floating, or on the desktop.</p>}
           </section>
         )}
-        {searching ? (
-          <section className="library-group"><div className="library-grid">{shownParts.map(partItem)}</div></section>
-        ) : GROUPS.map((group) => {
-          const items = parts.filter((item) => item.group === group);
-          return items.length > 0 && (
-            <section key={group} className="library-group">
-              <h3><span>{group}</span></h3>
-              <div className="library-grid">{items.map(partItem)}</div>
-            </section>
-          );
-        })}
-        {searching && !shownParts.length && !own.length && !windows.length && <p className="inspect-note">Nothing by that name.</p>}
+        {searching && !shownParts.length && !spaces.length && !own.length && !windows.length && <p className="inspect-note library-none">Nothing by that name.</p>}
       </div>
     </aside>
   );

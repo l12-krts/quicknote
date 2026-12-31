@@ -133,6 +133,10 @@
 .has-own-bar > .shell-top > .shell-end {
   justify-content: flex-end;
 }
+/* A flexible space needs its part of the bar to be as wide as there's room. */
+.has-own-bar > .shell-top > * > .zone:has(> .piece.is-filling) {
+  flex: 1;
+}
 .has-own-bar > .app-body {
   background: var(--bg);
 }
@@ -167,15 +171,16 @@
   height: 14px;
 }
 
-/* What floats over the window, under menus and dialogs. */
-.shell-float {
+/* What floats over the notes (below their tabs), under menus and dialogs. */
+.shell-float-layer {
   position: absolute;
-  inset: 0;
+  inset: var(--titlebar-h) 0 0;
   z-index: 40;
   pointer-events: none;
 }
-.shell-float > .piece {
-  pointer-events: auto;
+.shell-float {
+  position: absolute;
+  inset: 0;
 }
 
 /* The side columns. Their width is set by ui/columns.js; the content keeps

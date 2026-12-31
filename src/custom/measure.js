@@ -72,6 +72,9 @@ export function createSurface({ root, view, offsetOf }) {
     stacks: (skip) => all('[data-kind="stack"]')
       .filter((el) => isShown(el) && !(skip && el.closest(`[data-piece="${CSS.escape(skip)}"]`)))
       .map((el) => ({ zone: el.dataset.zone, box: boxOf(el), row: el.classList.contains('is-row') })),
+    // What floats over the notes, but one: the last is on top.
+    panels: (skip) => all('.shell-float > [data-piece]').filter((el) => el.dataset.piece !== skip).map((el) => ({ id: el.dataset.piece, zone: `in:${el.dataset.piece}`, box: boxOf(el) })),
+    floatArea: () => boxOf(query('.shell-float')),
     // The shell's measures (see shellZoneAt in drop.js).
     shell() {
       const app = root();

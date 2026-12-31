@@ -4,15 +4,20 @@
 // workspace draws it, interface.json keeps it. Pure, so Node can test it.
 //
 // Everything placed is a piece:
-//   { id, type, props, style?, w?, h?, place?, children? }
-// Pieces live in zones: lists in a fixed order (a bar, a column, a stack) or
-// free areas where each piece has a `place` (see lib/placing.js). A layout, a
-// component and a window all have `zones: { [zoneId]: [pieces] }`, so the same
-// functions (and the same editor) work on all three. A stack's children are a
-// zone too, named `in:<the stack's id>`.
-import { normalizePlace } from './placing.js';
+//   { id, type, props, style?, w?, h?, cell?, place?, children? }
+// Pieces live in zones: lists in a fixed order (a bar, a column) or grids,
+// where each piece has a `cell` (see lib/grid.js). A layout, a component and
+// a window all have `zones: { [zoneId]: [pieces] }`, so the same functions
+// (and the same editor) work on all three. What floats over the notes are
+// panels: pieces with a `place` (lib/placing.js) and a grid of their own. A
+// panel's children (or a stack's, from earlier versions) are a zone too, named
+// `in:<its id>`.
+import { bottomOf, cellsFromBoxes, freeCell, gridOf, GRIDS, heightOf, MAX_COLS, MAX_ROWS, normalizeCell, panelGrid, rowsIn, untangle } from './grid.js';
+import { FALLBACK_SIZE, PIECE_SIZES } from './pieceSizes.js';
+import { boxOf, normalizePlace, placeOf } from './placing.js';
 
-export const INTERFACE_VERSION = 1;
+// 2: grids instead of free placement, panels, lines between a column's pieces.
+export const INTERFACE_VERSION = 2;
 
 // The zones of a layout. `kind` decides what fits (custom/catalog.js).
 export const SHELL_ZONES = [
@@ -24,10 +29,9 @@ export const SHELL_ZONES = [
   { id: 'bottomStart', kind: 'bar', label: 'Bottom bar, left' },
   { id: 'bottomCenter', kind: 'bar', label: 'Bottom bar, middle' },
   { id: 'bottomEnd', kind: 'bar', label: 'Bottom bar, right' },
-  { id: 'float', kind: 'free', label: 'Floating' }
+  { id: 'float', kind: 'float', label: 'Floating' }
 ];
 export const CANVAS_ZONE = 'canvas';
-const CANVAS_ZONES = [CANVAS_ZONE];
 const SHELL_ZONE_IDS = SHELL_ZONES.map((zone) => zone.id);
 export const BOTTOM_ZONES = ['bottomStart', 'bottomCenter', 'bottomEnd'];
 
@@ -101,7 +105,24 @@ function normalizeProps(props, nested = false) {
   return out;
 }
 
-function normalizePieces(list, seen, budget, { free = false, depth = 0 } = {}) {
+// Settings that used to be called something else.
+const OLD_LOOKS = { normal: 'secondary', primary: 'accent' };
+function currentProps(type, props, { w, h }) {
+  const next = { ...props };
+  if (OLD_LOOKS[next.look]) next.look = OLD_LOOKS[next.look];
+  if (next.plain === true && !next.look) next.look = 'ghost';
+  delete next.plain;
+  if (type === 'search' && typeof next.icon === 'boolean') {
+    if (next.icon) next.show = 'icon';
+    delete next.icon;
+  }
+  if (type === 'spacer' && next.fill === undefined) next.fill = !Number.isFinite(w) && !Number.isFinite(h);
+  return next;
+}
+
+// `within`: what holds them. 'window', 'component' and 'panel' are grids,
+// 'float' holds panels, anything else is a list.
+function normalizePieces(list, seen, budget, { within = 'list', depth = 0 } = {}) {
   if (!Array.isArray(list) || depth > MAX_DEPTH) return [];
   const out = [];
   for (const item of list) {
@@ -109,45 +130,176 @@ function normalizePieces(list, seen, budget, { free = false, depth = 0 } = {}) {
     if (budget.left <= 0) break;
     // The files list is there once, and only in the main window.
     if (item.type === 'files') {
-      if (!budget.files || depth) continue;
+      if (!budget.files || (depth && within !== 'panel')) continue;
       budget.files = false;
     }
     budget.left -= 1;
     let id = idOf(item.id, 'p');
     if (seen.has(id)) id = newId();
     seen.add(id);
-    const next = { id, type: item.type, props: normalizeProps(item.props) };
+    const next = { id, type: item.type, props: currentProps(item.type, normalizeProps(item.props), item) };
     const style = normalizeStyle(item.style);
     if (style) next.style = style;
     if (Number.isFinite(item.w)) next.w = number(item.w, 16, 4000);
     if (Number.isFinite(item.h)) next.h = number(item.h, 8, 4000);
-    if (free) next.place = normalizePlace(item.place);
-    if (Array.isArray(item.children)) next.children = normalizePieces(item.children, seen, budget, { depth: depth + 1 });
-    out.push(next);
+    const isPanel = item.type === 'panel';
+    if (isPanel !== (within === 'float') && isPanel) continue;
+    if (within === 'float') next.place = normalizePlace(item.place);
+    if (Object.hasOwn(GRIDS, within)) {
+      const cell = normalizeCell(item.cell);
+      if (cell) next.cell = cell;
+      else if (item.place) next.place = normalizePlace(item.place); // until it has a cell (toCells)
+    }
+    if (Array.isArray(item.children) || isPanel) next.children = normalizePieces(item.children, seen, budget, { within: isPanel ? 'panel' : 'list', depth: depth + 1 });
+    if (!isPanel) out.push(next);
+    else if (next.children.length) out.push(normalizePanel(next));
   }
   return out;
 }
 
-function normalizeZones(zones, ids) {
+// ---- Grids -------------------------------------------------------------------------------
+
+export const PANEL_MIN = 32;
+
+// A background: it lies under the pieces and takes no room.
+export const isUnder = (item) => item.type === 'box';
+export const gridItems = (pieces) => pieces.map((item) => ({ id: item.id, cell: item.cell, under: isUnder(item) }));
+
+const withCells = (pieces, cells) => {
+  let changed = false;
+  const next = pieces.map((item) => {
+    const cell = cells.get(item.id);
+    const { x, y, w, h } = item.cell || {};
+    if (!cell || (cell.x === x && cell.y === y && cell.w === w && cell.h === h)) return item;
+    changed = true;
+    return { ...item, cell };
+  });
+  return changed ? next : pieces;
+};
+
+const isAlone = (panel) => panel.children.length === 1;
+
+// A panel around its pieces: no empty rows or columns at its edges, and a
+// piece on its own takes all of it. `trim`: it lost a piece.
+export function fitPanel(panel, trim = false) {
+  const cols = panel.props.cols;
+  const rows = panel.props.rows;
+  if (isAlone(panel)) {
+    const [only] = panel.children;
+    const { w, h } = trim && only.cell ? only.cell : { w: cols, h: rows };
+    const children = withCells(panel.children, new Map([[only.id, { x: 0, y: 0, w, h }]]));
+    if (children === panel.children && w === cols && h === rows) return panel;
+    const next = { ...panel, props: { ...panel.props, cols: w, rows: h }, children };
+    return trim ? sizedPanel(next, panel) : next;
+  }
+  const cells = panel.children.map((item) => item.cell);
+  const left = trim ? Math.min(...cells.map((cell) => cell.x)) : 0;
+  const top = trim ? Math.min(...cells.map((cell) => cell.y)) : 0;
+  const right = Math.max(...cells.map((cell) => cell.x + cell.w));
+  const bottom = bottomOf(cells);
+  const size = { cols: trim ? right - left : Math.max(cols, right), rows: trim ? bottom - top : Math.max(rows, bottom) };
+  if (size.cols === cols && size.rows === rows && !left && !top) return panel;
+  const moved = new Map(panel.children.map((item) => [item.id, { ...item.cell, x: item.cell.x - left, y: item.cell.y - top }]));
+  return sizedPanel({ ...panel, props: { ...panel.props, ...size }, children: withCells(panel.children, moved) }, panel);
+}
+
+// The panel's size in pixels, its cells staying as large as they were.
+function sizedPanel(panel, before) {
+  const inner = GRIDS.panel.pad * 2 - GRIDS.panel.gap;
+  return {
+    ...panel,
+    w: Math.round(((before.w - inner) / before.props.cols) * panel.props.cols + inner),
+    h: Math.round(((before.h - inner) / before.props.rows) * panel.props.rows + inner)
+  };
+}
+
+function normalizePanel(panel) {
+  const { pitch, pad, gap } = GRIDS.panel;
+  const inner = pad * 2 - gap;
+  const across = (size) => Math.max(1, Math.round((size - inner) / pitch));
+  const w = Math.round(number(panel.w, PANEL_MIN, 4000, 320));
+  const h = Math.round(number(panel.h, PANEL_MIN, 4000, 320));
+  const cols = Math.round(number(panel.props.cols, 1, MAX_COLS, Math.min(MAX_COLS, across(w))));
+  const rows = Math.round(number(panel.props.rows, 1, MAX_ROWS, across(h)));
+  const cells = panel.children.map((item) => item.cell).filter(Boolean);
+  const placed = panel.children.map((item) => {
+    if (item.cell) return { ...item, cell: normalizeCell(item.cell, cols) };
+    const cell = freeCell(cells, 4, 4, cols, rows);
+    cells.push(cell);
+    const { place, ...rest } = item;
+    return { ...rest, cell };
+  });
+  const children = placed.map(({ w: ownWidth, h: ownHeight, ...item }) => item);
+  return fitPanel({ ...panel, w, h, props: { ...panel.props, cols, rows }, children: withCells(children, untangle(gridItems(children))) });
+}
+
+// A piece in a panel of its own, w × h pixels large.
+export function panelAround(item, { w, h, place }) {
+  const { pitch } = GRIDS.panel;
+  const { place: old, cell, w: ownWidth, h: ownHeight, ...rest } = item;
+  const cols = Math.min(MAX_COLS, Math.max(1, Math.round(w / pitch)));
+  const rows = Math.min(MAX_ROWS, Math.max(1, Math.round(h / pitch)));
+  return { id: newId(), type: 'panel', props: { cols, rows }, w: Math.max(PANEL_MIN, Math.round(w)), h: Math.max(PANEL_MIN, Math.round(h)), place: normalizePlace(place), children: [{ ...rest, cell: { x: 0, y: 0, w: cols, h: rows } }] };
+}
+
+const sizeIn = (item, componentSize) => {
+  const [w, h] = (item.type === 'custom' && componentSize?.(item.props.component)) || PIECE_SIZES[item.type] || FALLBACK_SIZE;
+  return { w: item.w ?? w, h: item.h ?? h };
+};
+
+// Pieces without a cell get the one they lie on (they were placed freely in an
+// earlier version), and nothing overlaps.
+function toCells(pieces, kind, doc, componentSize) {
+  const grid = gridOf(doc, kind);
+  const { width: W, height: H } = doc;
+  const loose = pieces.filter((item) => !item.cell);
+  const boxes = loose.map((item) => {
+    const { w, h } = sizeIn(item, componentSize);
+    return { id: item.id, under: isUnder(item), box: boxOf(item.place || normalizePlace(null), w, h, W, H) };
+  });
+  const cells = cellsFromBoxes(boxes, grid, W, H);
+  const placed = pieces.map(({ w, h, place, ...item }) => ({ ...item, cell: normalizeCell(item.cell || cells.get(item.id), grid.cols) }));
+  return withCells(placed, untangle(gridItems(placed)));
+}
+
+function normalizeZones(zones, ids, componentSize) {
   const seen = new Set();
-  const budget = { left: MAX_PIECES, files: ids !== CANVAS_ZONES };
+  const budget = { left: MAX_PIECES, files: true };
   const out = {};
-  for (const id of ids) out[id] = normalizePieces(isObject(zones) ? zones[id] : null, seen, budget, { free: id === 'float' || id === CANVAS_ZONE });
+  for (const id of ids) {
+    const list = isObject(zones) ? zones[id] : null;
+    if (id !== 'float') out[id] = normalizePieces(list, seen, budget);
+    // Pieces used to float by themselves.
+    else out[id] = normalizePieces(list, seen, budget, { within: 'float' }).map((item) => (item.type === 'panel' ? item : panelAround(item, { ...sizeIn(item, componentSize), place: item.place })));
+  }
   return out;
 }
+
+const DIVIDED = new Set(['divider', 'spacer']);
+// Lines between a column's pieces used to be drawn by themselves.
+const withLines = (list) => list.flatMap((item, index) => (index && !DIVIDED.has(item.type) && !DIVIDED.has(list[index - 1].type) ? [piece('divider'), item] : [item]));
+const floatFromApp = (panel, layout) => {
+  const { place } = panel;
+  const side = (name) => (layout.columns[name].open && layout.zones[name].length ? layout.columns[name].width : 0);
+  const off = { left: side('left'), right: side('right'), center: 0, both: side('left') }[place.h];
+  const down = { top: 40, bottom: BOTTOM_ZONES.some((zone) => layout.zones[zone].length) ? 28 : 0, center: 0, both: 40 }[place.v];
+  return { ...panel, place: normalizePlace({ ...place, x: place.h === 'center' ? place.x : Math.max(0, place.x - off), y: place.v === 'center' ? place.y : Math.max(0, place.y - down) }) };
+};
 
 const normalizeColumn = (column, open) => ({
   open: typeof column?.open === 'boolean' ? column.open : open,
   width: Math.round(number(column?.width, COLUMN_MIN, COLUMN_MAX, COLUMN_DEFAULT))
 });
 
-export function normalizeLayout(value) {
+// `version`: the one it was stored by. `componentSize(id)`: [w, h], for
+// components that floated.
+export function normalizeLayout(value, { version = INTERFACE_VERSION, componentSize = null } = {}) {
   const layout = isObject(value) ? value : {};
-  return {
+  const next = {
     id: idOf(layout.id, 'l'),
     name: text(layout.name, 'Layout'),
     ...(typeof layout.preset === 'string' && PRESETS.some((preset) => preset.id === layout.preset) ? { preset: layout.preset } : {}),
-    zones: normalizeZones(layout.zones, SHELL_ZONE_IDS),
+    zones: normalizeZones(layout.zones, SHELL_ZONE_IDS, componentSize),
     columns: { left: normalizeColumn(layout.columns?.left, true), right: normalizeColumn(layout.columns?.right, true) },
     ownBar: layout.ownBar === true,
     note: {
@@ -157,24 +309,36 @@ export function normalizeLayout(value) {
     },
     opens: typeof layout.opens === 'string' && layout.opens ? layout.opens.slice(0, 64) : null
   };
+  if (version < 2) {
+    next.zones = { ...next.zones, left: withLines(next.zones.left), right: withLines(next.zones.right), float: next.zones.float.map((panel) => floatFromApp(panel, next)) };
+  }
+  return next;
 }
 
-function normalizeCanvas(value, prefix, name, width, height) {
+function normalizeCanvas(value, kind, prefix, name, width, height, componentSize) {
   const canvas = isObject(value) ? value : {};
   const style = normalizeStyle(canvas.style);
+  const size = { width: Math.round(number(canvas.width, 24, 2400, width)), height: Math.round(number(canvas.height, 16, 2400, height)) };
+  const list = normalizePieces(isObject(canvas.zones) ? canvas.zones[CANVAS_ZONE] : null, new Set(), { left: MAX_PIECES, files: false }, { within: kind });
+  const pieces = toCells(list, kind, size, componentSize);
   return {
     id: idOf(canvas.id, prefix),
     name: text(canvas.name, name),
     icon: text(canvas.icon, '', 24),
-    width: Math.round(number(canvas.width, 24, 2400, width)),
-    height: Math.round(number(canvas.height, 16, 2400, height)),
+    ...size,
+    height: heightFor(size.height, kind, pieces),
     ...(style ? { style } : {}),
-    zones: normalizeZones(canvas.zones, CANVAS_ZONES)
+    zones: { [CANVAS_ZONE]: pieces }
   };
 }
-export const normalizeComponent = (value) => normalizeCanvas(value, 'c', 'Component', 240, 120);
-export const normalizeWindow = (value) => ({
-  ...normalizeCanvas(value, 'w', 'Window', 720, 480),
+// High enough for everything in it.
+const heightFor = (height, kind, pieces) => {
+  const rows = bottomOf(pieces.map((item) => item.cell));
+  return rows > rowsIn(kind, height) ? heightOf(kind, rows) : height;
+};
+export const normalizeComponent = (value, { componentSize = null } = {}) => normalizeCanvas(value, 'component', 'c', 'Component', 240, 116, componentSize);
+export const normalizeWindow = (value, { componentSize = null } = {}) => ({
+  ...normalizeCanvas(value, 'window', 'w', 'Window', 720, 504, componentSize),
   opensAs: ['tab', 'float', 'desktop'].includes(value?.opensAs) ? value.opensAs : 'tab',
   onTop: value?.onTop === true
 });
@@ -188,7 +352,8 @@ const uniqueIds = (list) => {
 // `legacy`: the settings from before layouts, for the files column.
 export function normalizeInterface(value, legacy = {}) {
   if (!isObject(value) || !Array.isArray(value.layouts)) return defaultInterface(legacy);
-  const layouts = uniqueIds(value.layouts.filter(isObject).map(normalizeLayout));
+  const read = { version: Number.isFinite(value.version) ? value.version : INTERFACE_VERSION, componentSize: componentSizes(value.components) };
+  const layouts = uniqueIds(value.layouts.filter(isObject).map((layout) => normalizeLayout(layout, read)));
   if (!layouts.length) return defaultInterface(legacy);
   const ids = new Set(layouts.map((layout) => layout.id));
   const vaults = {};
@@ -198,10 +363,15 @@ export function normalizeInterface(value, legacy = {}) {
     active: ids.has(value.active) ? value.active : layouts[0].id,
     vaults,
     layouts,
-    components: uniqueIds((Array.isArray(value.components) ? value.components : []).filter(isObject).map(normalizeComponent)),
-    windows: uniqueIds((Array.isArray(value.windows) ? value.windows : []).filter(isObject).map(normalizeWindow))
+    components: uniqueIds((Array.isArray(value.components) ? value.components : []).filter(isObject).map((item) => normalizeComponent(item, read))),
+    windows: uniqueIds((Array.isArray(value.windows) ? value.windows : []).filter(isObject).map((item) => normalizeWindow(item, read)))
   };
 }
+
+const componentSizes = (list) => (id) => {
+  const found = (Array.isArray(list) ? list : []).find((item) => isObject(item) && item.id === id);
+  return found && Number.isFinite(found.width) && Number.isFinite(found.height) ? [found.width, found.height] : null;
+};
 
 // ---- The layouts to start from ----------------------------------------------------------
 
@@ -217,24 +387,24 @@ const baseZones = () => ({
   float: []
 });
 
-const at = (x, y, w, h, type, props = {}, extra = {}) => piece(type, props, { w, h, place: normalizePlace({ h: 'left', v: 'top', x, y, ...extra.place }), ...(extra.style ? { style: extra.style } : {}) });
+const at = (x, y, w, h, type, props = {}, extra = {}) => piece(type, props, { cell: { x, y, w, h }, ...extra });
 
 export const dashboardWindow = () => ({
   id: 'dashboard',
   name: 'Dashboard',
   icon: 'home',
   width: 960,
-  height: 640,
+  height: heightOf('window', 14),
   onTop: false,
   zones: {
     [CANVAS_ZONE]: [
-      at(32, 28, 560, 44, 'text', { text: '{greeting}' }, { style: { size: 28, weight: 650 } }),
-      at(32, 72, 560, 24, 'text', { text: '{weekday}, {date} · {tasks} open tasks' }, { style: { color: 'muted' } }),
-      at(32, 120, 432, 336, 'tasks', { title: 'Tasks', source: 'all' }),
-      at(32, 472, 432, 136, 'capture', { title: 'Quick capture', target: 'daily' }),
-      at(480, 120, 448, 212, 'notes', { title: 'Recent notes', source: 'recent', limit: 6 }, { place: { h: 'both', x2: 32 } }),
-      at(480, 348, 216, 260, 'calendar', {}),
-      at(712, 348, 216, 260, 'timer', {}, { place: { h: 'both', x2: 32 } })
+      at(0, 0, 12, 1, 'text', { text: '{greeting}', as: 'heading' }),
+      at(0, 1, 12, 1, 'text', { text: '{weekday}, {date} · {tasks} open tasks' }, { style: { color: 'muted' } }),
+      at(0, 2, 6, 8, 'tasks', { title: 'Tasks', source: 'all' }),
+      at(0, 10, 6, 4, 'capture', { title: 'Quick capture', target: 'daily' }),
+      at(6, 2, 6, 5, 'notes', { title: 'Recent notes', source: 'recent', limit: 6 }),
+      at(6, 7, 3, 7, 'calendar', {}),
+      at(9, 7, 3, 7, 'timer', {})
     ]
   }
 });
@@ -261,7 +431,7 @@ export const PRESETS = [
       zones: {
         ...baseZones(),
         end: [piece('search'), piece('sideToggle', { side: 'right' })],
-        right: [piece('calendar'), piece('tasks', { title: 'Tasks', source: 'all' }), piece('capture', { target: 'daily' })]
+        right: [piece('calendar'), piece('divider'), piece('tasks', { title: 'Tasks', source: 'all' }), piece('divider'), piece('capture', { target: 'daily' })]
       },
       columns: { left: { open: true }, right: { open: true, width: 280 } }
     })
@@ -299,6 +469,11 @@ export function layoutFor(iface, vaultId) {
 
 // Whether a layout's column shows: open, with something in it.
 export const columnShownIn = (layout, side) => layout.columns[side].open && layout.zones[side].length > 0;
+
+// Whether the top bar is a row of its own rather than lying over the tabs: by
+// choice, or since something in it needs all of the row.
+export const needsBar = (layout) =>
+  layout.ownBar || layout.zones.center.length > 0 || [...layout.zones.start, ...layout.zones.end].some((item) => item.props.fill === true);
 
 // Shows another layout in a vault: its own choice when it has one, else the
 // one all vaults share.
@@ -375,7 +550,11 @@ export function updatePiece(doc, id, patch) {
     if (item.id !== id) return item;
     const change = typeof patch === 'function' ? patch(item) : patch;
     const next = { ...item, ...change };
-    if (change.props) next.props = { ...item.props, ...change.props };
+    if (change.props) {
+      next.props = { ...item.props, ...change.props };
+      // undefined: back to what it does by itself.
+      for (const key of Object.keys(next.props)) if (next.props[key] === undefined) delete next.props[key];
+    }
     if (change.style) {
       next.style = { ...item.style, ...change.style };
       for (const key of Object.keys(next.style)) if (next.style[key] == null) delete next.style[key];
@@ -387,10 +566,16 @@ export function updatePiece(doc, id, patch) {
   });
 }
 
-export function insertPiece(doc, item, { zone, index = Infinity, place = null }) {
+export function insertPiece(doc, item, { zone, index = Infinity, place = null, cell = null }) {
   const next = { ...item };
   if (place) next.place = normalizePlace(place);
   else delete next.place;
+  if (cell) {
+    next.cell = normalizeCell(cell);
+    // Its size is its cells.
+    delete next.w;
+    delete next.h;
+  } else delete next.cell;
   const insert = (list) => {
     const position = Math.max(0, Math.min(list.length, index));
     return [...list.slice(0, position), next, ...list.slice(position)];
@@ -414,6 +599,54 @@ export function movePiece(doc, id, target) {
   const found = find(doc, id);
   if (!found || zoneIsInside(doc, target.zone, id)) return doc;
   return insertPiece(removePiece(doc, id), found.piece, target);
+}
+
+// Cells for a grid's pieces: a Map of id → cell.
+export function setCells(doc, zone, cells) {
+  const stack = inStack(zone);
+  if (stack) return mapPieces(doc, (item) => (item.id === stack ? replaced(item, 'children', withCells(item.children, cells)) : item));
+  const list = withCells(doc.zones[zone], cells);
+  return list === doc.zones[zone] ? doc : { ...doc, zones: { ...doc.zones, [zone]: list } };
+}
+const replaced = (object, key, value) => (object[key] === value ? object : { ...object, [key]: value });
+
+// After pieces moved out: empty panels go, and those of `lost` close up around
+// what's left in them.
+export function tidyPanels(doc, lost = []) {
+  if (!doc.zones.float) return doc;
+  let changed = false;
+  const float = [];
+  for (const item of doc.zones.float) {
+    const next = !item.children.length ? null : fitPanel(item, lost.includes(item.id));
+    if (next !== item) changed = true;
+    if (next) float.push(next);
+  }
+  return changed ? { ...doc, zones: { ...doc.zones, float } } : doc;
+}
+
+// A grid with more rows (or, a panel, more columns), its cells as large as
+// they were. `area`: { w, h }, what a panel floats in: its top left corner
+// stays, as long as it fits there.
+export function growGrid(doc, kind, zone, { cols, rows, area = null }) {
+  const grid = gridIn(doc, kind, zone);
+  if (!grid || (rows <= grid.rows && cols <= grid.cols)) return doc;
+  if (zone === CANVAS_ZONE) return { ...doc, height: heightOf(kind, rows) };
+  return mapPieces(doc, (item) => {
+    if (item.id !== inStack(zone)) return item;
+    const grown = sizedPanel({ ...item, props: { ...item.props, cols: Math.max(cols, grid.cols), rows: Math.max(rows, grid.rows) } }, item);
+    if (!area) return grown;
+    const { x, y } = boxOf(item.place, item.w, item.h, area.w, area.h);
+    const { w, h } = grown;
+    return { ...grown, place: placeOf({ x: Math.max(0, Math.min(x, area.w - w)), y: Math.max(0, Math.min(y, area.h - h)), w, h }, area.w, area.h) };
+  });
+}
+
+// The grid a zone is: { cols, rows, gap, pad, kind }, or null for a list.
+// `kind`: what `doc` is ('layout', 'component' or 'window').
+export function gridIn(doc, kind, zone) {
+  if (zone === CANVAS_ZONE) return { ...gridOf(doc, kind), kind };
+  const holder = inStack(zone) && find(doc, inStack(zone))?.piece;
+  return holder?.type === 'panel' ? { ...panelGrid(holder), kind: 'panel' } : null;
 }
 
 // The same piece under new ids (its children too).
@@ -492,7 +725,10 @@ export function removeDoc(iface, kind, id) {
     return { ...iface, layouts, vaults, active: iface.active === id ? layouts[0].id : iface.active };
   }
   const next = { ...iface, [LISTS[kind]]: iface[LISTS[kind]].filter((doc) => doc.id !== id) };
-  if (kind === 'component') return mapEverywhere(next, (item) => (usesComponent(id)(item) ? null : item));
+  if (kind === 'component') {
+    const without = mapEverywhere(next, (item) => (usesComponent(id)(item) ? null : item));
+    return { ...without, layouts: without.layouts.map((layout) => tidyPanels(layout)) };
+  }
   return { ...next, layouts: next.layouts.map((layout) => (layout.opens === id ? { ...layout, opens: null } : layout)) };
 }
 
@@ -541,8 +777,9 @@ export function importDoc(iface, file) {
   const normalize = { layout: normalizeLayout, component: normalizeComponent, window: normalizeWindow };
   const ids = { component: new Map(), window: new Map() };
   const docs = [];
+  const read = { version: Number.isFinite(file.version) ? file.version : 1, componentSize: componentSizes([...(Array.isArray(file.components) ? file.components : []), ...(file.component ? [file.component] : [])]) };
   const take = (type, value) => {
-    const doc = normalize[type](value);
+    const doc = normalize[type](value, read);
     const { preset, ...rest } = doc;
     const next = { ...rest, id: newId(type[0]) };
     if (type !== 'layout') ids[type].set(doc.id, next.id);
@@ -566,7 +803,7 @@ export function importDoc(iface, file) {
       return item;
     });
     if (type === 'layout') linked.opens = ids.window.get(doc.opens) || null;
-    next = addDoc(next, type, { ...linked, name: freeName(next, type, doc.name) });
+    next = addDoc(next, type, { ...tidyPanels(linked), name: freeName(next, type, doc.name) });
   }
   // A file could describe a component that holds itself.
   for (const component of next.components) {

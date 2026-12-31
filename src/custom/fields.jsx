@@ -8,7 +8,6 @@ import { TEMPLATE_VALUES } from '../lib/template.js';
 import { tablesIn } from '../lib/noteTables.js';
 import { showMenu } from '../ui/Menu.jsx';
 import { Segmented, Select, Switch } from '../ui/controls.jsx';
-import ColorPicker from '../ui/ColorPicker.jsx';
 import { IconChevronDown, IconClose, IconPlus } from '../ui/icons.js';
 import { ACTIONS, actionOf } from './actions.js';
 import { PIECE_ICONS, pieceIcon } from './pieceIcons.js';
@@ -274,16 +273,17 @@ function ImageField({ env, value, onChange, label }) {
   );
 }
 
-export function IconField({ value, onChange, label = 'Icon' }) {
+// `fallback`: the icon it has by itself.
+export function IconField({ value, onChange, label = 'Icon', fallback = null }) {
   const ref = useRef(null);
   const [open, setOpen] = useState(false);
-  const Icon = pieceIcon(value);
+  const Icon = pieceIcon(value, fallback);
   return (
     <div className="inspect-pair">
       <button ref={ref} type="button" className="icon-button is-framed" aria-label={`${label}: ${value || 'none'}`} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
         {Icon ? <Icon /> : <IconPlus />}
       </button>
-      {value && <button type="button" className="icon-button is-small" aria-label="No icon" data-tip="No icon" onClick={() => onChange('')}><IconClose /></button>}
+      {value && <button type="button" className="icon-button is-small" aria-label={fallback ? 'Its own icon' : 'No icon'} data-tip={fallback ? 'Its own icon' : 'No icon'} onClick={() => onChange('')}><IconClose /></button>}
       {open && (
         <Popover anchor={ref.current} onClose={() => setOpen(false)} className="is-icons">
           {Object.entries(PIECE_ICONS).map(([name, Item]) => (
@@ -394,13 +394,10 @@ const ALIGNS = [{ value: 'start', label: 'Start' }, { value: 'center', label: 'M
 export function StyleFields({ type, style = {}, id, change }) {
   const texty = type === 'text' || type === 'button' || type === 'input';
   const set = (key, value) => change({ [key]: value === '' ? null : value }, `${id}:style:${key}`);
-  const color = (key, label) => (
-    <Field label={label}>
-      <div className="inspect-pair is-end">
-        {style[key] && <button type="button" className="icon-button is-small" aria-label={`Standard ${label.toLowerCase()}`} data-tip="Standard" onClick={() => set(key, null)}><IconClose /></button>}
-        <ColorPicker themed label={label} value={style[key]} empty={!style[key]} onChange={(value) => set(key, value)} />
-      </div>
-    </Field>
+  // Pieces take their colors from the theme. One given a color of its own by
+  // an earlier version can go back to that.
+  const color = (key, label) => style[key] && (
+    <Field label={label}><button type="button" className="button" onClick={() => set(key, null)}>Use the theme’s</button></Field>
   );
   const number = (key, label, max, extra = {}) => <Field label={label}><NumberInput label={label} value={style[key]} max={max} auto="Auto" onChange={(value) => set(key, value)} {...extra} /></Field>;
   return (
@@ -409,7 +406,7 @@ export function StyleFields({ type, style = {}, id, change }) {
       {texty && color('color', 'Text')}
       {color('borderColor', 'Border')}
       {number('borderWidth', 'Border width', 12)}
-      {number('radius', 'Corners', 200)}
+      {(type === 'canvas' || style.radius != null) && number('radius', 'Corners', 200)}
       {type !== 'image' && type !== 'box' && number('padding', 'Padding', 80)}
       {type === 'stack' && number('gap', 'Gap', 80)}
       {texty && number('size', 'Text size', 160, { min: 8 })}

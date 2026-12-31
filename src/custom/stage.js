@@ -6,7 +6,7 @@
 // write the result back as pixels of their own, which a scaled page would
 // skew. So while the app is on the stage, whatever is inside it measures as
 // if it weren't scaled; Customize mode uses `screenRect` for the real place.
-import { createSpring } from '../lib/spring.js';
+import { CALM, createSpring } from '../lib/spring.js';
 
 const measure = typeof Element === 'undefined' ? null : Element.prototype.getBoundingClientRect;
 
@@ -45,7 +45,7 @@ export function enterStage(app) {
   Element.prototype.getBoundingClientRect = unscaledRect;
   app.dataset.staged = ''; // not a class: React writes those
   // Scale 0…1 moves in thousandths: finer than the springs' usual rest.
-  if (!spring) spring = createSpring({ x: 0, y: 0, scale: 1000 }, ({ x, y, scale }) => draw({ x, y, scale: scale / 1000 }));
+  if (!spring) spring = createSpring({ x: 0, y: 0, scale: 1000 }, ({ x, y, scale }) => draw({ x, y, scale: scale / 1000 }), { spring: CALM });
 }
 
 export function moveStage({ x, y, scale }, { jump = false, onRest = null } = {}) {
