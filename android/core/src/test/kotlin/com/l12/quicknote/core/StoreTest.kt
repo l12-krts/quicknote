@@ -31,6 +31,49 @@ class StoreTest {
   }
 
   @Test
+  fun anEditorBehindTheNoteTakesNothingBack() = scratch.main {
+    val start = "one\ntwo\nthree\n"
+    scratch.write("A.md", start)
+    store.load()
+    val id = store.noteAt("A.md")!!.id
+
+    // A sync added a line; the editor hasn't seen it when the next key comes.
+    store.setContent(id, "one\ntwo\nthree\nfrom the desktop\n")
+    assertEquals("one, typed\ntwo\nthree\nfrom the desktop\n", store.edit(id, start, "one, typed\ntwo\nthree\n"))
+    assertEquals("one, typed\ntwo\nthree\nfrom the desktop\n", store.note(id)?.content)
+    assertEquals(1, store.list.size)
+
+    // In step: just the new text.
+    assertEquals("all new", store.edit(id, store.note(id)!!.content, "all new"))
+
+    // The same words changed twice: both texts stay.
+    store.setContent(id, "all blue")
+    assertEquals("all green", store.edit(id, "all new", "all green"))
+    assertEquals("all green", store.note(id)?.content)
+    assertEquals("all blue", store.noteAt("A (conflict).md")?.content)
+  }
+
+  @Test
+  fun aClosedStoreWritesNothing() = scratch.main {
+    scratch.write("A.md", "text")
+    store.load()
+    val id = store.noteAt("A.md")!!.id
+    store.setContent(id, "unsaved")
+    store.close()
+    scratch.folder.root.deleteRecursively()
+    store.setContent(id, "later")
+    store.flush()
+    delay(700)
+    assertTrue(!scratch.folder.root.exists())
+  }
+
+  @Test
+  fun typedFolders() {
+    assertEquals("Work notes/Daily", VaultPath.safeFolder(" /Work: notes//Daily/ "))
+    assertEquals("", VaultPath.safeFolder("../.."))
+  }
+
+  @Test
   fun draftsBecomeNotes() = scratch.main {
     store.load()
     val draft = store.draft("Ideas")

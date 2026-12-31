@@ -211,6 +211,7 @@ class AppModel(val context: Context, root: File, private val support: File, val 
     if (isOpen) {
       leaveStore()
       store?.flush()
+      store?.close()
     }
     try {
       sync.pausing { vaults.rename(id, name) }
@@ -226,6 +227,7 @@ class AppModel(val context: Context, root: File, private val support: File, val 
     if (isOpen) {
       path = emptyList()
       sync.detach()
+      store?.close()
       opened?.job?.cancel()
       opened = null
     }

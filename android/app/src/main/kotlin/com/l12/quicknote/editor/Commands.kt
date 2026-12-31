@@ -256,12 +256,16 @@ fun Editor.edit(index: Int?, isNew: Boolean = false) {
     is BlockKind.File -> BlockEdit(BlockEdit.Kind.IMAGE, index, kind.name, kind.destination, kind.width)
     else -> return
   }
+  editedItem = item(index)
   endEditing()
   app.sheet = AppSheet.Block(this, edit.copy(isNew = isNew))
 }
 
 fun Editor.save(edit: BlockEdit) {
-  val block = markdown.blocks.getOrNull(edit.index) ?: return
+  // A sync may have put lines above it, or taken it away.
+  val index = editedItem.let { if (it == null) edit.index else index(it) }
+  if (index == null) return app.show("That block isn’t in the note any more", R.drawable.ic_warning)
+  val block = markdown.blocks.getOrNull(index) ?: return
   val source = markdown[block.range]
 
   /** In the fence it has, longer than any in the text. */
@@ -283,7 +287,7 @@ fun Editor.save(edit: BlockEdit) {
       "![${edit.title.filter { it !in "[]|\n" }}${edit.width?.let { "|$it" } ?: ""}](${VaultPath.markdownDestination(edit.body)})"
     else -> return
   }
-  replaceBlock(edit.index, text)
+  replaceBlock(index, text)
 }
 
 fun Editor.copyBlock(item: BlockHost) {

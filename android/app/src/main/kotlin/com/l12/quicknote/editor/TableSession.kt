@@ -45,9 +45,20 @@ class TableSession(private val editor: Editor, private val host: BlockHost, sour
     if (isCommitting) return
     val new = MarkdownTable.parse(source)
     if (new == table) return
-    table = new
     // Changed by a sync or taken back while a cell is open.
-    cell?.let { if (it !in new) end() else if (written.text != new[it]) written = TextFieldValue(new[it], TextRange(new[it].length)) }
+    val open = cell
+    if (open != null && open !in new) {
+      // Its row or column is gone: there's nothing to write back.
+      committing?.cancel()
+      committing = null
+      cell = null
+      if (editor.state.table === this) editor.state.table = null
+    }
+    // What's typed and not in the note yet stays, and so does the space
+    // before the next word.
+    val isMine = open != null && open in new && (committing != null || written.text.trim() == new[open])
+    table = if (isMine) new.setting(open!!, written.text) else new
+    if (open != null && open in new && written.text != table[open]) written = TextFieldValue(table[open], TextRange(table[open].length))
   }
 
   fun cellAt(x: Float, y: Float): CellPosition? = layout?.cell(Offset(x + scrolled, y))
