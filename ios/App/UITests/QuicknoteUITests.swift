@@ -72,6 +72,8 @@ final class QuicknoteUITests: XCTestCase {
     launch()
     let budget = note("Budget")
     if !budget.isHittable { app.swipeUp() }
+    settle()
+    shoot("05b Notes, scrolled")
     budget.tap()
     wait(text)
     settle(1.5)
@@ -89,7 +91,9 @@ final class QuicknoteUITests: XCTestCase {
     XCTAssert((text.value as? String ?? "").contains("9005"), "The cell’s new number isn’t in the note")
     goBack()
 
-    element("folder-Study").tap()
+    let folder = element("folder-Study")
+    for _ in 0..<4 where !folder.exists || !folder.isHittable { app.swipeDown() }
+    folder.tap()
     let waves = note("Waves")
     wait(waves)
     settle()
@@ -205,7 +209,7 @@ final class QuicknoteUITests: XCTestCase {
     element("server-key").tap()
     element("server-key").typeText(key)
     shoot("24 Sync, connecting")
-    element("server-key").typeText("\n")
+    element("connect").tap()
     let upload = element("upload-vault")
     wait(upload, "Couldn’t connect")
     upload.tap()

@@ -149,7 +149,11 @@ private struct NoteChrome: ViewModifier {
 
   @ViewBuilder
   private func barButton(_ action: Preferences.NoteAction) -> some View {
-    if action == .newNote { button(action).composeStyle(look) } else { button(action).tint(look.text) }
+    if action == .newNote {
+      ComposeButton(label: action.label) { run(action) }.accessibilityIdentifier("note-newNote")
+    } else {
+      button(action).tint(look.text)
+    }
   }
 
   @ViewBuilder

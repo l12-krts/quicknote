@@ -47,9 +47,9 @@ private struct GalleryRows: View {
   var body: some View {
     let pairs = stride(from: 0, to: notes.count, by: 2).map { Pair(first: notes[$0], second: $0 + 1 < notes.count ? notes[$0 + 1] : nil) }
     ForEach(pairs) { pair in
-      HStack(alignment: .top, spacing: 14) {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 14, alignment: .top), count: 2)) {
         NoteCard(note: pair.first, source: "\(scope)/\(pair.first.id)")
-        if let second = pair.second { NoteCard(note: second, source: "\(scope)/\(second.id)") } else { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+        if let second = pair.second { NoteCard(note: second, source: "\(scope)/\(second.id)") }
       }
       .bareRow(bottom: 16)
     }

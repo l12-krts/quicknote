@@ -78,13 +78,27 @@ extension View {
   }
 }
 
-extension View {
-  /// The button for a new note stands out: the accent color with a white icon.
-  /// The other buttons' icons are the text's color.
-  func composeStyle(_ look: Look) -> some View {
-    foregroundStyle(.white)
-      .buttonStyle(.glassProminent)
-      .tint(look.accent)
+/// The button for a new note stands out in its bar: the accent color with a white
+/// icon. The other buttons' icons are the text's color.
+struct ComposeButton: View {
+  var label = "New note"
+  let action: () -> Void
+  @Environment(\.look) private var look
+
+  /// Drawn in white, because glass mixes its tint into icons it colors itself.
+  private static let icon = UIImage(systemName: "square.and.pencil", withConfiguration: UIImage.SymbolConfiguration(textStyle: .body, scale: .large))?
+    .withTintColor(.white, renderingMode: .alwaysOriginal)
+
+  var body: some View {
+    Button(action: action) {
+      Label {
+        Text(label)
+      } icon: {
+        if let icon = Self.icon { Image(uiImage: icon) } else { Image(systemName: "square.and.pencil") }
+      }
+    }
+    .buttonStyle(.glassProminent)
+    .tint(look.accent)
   }
 }
 

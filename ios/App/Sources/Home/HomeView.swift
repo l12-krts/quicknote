@@ -1,5 +1,6 @@
 import QuicknoteKit
 import SwiftUI
+import UIKit
 
 /// The first screen: the vault's name, then its sections, then every note.
 struct HomeView: View {
@@ -27,6 +28,8 @@ struct HomeView: View {
       }
     }
     .cardList(look)
+    // The vault's name has no glass under it, so rows may not shine through.
+    .scrollEdgeEffectStyle(.hard, for: .top)
     .animation(look.spring, value: app.store?.version)
     .animation(look.spring, value: app.preferences.list)
     .animation(look.spring, value: app.preferences.home)
@@ -100,8 +103,7 @@ struct HomeActionButton: View {
       Menu { ViewOptionsMenu() } label: { Label(action.label, systemImage: action.icon) }
         .tint(look.text)
     } else if action == .newNote {
-      Button(action.label, systemImage: action.icon) { run() }
-        .composeStyle(look)
+      ComposeButton(label: action.label) { run() }
         .accessibilityIdentifier(action.rawValue)
     } else {
       Button(action.label, systemImage: action.icon) { run() }
@@ -207,6 +209,8 @@ private struct VaultMenu: View {
           .font(look.font(.largeTitle, .bold))
           .lineLimit(1)
           .minimumScaleFactor(0.6)
+          .frame(width: nameWidth, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
         Image(systemName: "chevron.down")
           .font(.system(size: 14, weight: .bold))
           .frame(width: 28, height: 28)
@@ -216,8 +220,20 @@ private struct VaultMenu: View {
       .contentShape(.rect)
     }
     .tint(look.text)
+    // In line with the list's titles, which start further left than the bar's text.
+    .padding(.leading, -10)
     .accessibilityLabel("\(app.vaultName), switch vault")
     .accessibilityIdentifier("vault-menu")
+  }
+
+  /// The bar gives its items as little width as they take, and the name would
+  /// shrink. So it asks for its own width, up to what the other buttons leave.
+  private var nameWidth: CGFloat {
+    let size = UIFont.preferredFont(forTextStyle: .largeTitle).pointSize
+    var font = UIFont.systemFont(ofSize: size, weight: .bold)
+    if let designed = font.fontDescriptor.withDesign(app.preferences.interfaceFont.uiDesign) { font = UIFont(descriptor: designed, size: size) }
+    let width = (app.vaultName as NSString).size(withAttributes: [.font: font]).width
+    return min(ceil(width) + 2, max(100, 240 - 48 * CGFloat(app.preferences.homeTop.count)))
   }
 }
 

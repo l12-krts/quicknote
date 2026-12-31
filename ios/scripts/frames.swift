@@ -1,12 +1,12 @@
-// swift frames.swift <video> <second> <picture.png>: the two seconds of a video
-// from there on, side by side in one picture.
+// swift frames.swift <video> <second> <picture.png>: 2.4 seconds of a video, side
+// by side in one picture. They start a second later: a test takes that long to tap.
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 
 let arguments = CommandLine.arguments
 guard arguments.count == 4, let start = Double(arguments[2]) else { fatalError("frames.swift <video> <second> <picture.png>") }
-let (columns, rows, step, width) = (8, 3, 0.085, 260)
+let (columns, rows, step, width) = (10, 4, 0.06, 210)
 
 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: arguments[1])))
 generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)
@@ -15,7 +15,7 @@ generator.maximumSize = CGSize(width: width, height: 0)
 
 var frames: [CGImage] = []
 for index in 0..<columns * rows {
-  let time = CMTime(seconds: start + Double(index) * step, preferredTimescale: 600)
+  let time = CMTime(seconds: start + 1 + Double(index) * step, preferredTimescale: 600)
   if let (image, _) = try? await generator.image(at: time) { frames.append(image) }
 }
 guard let first = frames.first else { fatalError("No frames at \(start)") }

@@ -53,6 +53,7 @@ private struct ResultRow: View {
     .zoomSource(source, in: zoom)
     .contextMenu { NoteMenu(note: note) }
     .bareRow()
+    .accessibilityIdentifier("note-\(note.title)")
   }
 
   /// `ranges` in UTF-16.
@@ -106,8 +107,7 @@ private struct ListScreen<Content: View, Menu: View>: View {
       if showsCompose, let zoom {
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
-          Button("New note", systemImage: "square.and.pencil") { app.newNote(from: "compose/\(title)") }
-            .composeStyle(look)
+          ComposeButton { app.newNote(from: "compose/\(title)") }
         }
         .matchedTransitionSource(id: "compose/\(title)", in: zoom)
       }
