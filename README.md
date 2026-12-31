@@ -12,6 +12,7 @@
   <a href="https://github.com/l12-krts/quicknote/releases">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/sync.md">Sync</a> ·
+  <a href="docs/ios.md">iPhone</a> ·
   <a href="docs/mcp.md">AI agents</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a>
 </p>
@@ -116,6 +117,7 @@ Quicknote 4.0 is in **pre-release**. Get the latest build from the [releases pag
 | Windows | `Quicknote_…_x64-setup.exe`, the installer |
 | Windows, without installing | `Quicknote_…_x64-portable.exe`: just run it |
 | Linux | `Quicknote_…_amd64.AppImage` |
+| iPhone (iOS 26 or later) | `Quicknote_…_ios-unsigned.ipa`, which you [sideload](docs/ios.md) |
 
 On Linux, make the AppImage executable (`chmod +x Quicknote_*.AppImage`) and run it. To add it to your app menu, run [`install.sh`](install.sh) with the file you downloaded: `./install.sh ~/Downloads/Quicknote_*.AppImage`.
 
@@ -198,4 +200,4 @@ npm run dev         # or just the interface in a browser; add ?demo to the URL f
 npm test            # unit tests
 ```
 
-The sync server lives in [`server/`](server) (`cargo build --release`).
+The sync server lives in [`server/`](server) (`cargo build --release`), the iPhone app in [`ios/`](ios) ([how to build it](docs/ios.md#build-it)).
