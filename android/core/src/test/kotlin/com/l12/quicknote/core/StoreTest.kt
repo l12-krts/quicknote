@@ -120,6 +120,29 @@ class StoreTest {
   }
 
   @Test
+  fun linksToTitlesWithAHash() = scratch.main {
+    scratch.write("C.md", "The letter")
+    scratch.write("C# notes.md", "The language")
+    scratch.write("Index.md", "[[C# notes]], [[C# notes#Types|types]], [[C#History]] and [[Gone#x]]")
+    store.load()
+    val letter = store.noteAt("C.md")!!.id
+    val language = store.noteAt("C# notes.md")!!.id
+    val index = store.noteAt("Index.md")!!.id
+    val links = NoteIndexer().index(store.list)
+    assertEquals(setOf(letter, language), links.outgoing[index]?.toSet())
+    assertEquals(mapOf("Gone" to 1), links.missing)
+
+    // The note called "C" moves: links to the other one stay.
+    store.rename(letter, "Letter C")
+    assertEquals("[[C# notes]], [[C# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
+    store.rename(language, "F# notes")
+    assertEquals("[[F# notes]], [[F# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
+    assertEquals(language, store.resolve("F# notes#Types")?.id)
+    store.rename(language, "Languages")
+    assertEquals("[[Languages]], [[Languages#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
+  }
+
+  @Test
   fun renamesFollowLinks() = scratch.main {
     scratch.write("Plan.md", "The plan")
     scratch.write("Work/Todo.md", "See [[Plan#Goals|it]], [[plan]] and `[[Plan]]`")

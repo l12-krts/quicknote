@@ -4,6 +4,9 @@ import Foundation
 public struct WikiLink: Equatable, Sendable {
   /// From the first `[` to past the last `]`, in UTF-16.
   public var range: Range<Int>
+  /// All of it before the bar: a title can have a `#` in it, which only the
+  /// notes tell (`LinkResolver.split`).
+  public var reference: String
   public var target: String
   /// `#Heading` or `^block`, with its mark.
   public var place: String
@@ -42,21 +45,25 @@ public struct WikiLink: Equatable, Sendable {
     let reference = inner[..<(bar ?? inner.endIndex)]
     let mark = reference.firstIndex { $0 == "#" || $0 == "^" } ?? reference.endIndex
     self.range = range
+    self.reference = String(reference).trimmed()
     target = String(reference[..<mark]).trimmed()
     place = String(reference[mark...])
     alias = bar.map { String(inner[inner.index(after: $0)...]).trimmed() } ?? ""
   }
 
   /// `text` with links pointed elsewhere. `target` gives the new target for a
-  /// link, or nil to leave it; its heading and shown text are kept.
-  public static func retarget(_ text: String, _ target: (String) -> String?) -> String {
+  /// link, or nil to leave it; its heading and shown text are kept. `resolver`
+  /// tells the target from the heading; without it the target ends at the first `#`.
+  public static func retarget(_ text: String, among resolver: LinkResolver? = nil, _ target: (String) -> String?) -> String {
     let units = Array(text.utf16)
     var out: [UInt16] = []
     var copied = 0
-    for link in all(in: text) where !link.target.isEmpty {
-      guard let next = target(link.target), next != link.target else { continue }
+    for link in all(in: text) {
+      let known = resolver?.split(link.reference)
+      let (name, place) = (known?.target ?? link.target, known?.place ?? link.place)
+      guard !name.isEmpty, let next = target(name), next != name else { continue }
       out += units[copied..<link.range.lowerBound]
-      out += Array("[[\(next)\(link.place)\(link.alias.isEmpty ? "" : "|" + link.alias)]]".utf16)
+      out += Array("[[\(next)\(place)\(link.alias.isEmpty ? "" : "|" + link.alias)]]".utf16)
       copied = link.range.upperBound
     }
     return copied == 0 ? text : String(decoding: out + units[copied...], as: UTF16.self)
@@ -144,20 +151,29 @@ public struct LinkResolver: Sendable {
       .joined(separator: "/").lowercased()
   }
 
-  /// `Title#Heading` names a place in a note. Tried after the whole target, so
-  /// a title with a `#` in it still matches.
+  /// `Title#Heading` names a place in a note.
   static func withoutPlace(_ target: String) -> String {
     String(target.prefix { $0 != "#" && $0 != "^" })
   }
 
   /// The id of the note. A full path wins over a bare title.
-  public func resolve(_ target: String) -> String? {
-    for candidate in [target, Self.withoutPlace(target)] {
-      let key = Self.key(candidate)
-      if key.isEmpty { continue }
-      if let found = byPath[key] ?? byTitle[key] { return found }
+  public func resolve(_ target: String) -> String? { split(target).id }
+
+  /// The note, and where in the reference its name ends. The longest name that
+  /// is a note's wins, so a title with a `#` in it matches, with or without a
+  /// heading after it.
+  func split(_ reference: String) -> (id: String?, target: String, place: String) {
+    var end = reference.endIndex
+    while true {
+      let key = Self.key(String(reference[..<end]))
+      if !key.isEmpty, let found = byPath[key] ?? byTitle[key] {
+        return (found, String(reference[..<end]).trimmed(), String(reference[end...]))
+      }
+      guard let mark = reference[..<end].lastIndex(where: { $0 == "#" || $0 == "^" }) else { break }
+      end = mark
     }
-    return nil
+    let target = Self.withoutPlace(reference)
+    return (nil, target.trimmed(), String(reference.dropFirst(target.count)))
   }
 }
 

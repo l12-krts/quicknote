@@ -10,13 +10,17 @@ export function useRoute(vaultId) {
   const now = useRef(null);
   now.current ||= read(window.history.state);
   const [{ route, depth }, setEntry] = useState(now.current);
+  const leaving = useRef(-1000);
   const show = (entry) => {
     now.current = entry;
     setEntry(entry);
   };
 
   useEffect(() => {
-    const onPop = (event) => show(read(event.state));
+    const onPop = (event) => {
+      leaving.current = -1000;
+      show(read(event.state));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [vaultId]);
@@ -29,8 +33,13 @@ export function useRoute(vaultId) {
 
   // Back a screen; to the notes when this one was the first.
   const back = useCallback(() => {
-    if (now.current.depth > 0) window.history.back();
-    else go(HOME, { replace: true });
+    // The browser goes back a moment later: a second tap by then would go
+    // back twice, and out of the app.
+    if (performance.now() - leaving.current < 500) return;
+    if (now.current.depth > 0) {
+      leaving.current = performance.now();
+      window.history.back();
+    } else go(HOME, { replace: true });
   }, [go]);
 
   return { route, depth, go, back };

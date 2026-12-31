@@ -675,7 +675,7 @@ public final class VaultStore {
     let after = resolver
     let all = list
     for note in all {
-      let content = WikiLink.retarget(note.content) { target in
+      let content = WikiLink.retarget(note.content, among: before) { target in
         guard let old = before.resolve(target), moved.contains(old), after.resolve(target) != old, let now = notes[old] else { return nil }
         return NoteLinks.target(for: now, among: all)
       }

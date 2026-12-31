@@ -155,11 +155,12 @@ public actor SyncEngine {
     }
     let task = Task { try await self.cycles() }
     running = task
-    defer { running = nil }
     return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
   }
 
   private func cycles() async throws -> SyncReport {
+    // In the same step as the last look at `goAgain`: a request that comes later starts anew.
+    defer { running = nil }
     var total = SyncReport()
     repeat {
       goAgain = false

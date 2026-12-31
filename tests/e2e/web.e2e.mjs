@@ -169,6 +169,21 @@ test('an agent and a sync device get in with their keys, and only with them', as
   assert.deepEqual(errors, []);
 });
 
+test('a second tap on Back doesn’t leave the app', async (t) => {
+  const { phone, errors } = await start(t);
+  const page = await phone();
+  await writeNote(page, 'Errands', 'Post office');
+  const address = page.url();
+  await page.getByRole('button', { name: 'Back' }).evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await page.waitForTimeout(700);
+  assert.equal(page.url(), address);
+  await page.locator('.phone-row', { hasText: 'Errands' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('on a phone notes are found, ticked, moved, deleted and brought back', async (t) => {
   const { server, phone, errors } = await start(t);
   const page = await phone();

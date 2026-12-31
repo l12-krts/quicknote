@@ -332,7 +332,7 @@ private struct MentionsSheet: View {
 
   private func lines(in note: Note) -> [String] {
     note.content.split(whereSeparator: \.isNewline).filter { line in
-      WikiLink.all(in: String(line)).contains { store.resolve($0.target)?.id == noteID }
+      WikiLink.all(in: String(line)).contains { store.resolve($0.reference)?.id == noteID }
     }.prefix(3).map { PlainText.inline(String($0)) }
   }
 

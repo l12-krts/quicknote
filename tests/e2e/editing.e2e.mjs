@@ -39,6 +39,20 @@ async function saved(page, path) {
   await page.waitForTimeout(900);
   return page.evaluate((name) => JSON.parse(localStorage.getItem('quicknote-mock-backend')).files.vdemo[name]?.text.replace(/^<!--.*-->\n/, ''), path);
 }
+// Changes the files as another program does, and lets the app look again.
+async function elsewhere(page, change) {
+  await page.waitForTimeout(900); // nothing left to save
+  await page.evaluate(async (text) => {
+    const state = JSON.parse(localStorage.getItem('quicknote-mock-backend'));
+    new Function('files', `(${text})(files)`)(state.files.vdemo);
+    localStorage.setItem('quicknote-mock-backend', JSON.stringify(state));
+    // Read again as they are, not started over.
+    history.replaceState(null, '', '?demo');
+    new BroadcastChannel('quicknote-windows').postMessage({});
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    window.dispatchEvent(new Event('focus'));
+  }, String(change));
+}
 async function typeAtEnd(page, text) {
   await editor(page).click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+End');
@@ -105,6 +119,76 @@ test('a table cell being written is saved in its own note', async (t) => {
   await showing(page, 'Better tables');
   assert.match(await saved(page, 'Welcome.md'), /\| Coffee beans/);
   assert.equal(await saved(page, 'Ideas.md'), ideas);
+  assert.deepEqual(errors, []);
+});
+
+test('a title being written is kept when another note opens', async (t) => {
+  const { page, errors } = await start(t);
+  await row(page, 'Ideas').click();
+  await showing(page, 'Better tables');
+  await page.locator('textarea.note-title:visible').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' for later');
+  // By the keyboard's way: the title isn't left first.
+  await page.evaluate(() => [...document.querySelectorAll('.tree-row.is-note')].find((node) => node.textContent.includes('Reading list')).click());
+  await showing(page, 'Thinking, Fast');
+  await row(page, 'Ideas for later').waitFor();
+  assert.match(await saved(page, 'Ideas for later.md'), /Better tables/);
+  assert.match(await saved(page, 'Reading list.md'), /Thinking, Fast/);
+  assert.deepEqual(errors, []);
+});
+
+test('a title changed elsewhere stays changed when the title is only looked at', async (t) => {
+  const { page, errors } = await start(t);
+  await row(page, 'Ideas').click();
+  await showing(page, 'Better tables');
+  await page.locator('textarea.note-title:visible').click();
+  await elsewhere(page, (files) => {
+    files['Plans.md'] = files['Ideas.md'];
+    delete files['Ideas.md'];
+  });
+  await row(page, 'Plans').waitFor();
+  await editor(page).click();
+  await page.waitForTimeout(500);
+  assert.match(await saved(page, 'Plans.md'), /Better tables/);
+  assert.equal(await page.locator('textarea.note-title:visible').inputValue(), 'Plans');
+  assert.deepEqual(errors, []);
+});
+
+test('a change from elsewhere leaves the cell being written alone', async (t) => {
+  const { page, errors } = await start(t);
+  await row(page, 'Welcome').click();
+  await editor(page).locator('td', { hasText: 'Coffee' }).click();
+  await page.keyboard.type(' and ');
+  await page.waitForTimeout(800); // a cell is written into its note after a pause
+  await elsewhere(page, (files) => {
+    const file = files['Welcome.md'];
+    file.text = file.text.replace(/$/, '\nfrom elsewhere');
+    file.text = file.text.replace(/\| Coffee and( *)\|([^|]*)\|/, '| Coffee and$1| 99 |');
+    file.mtime += 5000;
+  });
+  await page.waitForTimeout(500);
+  const cell = page.locator('.cm-cell-input:visible');
+  assert.equal(await cell.inputValue(), 'Coffee and ');
+  await page.keyboard.type('tea');
+  await page.waitForTimeout(800);
+  const text = await saved(page, 'Welcome.md');
+  assert.match(text, /\| Coffee and tea +\| +99 +\|/);
+  assert.match(text, /from elsewhere/);
+  assert.deepEqual(errors, []);
+});
+
+test('a picture shows once it’s there', async (t) => {
+  const { page, errors } = await start(t);
+  await row(page, 'Ideas').click();
+  await showing(page, 'Better tables');
+  await typeAtEnd(page, '\n\n![New](attachments/new.png)\n\n');
+  await page.locator('.cm-embed.is-missing:visible').waitFor();
+  await elsewhere(page, (files) => {
+    files['attachments/new.png'] = { text: 'x', size: 1, mtime: 5 };
+  });
+  await page.locator('.cm-embed.is-missing:visible').waitFor({ state: 'detached' });
+  await page.locator('.cm-embed-image:visible').last().waitFor();
   assert.deepEqual(errors, []);
 });
 

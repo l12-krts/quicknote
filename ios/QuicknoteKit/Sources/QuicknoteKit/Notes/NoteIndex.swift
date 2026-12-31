@@ -54,8 +54,9 @@ public actor NoteIndexer {
       index.openTasks += facts.tasks.filter { !$0.isDone }.map { .init(noteID: note.id, task: $0) }
       for tag in facts.tags { tags[tag.lowercased(), default: .init(name: tag, notes: [])].notes.insert(note.id) }
       for target in facts.links {
-        guard let found = resolver.resolve(target) else {
-          index.missing[target, default: 0] += 1
+        let link = resolver.split(target)
+        guard let found = link.id else {
+          if !link.target.isEmpty { index.missing[link.target, default: 0] += 1 }
           continue
         }
         guard found != note.id else { continue }
@@ -70,7 +71,7 @@ public actor NoteIndexer {
   private func facts(_ note: Note) -> Facts {
     if let known = facts[note.id], identical(known.content, note.content) { return known }
     let made = Facts(
-      content: note.content, links: WikiLink.all(in: note.content).map(\.target).filter { !$0.isEmpty },
+      content: note.content, links: WikiLink.all(in: note.content).map(\.reference),
       tasks: NoteTask.all(in: note.content), tags: Self.tags(note.content))
     facts[note.id] = made
     return made

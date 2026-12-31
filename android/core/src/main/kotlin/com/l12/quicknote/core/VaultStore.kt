@@ -600,7 +600,7 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
     val after = resolver
     val all = list
     for (note in all) {
-      val content = WikiLink.retarget(note.content) { target ->
+      val content = WikiLink.retarget(note.content, before) { target ->
         val old = before.resolve(target)
         if (old == null || old !in moved || after.resolve(target) == old) null else notes[old]?.let { NoteLinks.target(it, all) }
       }

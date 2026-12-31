@@ -130,6 +130,28 @@ final class Scratch {
     #expect(changes == 2)
   }
 
+  @Test func linksToTitlesWithAHash() async throws {
+    scratch.write("C.md", "The letter")
+    scratch.write("C# notes.md", "The language")
+    scratch.write("Index.md", "[[C# notes]], [[C# notes#Types|types]], [[C#History]] and [[Gone#x]]")
+    await store.load()
+    let letter = try #require(store.note(at: "C.md")).id
+    let language = try #require(store.note(at: "C# notes.md")).id
+    let index = try #require(store.note(at: "Index.md")).id
+    let links = try #require(await NoteIndexer().index(store.list))
+    #expect(links.outgoing[index] == [letter, language])
+    #expect(links.missing == ["Gone": 1])
+
+    // The note called "C" moves: links to the other one stay.
+    try await store.rename(letter, to: "Letter C")
+    #expect(store.note(index)?.content == "[[C# notes]], [[C# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]")
+    try await store.rename(language, to: "F# notes")
+    #expect(store.note(index)?.content == "[[F# notes]], [[F# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]")
+    #expect(store.resolve("F# notes#Types")?.id == language)
+    try await store.rename(language, to: "Languages")
+    #expect(store.note(index)?.content == "[[Languages]], [[Languages#Types|types]], [[Letter C#History]] and [[Gone#x]]")
+  }
+
   @Test func renamesFollowLinks() async throws {
     scratch.write("Plan.md", "The plan")
     scratch.write("Work/Todo.md", "See [[Plan#Goals|it]], [[plan]] and `[[Plan]]`")

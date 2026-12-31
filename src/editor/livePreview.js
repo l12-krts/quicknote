@@ -569,7 +569,7 @@ function build(state, previous, tr) {
         const linkFrom = from + match[1].length;
         const textFrom = linkFrom + 2 + (bar === -1 ? 0 : bar + 1);
         const textTo = to - 2;
-        const missing = !ctx.resolveLink?.(target.split(/[#^]/)[0] || target);
+        const missing = !ctx.resolveLink?.(target);
         add(textFrom, textTo, markDeco(`cm-wikilink${missing ? ' is-missing' : ''}`, { 'data-target': target }));
         markers(from, to, [[from, textFrom], [textTo, to]], isActive(from, to));
       }

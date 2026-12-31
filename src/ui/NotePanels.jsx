@@ -30,7 +30,7 @@ export function Outline({ store, activeId, actions }) {
 
 function linkContext(source, isTarget) {
   for (const link of extractLinks(source.content)) {
-    if (!link.target || !isTarget(link.target)) continue;
+    if (!isTarget(link.ref)) continue;
     const start = source.content.lastIndexOf('\n', link.from - 1) + 1;
     let end = source.content.indexOf('\n', link.to);
     if (end === -1) end = source.content.length;

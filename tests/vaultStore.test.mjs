@@ -171,3 +171,62 @@ test('a new note never replaces a file that wasn’t read', async () => {
   }
   assert.equal(await backend.readText(vault.id, 'Locked.md'), 'secret');
 });
+
+test('deleting right after typing loses nothing: the trash and an undo have it', async () => {
+  const vault = { id: 'vdel', name: 'Delete', path: '/delete' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-d')}one`);
+  await backend.writeText(vault.id, 'Work/Deep.md', `${header('n-w')}one`);
+  const store = new VaultStore(vault);
+  await store.load();
+  store.updateContent('n-d', 'one, and more');
+  const undo = await store.deleteNote('n-d');
+  assert.equal(store.get('n-d'), null);
+  await undo();
+  assert.match(await backend.readText(vault.id, 'Plan.md'), /one, and more$/);
+
+  store.updateContent('n-w', 'one, and more');
+  const undoFolder = await store.deleteFolder('Work');
+  assert.equal(store.get('n-w'), null);
+  await undoFolder();
+  assert.equal(store.get('n-w').content, 'one, and more');
+  assert.match(await backend.readText(vault.id, 'Work/Deep.md'), /one, and more$/);
+});
+
+test('a picture that arrives after its note is told of', async () => {
+  const vault = { id: 'vpic', name: 'Pictures', path: '/pictures' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-p')}![](attachments/a.png)`);
+  const store = new VaultStore(vault);
+  await store.load();
+  assert.equal(store.hasFile('attachments/a.png'), false);
+  await backend.writeText(vault.id, 'attachments/a.png', 'x');
+  const before = store.version;
+  await store.refresh();
+  assert.equal(store.hasFile('attachments/a.png'), true);
+  assert.ok(store.version > before);
+  const now = store.version;
+  await store.refresh();
+  assert.equal(store.version, now);
+});
+
+test('links to a title with a # in it are followed, by renames too', async () => {
+  const vault = { id: 'vhash', name: 'Hash', path: '/hash' };
+  await backend.writeText(vault.id, 'C.md', `${header('n-c')}The letter`);
+  await backend.writeText(vault.id, 'C# notes.md', `${header('n-cs')}The language`);
+  const text = '[[C# notes]], [[C# notes#Types|types]], [[C#History]] and [[Gone#x]]';
+  await backend.writeText(vault.id, 'Index.md', `${header('n-i')}${text}`);
+  const store = new VaultStore(vault);
+  await store.load();
+  assert.deepEqual(store.backlinks('n-cs').map((note) => note.id), ['n-i']);
+  assert.deepEqual(store.backlinks('n-c').map((note) => note.id), ['n-i']);
+
+  // The note called "C" moves: links to the other one stay.
+  await store.renameNote('n-c', 'Letter C');
+  assert.equal(store.get('n-i').content, '[[C# notes]], [[C# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]');
+  await store.renameNote('n-cs', 'F# notes');
+  assert.equal(store.get('n-i').content, '[[F# notes]], [[F# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]');
+  assert.equal(store.resolve('F# notes#Types').id, 'n-cs');
+  await store.renameNote('n-cs', 'Languages');
+  assert.equal(store.get('n-i').content, '[[Languages]], [[Languages#Types|types]], [[Letter C#History]] and [[Gone#x]]');
+  assert.deepEqual(store.backlinks('n-cs').map((note) => note.id), ['n-i']);
+  await store.flush();
+});
