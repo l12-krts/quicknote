@@ -123,6 +123,11 @@ final class EditorController: NSObject {
     commitTitle()
   }
 
+  /// For a new note, unless someone already tapped into its text.
+  func startTitle() {
+    if !textView.isFirstResponder { focusTitle() }
+  }
+
   func focusTitle() {
     if textView.contentOffset.y > 0 { textView.setContentOffset(CGPoint(x: 0, y: -insets.top), animated: true) }
     textView.titleField.becomeFirstResponder()

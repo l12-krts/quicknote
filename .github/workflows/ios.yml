@@ -127,12 +127,14 @@ jobs:
           started=$(node -p 'Date.now() / 1000')
           xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
             -destination "id=$SIMULATOR" -derivedDataPath build \
-            -only-testing:QuicknoteUITests/QuicknoteUITests/testMotion > motion.log 2>&1 || grep -E "error:" motion.log
+            -only-testing:QuicknoteUITests/QuicknoteUITests/testMotion > motion.log 2>&1 || failed=1
+          grep -E "error:|Test Case" motion.log || true
           kill -INT $film; wait $film || true
           mkdir -p ../../shots
           grep -oE "MARK .*" motion.log | sort -u | while read -r _ name at; do
             swift ../scripts/frames.swift motion.mov "$(node -p "$at - $started")" "../../shots/Motion, $name.png"
           done
+          [ -z "${failed:-}" ]
 
       - name: Collect the screenshots
         if: always()

@@ -33,7 +33,7 @@ struct NoteScreen: View {
       self.editor = editor
     }
     // Not sooner: the keyboard coming up would stop the zoom halfway.
-    .background { if isNew { DidAppear { editor?.focusTitle() }.accessibilityHidden(true) } }
+    .background { if isNew { DidAppear { editor?.startTitle() }.accessibilityHidden(true) } }
     .onChange(of: store.version) { editor?.storeChanged() }
     .onChange(of: app.preferences) { editor?.applyPreferences() }
     .onDisappear {
@@ -50,18 +50,53 @@ struct NoteScreen: View {
   }
 }
 
-/// Does something once, when its screen has finished opening. `onAppear` comes
-/// when it starts to.
+/// Does something once, when its screen has finished opening and stands still.
+/// `onAppear` comes when it starts to open, and `viewDidAppear` while the zoom
+/// is still settling: the keyboard loading then freezes it just short of its end.
 private struct DidAppear: UIViewControllerRepresentable {
   let action: () -> Void
 
   final class Controller: UIViewController {
     var action: (() -> Void)?
+    private var waiting: Task<Void, Never>?
 
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
-      action?()
-      action = nil
+      guard action != nil, waiting == nil else { return }
+      waiting = Task { [weak self] in
+        await self?.standStill()
+        guard !Task.isCancelled, let self else { return }
+        action?()
+        action = nil
+      }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+      super.viewWillDisappear(animated)
+      waiting?.cancel()
+      waiting = nil
+    }
+
+    /// Returns once the screen has been in one place for a moment, or after a
+    /// second and a half at the latest.
+    private func standStill() async {
+      let clock = ContinuousClock()
+      let start = clock.now
+      var place = placeOnScreen
+      var since = start
+      while clock.now - start < .seconds(1.5), clock.now - since < .seconds(0.25) {
+        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+        let now = placeOnScreen
+        if let now, let before = place, abs(now.minX - before.minX) < 0.1, abs(now.minY - before.minY) < 0.1, abs(now.width - before.width) < 0.1 { continue }
+        place = now
+        since = clock.now
+      }
+    }
+
+    /// Where the view is drawn right now, halfway through an animation too.
+    private var placeOnScreen: CGRect? {
+      guard let layer = view.layer.presentation(), let window = view.window?.layer.presentation() else { return nil }
+      return layer.convert(layer.bounds, to: window)
     }
   }
 

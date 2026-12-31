@@ -14,7 +14,7 @@ struct HomeView: View {
 
   var body: some View {
     List {
-      if !isSearching { HomeHeader().bareRow(top: 2, bottom: 0) }
+      if !isSearching { HomeHeader().bareRow(top: 8, bottom: 0) }
       if let store = app.store, store.isLoaded {
         if isSearching {
           SearchResults(query: search, results: results)
@@ -195,7 +195,7 @@ private struct BarCover: View {
     GeometryReader { proxy in
       VStack(spacing: 0) {
         look.background.frame(height: proxy.safeAreaInsets.top)
-        LinearGradient(colors: [look.background, look.background.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+        LinearGradient(colors: [look.background, look.background.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 8)
       }
       .offset(y: -proxy.safeAreaInsets.top)
     }

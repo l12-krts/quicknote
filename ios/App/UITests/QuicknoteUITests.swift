@@ -189,10 +189,21 @@ final class QuicknoteUITests: XCTestCase {
     app.navigationBars.buttons.element(boundBy: 0).tap()
     wait(element("settings"))
     settle(1.5)
-    mark("compose")
-    element("newNote").tap()
-    wait(element("note-title"))
-    settle(3)
+    // The first keyboard after a start takes the longest to load, so twice.
+    for name in ["compose", "again"] {
+      mark(name)
+      element("newNote").tap()
+      let title = element("note-title")
+      wait(title)
+      wait(app.keyboards.firstMatch, "The keyboard didn’t come up in a new note")
+      settle(1.5)
+      let back = app.navigationBars.buttons.element(boundBy: 0)
+      XCTAssertLessThan(back.frame.minX, 20, "The new note stopped before it was fully open")
+      XCTAssertGreaterThanOrEqual(title.frame.minY, back.frame.maxY, "The title is under the back button")
+      settle(1)
+      goBack()
+      settle(1)
+    }
   }
 
   /// The whole way to a real server and back, when there is one.
