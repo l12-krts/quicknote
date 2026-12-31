@@ -46,7 +46,9 @@ private final class RunningServer {
 
   /// Gone at once, as when the power goes.
   func stop() { kill(process.processIdentifier, SIGKILL) }
-  deinit { if process.isRunning { process.terminate() } }
+  /// Not `terminate()`: on Linux the server starts with that signal blocked, and
+  /// would go on running after the tests.
+  deinit { if process.isRunning { stop() } }
 }
 
 @MainActor
@@ -194,5 +196,18 @@ struct AppSyncTests {
     try await phone.join(server, creating: true)
     let again = SyncManager(folder: phone.scratch.url.appendingPathComponent("Sync"), deviceName: "Other", keys: Keys()) { _ in nil }
     #expect(again.settings == phone.sync.settings)
+  }
+
+  /// The screens show errors by their `localizedDescription`.
+  @Test(arguments: [
+    (URLError.Code.timedOut, "The server took too long to answer"),
+    (.notConnectedToInternet, "This device is offline"),
+    (.cannotConnectToHost, "Can’t reach the server"),
+  ])
+  func noAnswerIsSaid(code: URLError.Code, message: String) async throws {
+    let client = try SyncClient(url: "http://100.64.0.1:8787", key: "k") { _ in throw URLError(code) }
+    let error = await #expect(throws: SyncError.self) { try await client.checkHealth() }
+    #expect(error?.localizedDescription == message)
+    #expect(SyncError.auth.localizedDescription == "Wrong access key")
   }
 }

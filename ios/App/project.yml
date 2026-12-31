@@ -65,8 +65,10 @@ targets:
         # The sync server is the user's own, often on the local network or
         # behind a VPN, and may be plain http.
         NSAppTransportSecurity:
+          # The server is the user's own, often plain http in a VPN. Not together
+          # with NSAllowsLocalNetworking: iOS then ignores this one, and blocks
+          # addresses such as Tailscale's (100.64.0.0/10).
           NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Quicknote syncs your notes with your own server on your network.
         NSCameraUsageDescription: Take a photo to put in a note.
         UIBackgroundModes:

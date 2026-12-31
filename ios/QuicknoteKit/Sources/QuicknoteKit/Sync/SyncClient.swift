@@ -4,7 +4,7 @@ import Foundation
 #endif
 
 /// What went wrong with the server, as something the app can act on.
-public enum SyncError: Error, Equatable, Sendable {
+public enum SyncError: LocalizedError, Equatable, Sendable {
   /// Offline, or the server is down.
   case network(String)
   /// Wrong access key.
@@ -27,6 +27,8 @@ public enum SyncError: Error, Equatable, Sendable {
     case .conflict: "Someone else changed the file first"
     }
   }
+
+  public var errorDescription: String? { message }
 
   /// Concerns the whole sync, not only one file.
   var stopsSync: Bool {
@@ -197,12 +199,24 @@ public struct SyncClient: Sendable {
       throw error
     } catch {
       if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-      let timedOut = (error as? URLError)?.code == .timedOut
-      throw SyncError.network(timedOut ? "The server took too long to answer" : "Can’t reach the server")
+      throw SyncError.network(Self.reason((error as? URLError)?.code))
     }
     guard let answer = response as? HTTPURLResponse else { throw SyncError.unknownServer }
     if (200..<300).contains(answer.statusCode) { return data }
     throw Self.error(answer, data)
+  }
+
+  /// Why there was no answer, as far as it helps to do something about it.
+  static func reason(_ code: URLError.Code?) -> String {
+    switch code {
+    case .timedOut: "The server took too long to answer"
+    case .notConnectedToInternet: "This device is offline"
+    case .cannotFindHost, .dnsLookupFailed: "Can’t find a server with that name"
+    case .appTransportSecurityRequiresSecureConnection: "The system blocked the connection because it isn’t encrypted"
+    case .secureConnectionFailed: "Can’t make a secure connection. Does the address start with http:// instead?"
+    case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: "The server’s certificate isn’t trusted"
+    default: "Can’t reach the server"
+    }
   }
 
   private static func error(_ answer: HTTPURLResponse, _ data: Data) -> SyncError {
