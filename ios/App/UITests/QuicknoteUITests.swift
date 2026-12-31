@@ -175,6 +175,52 @@ final class QuicknoteUITests: XCTestCase {
     shoot("23 Search")
   }
 
+  /// Opening and closing faster than the screens move.
+  func testFastTaps() {
+    launch()
+    settle(1.5)
+    let compose = element("newNote").frame
+    let row = note("Weekend in the hills").frame
+    note("Weekend in the hills").tap()
+    wait(text)
+    settle(1.5)
+    let back = app.navigationBars.buttons.element(boundBy: 0).frame
+    goBack()
+    settle()
+    for (name, open) in [("compose", compose), ("row", row)] {
+      for gap in [0.1, 0.18, 0.27, 0.36, 0.5, 0.7] {
+        let pair = [open, back].map { NSValue(cgPoint: CGPoint(x: $0.midX, y: $0.midY)) }
+        let round = "\(name), \(Int(gap * 1000)) ms"
+        if let problem = FastTaps.tap(Array(repeating: pair, count: 5).flatMap(\.self), gap: gap) { return XCTFail(problem) }
+        settle(2.5)
+        // One screen or the other, never the bars of both.
+        let (list, editor) = (element("settings").exists, element("note-menu").exists)
+        print("FAST \(round): list \(list), note \(editor)")
+        if list == editor {
+          XCTFail("\(round): \(list ? "the bars of the list and of a note" : "no bars")")
+          shoot("Stuck, \(round)")
+          app.terminate()
+          launch()
+          settle(1.5)
+          continue
+        }
+        if editor { goBack() }
+        // And it still works.
+        note("Weekend in the hills").tap()
+        if !text.waitForExistence(timeout: 5) || !text.isHittable {
+          XCTFail("\(round): a note doesn’t open any more")
+          shoot("Stuck after, \(round)")
+          app.terminate()
+          launch()
+          settle(1.5)
+          continue
+        }
+        settle()
+        goBack()
+      }
+    }
+  }
+
   /// Recorded by the build, which makes pictures of the moments marked here.
   func testMotion() {
     launch()

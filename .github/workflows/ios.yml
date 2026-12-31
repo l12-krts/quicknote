@@ -12,6 +12,11 @@ on:
       - 'tests/sync/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      test:
+        description: Run only this interface test (testFastTaps, …)
+        type: string
+        default: ''
   workflow_call:
     inputs:
       version:
@@ -32,6 +37,7 @@ env:
 jobs:
   core:
     name: Core and sync
+    if: ${{ !inputs.test }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -113,16 +119,19 @@ jobs:
         env:
           TEST_RUNNER_QN_SERVER_URL: http://100.64.0.1:18790
           TEST_RUNNER_QN_SERVER_KEY: interface-test-key-0123456789
+          ONLY: ${{ inputs.test }}
         run: |
           set -o pipefail
+          tests=-skip-testing:QuicknoteUITests/QuicknoteUITests/testMotion
+          if [ -n "$ONLY" ]; then tests="-only-testing:QuicknoteUITests/QuicknoteUITests/$ONLY"; fi
           xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
             -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath result.xcresult \
-            -skip-testing:QuicknoteUITests/QuicknoteUITests/testMotion 2>&1 \
-            | tee test.log | grep -E "Test Case|error:|Executed|\*\* TEST"
+            "$tests" 2>&1 \
+            | tee test.log | grep -E "Test Case|error:|FAST|Executed|\*\* TEST"
 
       # The transitions, frame by frame.
       - name: Film the transitions
-        if: always()
+        if: ${{ !cancelled() && !inputs.test }}
         working-directory: ios/App
         run: |
           xcrun simctl io "$SIMULATOR" recordVideo --codec h264 --force motion.mov > film.log 2>&1 &
@@ -155,6 +164,7 @@ jobs:
 
   ipa:
     name: App to sideload
+    if: ${{ !inputs.test }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
