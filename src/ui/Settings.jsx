@@ -25,6 +25,7 @@ import {
 import { MONO_FONTS, NOTE_FONTS, UI_FONTS } from '../lib/fonts.js';
 import { backend } from '../lib/backend.js';
 import logoUrl from '../assets/logo.png';
+import { drawsInSoftware } from '../lib/motion.js';
 import { toast } from '../lib/toast.js';
 import VaultIcon from './VaultIcon.jsx';
 import { showMenu } from './Menu.jsx';
@@ -244,7 +245,7 @@ const Appearance = memo(function Appearance({ settings, update }) {
       </Row>
       <Row label="Text size">
         <div className="range-control">
-          <input type="range" min="13" max="22" step="1" value={settings.fontSize} aria-label="Text size" onChange={(event) => update({ fontSize: Number(event.target.value) })} />
+          <input type="range" min="13" max="22" step="1" value={settings.fontSize} aria-label="Text size" onChange={(event) => update({ fontSize: Number(event.target.value) }, { dragging: true })} />
           <span className="range-value">{settings.fontSize}px</span>
         </div>
       </Row>
@@ -882,6 +883,8 @@ function About() {
 const SYNC_PARTS = { Row, CommitInput, useCopy };
 
 const EXIT_MS = 150;
+// How long a dragged slider rests before the notes behind follow it.
+const SETTLE_MS = 200;
 
 const Nav = memo(function Nav({ section, setSection, vimKeys }) {
   const onNavKey = (event) => {
@@ -926,17 +929,38 @@ export default function Settings({ initialSection = 'appearance', settings, upda
 
   // What this panel shows: the app's settings with this panel's changes on
   // top until the app has caught up with them.
-  const view = useMemo(() => (draft ? { ...settings, ...draft } : settings), [settings, draft]);
+  // The same object while the values are, so catching up renders nothing.
+  const shown = useRef(settings);
+  const view = useMemo(() => {
+    const next = draft ? { ...settings, ...draft } : settings;
+    const same = Object.keys(next).every((key) => next[key] === shown.current[key]);
+    if (!same) shown.current = next;
+    return shown.current;
+  }, [settings, draft]);
   useEffect(() => {
     setDraft((current) => (current && Object.keys(current).every((key) => settings[key] === current[key]) ? null : current));
   }, [settings]);
 
-  const change = useCallback((patch) => {
+  const settling = useRef(null); // { patch, timer }: changes the app hasn't got yet
+  const settle = useCallback(() => {
+    const waiting = settling.current;
+    if (!waiting) return;
+    clearTimeout(waiting.timer);
+    settling.current = null;
+    startTransition(() => update(waiting.patch));
+  }, [update]);
+  useEffect(() => settle, [settle]);
+
+  // `dragging`: more of the same is coming, so the app waits for a pause
+  // (laying every open note out for each step would hold the slider up).
+  const change = useCallback((patch, { dragging = false } = {}) => {
     // Hints elsewhere read the live bindings as they render.
     if ('shortcuts' in patch) setShortcutOverrides(patch.shortcuts);
     setDraft((current) => ({ ...current, ...patch }));
-    startTransition(() => update(patch));
-  }, [update]);
+    clearTimeout(settling.current?.timer);
+    settling.current = { patch: { ...settling.current?.patch, ...patch }, timer: setTimeout(settle, SETTLE_MS) };
+    if (!dragging) settle();
+  }, [settle]);
 
   const close = () => {
     if (leaving) return;
@@ -944,7 +968,7 @@ export default function Settings({ initialSection = 'appearance', settings, upda
     setTimeout(() => {
       onClose();
       if (restore.current?.isConnected) restore.current.focus?.({ preventScroll: true });
-    }, EXIT_MS);
+    }, drawsInSoftware() ? 0 : EXIT_MS);
   };
 
   useEffect(() => {

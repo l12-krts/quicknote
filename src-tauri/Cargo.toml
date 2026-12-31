@@ -38,5 +38,10 @@ sha2 = "0.10"
 # Sync (src/sync.rs): the server, hosted on this device on request.
 quicknote-sync = { path = "../server" }
 
+# The renderer check (src/renderer.rs) hears from WebKit when a page process
+# dies. The same version wry uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3.1"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util"] }

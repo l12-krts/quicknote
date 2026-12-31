@@ -89,6 +89,17 @@ function groupKey(from, to) {
   return `${from}:${to}`;
 }
 
+const touches = (ranges, focused, from, to) => focused && ranges.some((r) => r.from <= to && r.to >= from);
+const headIn = (ranges, focused, from, to) => focused && ranges.some((r) => r.head >= from && r.head <= to);
+
+// Whether the caret, now in `state`, leaves everything as `value` shows it:
+// the same spans hold it as when it was built. Most caret moves do, and then
+// the document needn't be gone through again.
+function sameActivity(value, state, focused) {
+  const { ranges } = state.selection;
+  return value.asked.every(({ from, to, active, head }) => (head ? headIn : touches)(ranges, focused, from, to) === active);
+}
+
 function build(state, previous, tr) {
   const ctx = state.facet(editorContext);
   const enabled = previous ? previous.enabled : true;
@@ -133,7 +144,13 @@ function build(state, previous, tr) {
   const tree = ensureSyntaxTree(state, state.doc.length, 60) || syntaxTree(state);
   const { doc } = state;
   const ranges = state.selection.ranges;
-  const isActive = (from, to) => focused && ranges.some((r) => r.from <= to && r.to >= from);
+  // What was asked about the caret, and the answers (see sameActivity).
+  const asked = [];
+  const isActive = (from, to) => {
+    const active = touches(ranges, focused, from, to);
+    asked.push({ from, to, active });
+    return active;
+  };
   const lineActive = (pos) => {
     const line = doc.lineAt(pos);
     return isActive(line.from, line.to);
@@ -243,7 +260,8 @@ function build(state, previous, tr) {
         // A table being typed stays text until the caret leaves it (a grid
         // is atomic, so the caret is only ever inside a table's source when
         // it's being written, or its source was asked for).
-        const typing = focused && ranges.some((r) => r.head >= start && r.head <= end);
+        const typing = headIn(ranges, focused, start, end);
+        asked.push({ from: start, to: end, active: typing, head: true });
         if (enabled && !typing && !sourceTables.some((pos) => pos >= start && pos <= end)) {
           blockWidget(start, end, new TableWidget(doc.sliceString(start, end)), 'table');
         } else {
@@ -449,10 +467,32 @@ function build(state, previous, tr) {
   });
 
   // ---- Text the parser doesn't know: $$math$$, $math$, ==highlight==, [[links]], #tags
-  skip.sort((a, b) => a[0] - b[0]);
-  const skipped = (from, to) => skip.some(([a, b]) => from < b && to > a);
+  // (Those ranges as they are now: blocks found below add more to `skip`, but
+  // only behind the line being read.)
+  const spans = [...skip].sort((a, b) => a[0] - b[0]);
+  // The furthest end among the ranges up to each one: with it, one search
+  // answers for all of them (a long note has thousands of lines and ranges).
+  const reach = [];
+  for (const [, b] of spans) reach.push(Math.max(b, reach.length ? reach[reach.length - 1] : -1));
+  const startingBy = (pos) => {
+    let lo = 0;
+    let hi = spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid][0] <= pos) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1; // the last range that starts at `pos` or before
+  };
+  const skipped = (from, to) => {
+    const last = startingBy(to - 1);
+    return last >= 0 && reach[last] > from;
+  };
   // Whole lines inside code blocks and tables; inline code only skips its span.
-  const covered = (from, to) => skip.some(([a, b]) => a <= from && b >= to);
+  const covered = (from, to) => {
+    const last = startingBy(from);
+    return last >= 0 && reach[last] >= to;
+  };
   let mathStart = null;
   for (let n = 1; n <= doc.lines; n += 1) {
     const line = doc.line(n);
@@ -549,6 +589,8 @@ function build(state, previous, tr) {
     enabled,
     focused,
     sourceTables,
+    asked,
+    linksVersion: ctx.linksVersion?.(),
     groups,
     anims,
     blocks,
@@ -598,6 +640,14 @@ export const livePreviewField = StateField.define({
     const treeChanged = syntaxTree(tr.state) !== syntaxTree(tr.startState);
     if (next === value && !tr.docChanged && !tr.selection && !treeChanged && !tr.reconfigured) {
       return value;
+    }
+    if (
+      !tr.docChanged && !treeChanged && !tr.reconfigured
+      && next.enabled === value.enabled && !value.anims.length && !value.sourceTables.length && !next.sourceTables.length
+      && value.linksVersion === tr.state.facet(editorContext).linksVersion?.()
+      && sameActivity(value, tr.state, next.focused)
+    ) {
+      return next;
     }
     return build(tr.state, next, tr);
   },

@@ -2734,6 +2734,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tokio",
  "tower",
+ "webkit2gtk",
 ]
 
 [[package]]

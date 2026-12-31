@@ -112,6 +112,8 @@ Quicknote 4.0 is in **pre-release**. Get the latest build from the [releases pag
 
 On Linux, make the AppImage executable (`chmod +x Quicknote_*.AppImage`) and run it. To add it to your app menu, run [`install.sh`](install.sh) with the file you downloaded: `./install.sh ~/Downloads/Quicknote_*.AppImage`.
 
+Quicknote draws on the GPU on Linux, except where that is known to fail (NVIDIA's own driver, VMware and VirtualBox, no GPU) or has failed before. If the window stays blank, start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`, which draws on the CPU and is slower; `WEBKIT_DISABLE_DMABUF_RENDERER=0` insists on the GPU.
+
 The first time Quicknote starts, it asks where to keep your notes (a `Quicknote` folder in Documents by default) and which theme you like. Coming from Quicknote 3.0? Your old notes are moved into the new vault during this setup, and the old folder is kept as a backup.
 
 ## Sync your notes

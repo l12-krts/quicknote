@@ -15,6 +15,7 @@ import { linkTextFor, noteLinkSuggestions } from '../lib/noteLinks.js';
 import { createScratchNote } from '../lib/scratchNotes.js';
 import { canStep, forgetInHistory, notePanelId, pushHistory, startHistory, stepHistory, TOOL_PANELS } from '../lib/layout.js';
 import { isBound, matches, SHORTCUTS } from '../lib/shortcuts.js';
+import { drawsInSoftware, prefersReducedMotion } from '../lib/motion.js';
 import { toast } from '../lib/toast.js';
 import { attachFiles } from '../editor/interactions.js';
 import { MinimalBar, WindowEnd, WindowStart } from './TitleBar.jsx';
@@ -32,7 +33,6 @@ import { createPaletteSource } from './paletteCommands.js';
 const DOC_SYNC_MS = 120;
 const LAYOUT_VERSION = 1;
 const errorText = (error) => String(error?.message || error);
-const reducedMotion = () => document.documentElement.dataset.motion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // The files column: its width limits, and the slide.
 const FILES_DEFAULT = 264;
@@ -47,6 +47,19 @@ const SLIDE_ANCHORS = '.dv-tabs-and-actions-container > .dv-scrollable, .dock-he
 const filesLimit = () => Math.max(FILES_MIN, Math.min(FILES_MAX, window.innerWidth - NOTES_MIN));
 const clampFiles = (width) => Math.round(Math.max(FILES_MIN, Math.min(filesLimit(), width)));
 
+// Settings that only change how things look reach the page through CSS (see
+// applySettings), not through React.
+const LOOK_SETTINGS = new Set(['theme', 'accent', 'customThemes', 'uiFont', 'editorFont', 'monoFont', 'monospaceNotes', 'aStyle', 'fontSize', 'lineHeight', 'readableWidth', 'reducedMotion', 'sidebarWidth']);
+
+// The settings for the dock and the files column: the same object until one
+// of the others changes, so that picking a theme doesn't render every panel
+// and note again.
+function useShellSettings(settings) {
+  const shell = useRef(settings);
+  if (Object.keys(settings).some((key) => !LOOK_SETTINGS.has(key) && settings[key] !== shell.current[key])) shell.current = settings;
+  return shell.current;
+}
+
 export default function Workspace({ vault, vaults, settings, update, app, platform, scratchRequests, foreground = true, scratchMode = false, onExitScratch, onReady: onShellReady, openSettingsAt = null, onSettingsOpened }) {
   const store = useMemo(() => new VaultStore(vault), [vault.id]);
   useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.version);
@@ -56,7 +69,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   const [palette, setPalette] = useState(null); // { pages }
   const [settingsOpen, setSettingsOpen] = useState(null); // section
   const [resolving, setResolving] = useState(null); // vault id whose sync conflicts are shown
-  const [, setDockTick] = useState(0);
+  const [dockTick, setDockTick] = useState(0);
   const bump = useCallback(() => setDockTick((n) => n + 1), []);
 
   const dockRef = useRef(null); // the dock's API
@@ -114,10 +127,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     shownWidth.current = width;
     const open = Math.min(filesWidth.current, filesLimit());
     const column = columnRef.current;
-    if (column) column.style.width = `${width || open}px`;
+    // Only what's inside the column uses --files-w: set there, dragging the
+    // edge doesn't restyle every note.
+    if (column) {
+      column.style.width = `${width || open}px`;
+      column.style.setProperty('--files-w', `${Math.max(width, open)}px`);
+    }
     const app = appRef.current;
-    app?.style.setProperty('--files-w', `${Math.max(width, open)}px`);
-    app?.style.setProperty('--start-gap', `${Math.max(0, startWidth.current - width)}px`);
+    const gap = `${Math.max(0, startWidth.current - width)}px`;
+    if (app && app.style.getPropertyValue('--start-gap') !== gap) app.style.setProperty('--start-gap', gap);
     layoutDock();
   };
 
@@ -128,7 +146,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       shownWidth.current = open ? Math.min(filesWidth.current, filesLimit()) : 0;
       return;
     }
-    const animate = Boolean(main) && !reducedMotion();
+    const animate = Boolean(main) && !prefersReducedMotion() && !drawsInSoftware();
     // Where everything is on screen now (midway, if a slide is running).
     const anchors = animate ? [...main.querySelectorAll(SLIDE_ANCHORS)].filter((el) => !el.parentElement.closest(SLIDE_ANCHORS)) : [];
     const before = anchors.map((el) => el.getBoundingClientRect());
@@ -220,12 +238,25 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     const x = event.clientX;
     const from = shownWidth.current;
     columnRef.current?.classList.add('is-resizing');
-    const move = (e) => {
-      const width = clampFiles(from + e.clientX - x);
+    // The dock is laid out again at most once a frame.
+    let frame = 0;
+    let pointerX = x;
+    const place = () => {
+      frame = 0;
+      const width = clampFiles(from + pointerX - x);
+      if (width === filesWidth.current) return;
       filesWidth.current = width;
       applyFilesWidth(width);
     };
+    const move = (e) => {
+      pointerX = e.clientX;
+      if (!frame) frame = requestAnimationFrame(place);
+    };
     const up = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        place();
+      }
       sash.removeEventListener('pointermove', move);
       sash.removeEventListener('pointerup', up);
       sash.removeEventListener('pointercancel', up);
@@ -1067,6 +1098,12 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
   };
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  // The same actions as one object that never changes, for the parts that
+  // render only when what they show does (the dock, the files column).
+  const steadyActions = useMemo(
+    () => Object.fromEntries(Object.keys(actions).map((name) => [name, (...args) => actionsRef.current[name](...args)])),
+    []
+  );
 
   // ---- The editor's view of the app ----------------------------------------------
 
@@ -1135,6 +1172,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       assetUrl: (path) => backend.assetUrl(s().root, path),
       fileSize: () => 0,
       resolveLink: (target) => s().resolve(target),
+      // Changes whenever resolveLink's answers may.
+      linksVersion: () => s().version,
       linkSuggestions: (query) => noteLinkSuggestions(s().list, query, { excludeId: latest.current.activeId, limit: 30 }),
       saveAttachment: (name, bytes) => s().saveAttachment(name, bytes),
       attachFiles(view) {
@@ -1287,27 +1326,41 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     else views.current.delete(panelId);
   }, []);
 
-  const chrome = {
+  // What the dock's panels show. It stays the same object until some of that
+  // changes, so opening Settings or the palette renders no panel again.
+  const shellSettings = useShellSettings(settings);
+  const chrome = useMemo(() => ({
     sidebarOpen: settings.sidebarOpen,
-    onToggleSidebar: () => actions.toggleFiles(),
+    onToggleSidebar: steadyActions.toggleFiles,
     canBack,
     canForward,
-    onBack: () => go(-1),
-    onForward: () => go(1),
+    onBack: steadyActions.back,
+    onForward: steadyActions.forward,
     onSearch: () => setPalette({ pages: [] })
-  };
+  }), [settings.sidebarOpen, canBack, canForward]);
 
-  const dockValue = {
+  const dockValue = useMemo(() => ({
     chrome,
     store,
-    settings,
-    actions,
+    settings: shellSettings,
+    actions: steadyActions,
     editorContext,
     onDocChange,
     registerView,
     activeId,
     reportEnd: setEndSize
-  };
+  }), [chrome, store, store.version, shellSettings, onDocChange, activeId, dockTick]);
+
+  const dockHandlers = useRef({});
+  dockHandlers.current = { onReady, onDidDrop, onUnhandledDragOver };
+  const dock = useMemo(() => (
+    <Dock
+      value={dockValue}
+      onReady={(api) => dockHandlers.current.onReady(api)}
+      onDidDrop={(event) => dockHandlers.current.onDidDrop(event)}
+      onUnhandledDragOver={(event) => dockHandlers.current.onUnhandledDragOver(event)}
+    />
+  ), [dockValue]);
 
   const registerScratchView = useCallback((handle) => registerView('scratch', handle), []);
   useEffect(() => {
@@ -1330,7 +1383,6 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
               onRename={() => Promise.resolve(false)}
               onOpen={() => {}}
               onKeepScratch={() => actions.keepScratch(scratchNote.id)}
-              saveState={store.saveState}
             />
           ) : (
             <div className="loading" />
@@ -1352,14 +1404,15 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
             <Sidebar
               ref={sidebarRef}
               store={store}
+              version={store.version}
               vault={vault}
               vaults={vaults}
               activeId={activeId}
-              settings={settings}
+              settings={shellSettings}
               updateSettings={update}
               expanded={expanded}
               setExpanded={setExpanded}
-              actions={actions}
+              actions={steadyActions}
             />
           )}
         </div>
@@ -1374,7 +1427,7 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       </div>
       <div className="main" ref={mainRef}>
         {loaded ? (
-          <Dock value={dockValue} onReady={onReady} onDidDrop={onDidDrop} onUnhandledDragOver={onUnhandledDragOver} />
+          dock
         ) : (
           <div className="dock-placeholder" data-tauri-drag-region />
         )}

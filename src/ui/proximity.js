@@ -11,6 +11,7 @@ let frame = 0;
 
 function update() {
   frame = 0;
+  const changed = [];
   for (const [element, radius] of watched) {
     let near = false;
     if (pointer) {
@@ -19,8 +20,10 @@ function update() {
         && pointer.x >= box.left - radius && pointer.x <= box.right + radius
         && pointer.y >= box.top - radius && pointer.y <= box.bottom + radius;
     }
-    if (element.classList.contains('is-near') !== near) element.classList.toggle('is-near', near);
+    if (element.classList.contains('is-near') !== near) changed.push([element, near]);
   }
+  // Written once all are measured: one layout, not one for each.
+  for (const [element, near] of changed) element.classList.toggle('is-near', near);
 }
 
 function schedule() {

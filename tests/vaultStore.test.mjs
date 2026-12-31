@@ -91,3 +91,51 @@ test('a sync write follows into the open note, merged with unsaved edits', async
   assert.equal(store.get('n-a').content, 'A\nb\nC\nd\n');
   await store.flush();
 });
+
+test('typing keeps the order and the links right without starting over', async () => {
+  const added = await backend.addVault('Typing', true);
+  const vault = added.vault || added;
+  const store = new VaultStore(vault);
+  await store.load();
+  const target = await store.createNote({ title: 'Target' });
+  const other = await store.createNote({ title: 'Other', content: 'see [[Target]]' });
+  assert.deepEqual([...store.linkIndex.outgoing.get(other.id)], [target.id]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  store.updateContent(target.id, 'first'); // moves to the top
+  assert.equal(store.list[0].id, target.id);
+  store.updateContent(target.id, 'back to [[Other]]'); // stays there
+  assert.equal(store.list[0].content, 'back to [[Other]]');
+  assert.equal(store.list.length, 2);
+  assert.equal(store.resolve('Target').content, 'back to [[Other]]');
+  assert.deepEqual(store.backlinks(other.id).map((note) => note.id), [target.id]);
+
+  // A save tells its listeners, but nothing on screen depends on it.
+  const { version } = store;
+  let heard = 0;
+  store.subscribe(() => { heard += 1; });
+  await store.flush();
+  assert.ok(heard > 0);
+  assert.equal(store.version, version);
+});
+
+test('a change on disk merged in by a save is shown', async () => {
+  const vault = { id: 'vsavemerge', name: 'SaveMerge', path: '/savemerge' };
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-s')}one\ntwo\nthree\n`);
+  const store = new VaultStore(vault);
+  await store.load();
+  store.updateContent('n-s', 'ONE\ntwo\nthree\n');
+  assert.equal(store.list[0].content, 'ONE\ntwo\nthree\n');
+  await backend.writeText(vault.id, 'Plan.md', `${header('n-s')}one\ntwo\nthree\nfour\n`);
+  // What the window renders from: `list`, read again when `version` changes.
+  let { version } = store;
+  let shown = null;
+  store.subscribe(() => {
+    if (store.version === version) return;
+    version = store.version;
+    shown = store.list[0].content;
+  });
+  await store.flush();
+  assert.equal(shown, 'ONE\ntwo\nthree\nfour\n');
+  assert.match(await backend.readText(vault.id, 'Plan.md'), /ONE\ntwo\nthree\nfour\n$/);
+});

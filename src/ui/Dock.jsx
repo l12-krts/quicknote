@@ -79,7 +79,6 @@ function NotePanel({ params, api }) {
       onRename={(title) => ws.actions.renameNote(note.id, title)}
       onOpen={(id, options) => ws.actions.open(id, { focus: true, ...options })}
       onKeepScratch={() => ws.actions.keepScratch(note.id)}
-      saveState={ws.store.saveState}
     />
   );
 }

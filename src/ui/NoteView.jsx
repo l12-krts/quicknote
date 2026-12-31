@@ -1,10 +1,11 @@
 // One note: its title (renaming it renames the file), the editor, the notes
 // that link here, a quiet status line (save state, word count), and the
 // handles that copy or drag the whole note out (NoteHandles.jsx).
-import React, { forwardRef, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor from '../editor/Editor.jsx';
 import NoteHandles from './NoteHandles.jsx';
 import { plainText } from '../lib/search.js';
+import { styleNotePage } from '../lib/settings.js';
 import { extractLinks } from '../lib/wikiLinks.js';
 import { IconChevronRight, IconScratch } from './icons.js';
 
@@ -119,7 +120,9 @@ function countWords(text) {
   return { words: words ? words.length : 0, chars: plain.replace(/\s/g, '').length };
 }
 
-function SaveState({ saveState, scratch, onKeep }) {
+// Follows the saves on its own: a save changes nothing else on screen.
+function SaveState({ store, scratch, onKeep }) {
+  const saveState = useSyncExternalStore(useCallback((listener) => store.subscribe(listener), [store]), () => store.saveState);
   if (scratch) {
     return (
       <span className="status-item">
@@ -133,11 +136,13 @@ function SaveState({ saveState, scratch, onKeep }) {
   return <span className="status-item is-quiet">Saved</span>;
 }
 
-const NoteView = forwardRef(function NoteView({ note, store, settings, context, onDocChange, onRename, onOpen, onKeepScratch, saveState }, ref) {
+const NoteView = forwardRef(function NoteView({ note, store, settings, context, onDocChange, onRename, onOpen, onKeepScratch }, ref) {
   const editorRef = useRef(null);
   const titleRef = useRef(null);
   const scrollRef = useRef(null);
   const rootRef = useRef(null);
+  const pageRef = useRef(null);
+  useLayoutEffect(() => styleNotePage(pageRef.current), []);
   const deferred = useDeferredValue(note.content);
   const counts = useMemo(() => countWords(deferred), [deferred]);
 
@@ -164,7 +169,7 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
   return (
     <div className="note-view" ref={rootRef}>
       <div className="note-scroll" ref={scrollRef}>
-        <article className="note-column">
+        <article className="note-column" ref={pageRef}>
           {note.scratch ? (
             <div className="note-title is-static">{note.title}</div>
           ) : (
@@ -183,7 +188,7 @@ const NoteView = forwardRef(function NoteView({ note, store, settings, context, 
         rootRef={rootRef}
       />
       <footer className="status-bar">
-        <SaveState saveState={saveState} scratch={note.scratch} onKeep={onKeepScratch} />
+        <SaveState store={store} scratch={note.scratch} onKeep={onKeepScratch} />
         <span className="status-spacer" />
         <span className="status-item is-quiet">
           {counts.words.toLocaleString()} {counts.words === 1 ? 'word' : 'words'} · {counts.chars.toLocaleString()} characters

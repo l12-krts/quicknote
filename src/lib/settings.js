@@ -147,15 +147,34 @@ function setRootData(root, key, value) {
   if (root.dataset[key] !== value) root.dataset[key] = value;
 }
 
+// What only notes use is written on their pages instead (`.note-column`, one
+// for each open note), so changing it restyles the notes and not the window.
+const notePages = new Set();
+let noteVars = {};
+export function styleNotePage(element) {
+  notePages.add(element);
+  for (const [name, value] of Object.entries(noteVars)) element.style.setProperty(name, value);
+  return () => notePages.delete(element);
+}
+function setNoteVars(vars) {
+  const changed = Object.entries(vars).filter(([name, value]) => noteVars[name] !== value);
+  noteVars = vars;
+  for (const page of notePages) {
+    for (const [name, value] of changed) page.style.setProperty(name, value);
+  }
+}
+
 export function applySettings(settings) {
   const root = document.documentElement;
   setShortcutOverrides(settings.shortcuts);
   setRootVar(root, '--font-ui', uiFontStack(settings.uiFont));
-  setRootVar(root, '--font-editor', editorFontFor(settings));
   setRootVar(root, '--font-mono', monoFontStack(settings.monoFont));
   setRootVar(root, '--font-features', fontFeatures(settings.aStyle));
-  setRootVar(root, '--editor-size', `${settings.fontSize}px`);
-  setRootVar(root, '--editor-leading', String(settings.lineHeight));
-  setRootVar(root, '--editor-width', settings.readableWidth ? '46rem' : '100%');
+  setNoteVars({
+    '--font-editor': editorFontFor(settings),
+    '--editor-size': `${settings.fontSize}px`,
+    '--editor-leading': String(settings.lineHeight),
+    '--editor-width': settings.readableWidth ? '46rem' : '100%'
+  });
   setRootData(root, 'motion', settings.reducedMotion ? 'reduced' : 'full');
 }
