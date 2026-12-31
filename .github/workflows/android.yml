@@ -1,0 +1,179 @@
+# The Android app: its tests (with a real sync server; pictures of the screens
+# are attached to the run), the app in an emulator, and an .apk to install. Runs
+# for pull requests that touch it, and as part of a release.
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'server/**'
+      - 'src/lib/sync/**'
+      - 'tests/sync/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version for the app and the file name
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests and sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      QN_SYNC_SERVER_BIN: ${{ github.workspace }}/server/target/debug/quicknote-sync-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Build the sync server
+        run: cargo build --locked --manifest-path server/Cargo.toml --bin quicknote-sync-server
+
+      - name: Core and interface tests
+        working-directory: android
+        run: ./gradlew :core:test :app:testDebugUnitTest :probe:installDist
+
+      # The desktop app's own sync scenarios: between Android phones, and
+      # between one and desktops.
+      - name: Sync scenarios
+        run: |
+          node android/scripts/sync-scenarios.mjs
+          node android/scripts/sync-scenarios.mjs A
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: |
+            android/app/build/pictures
+            android/*/build/reports/tests
+          if-no-files-found: ignore
+
+  emulator:
+    name: App in an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server -> target
+
+      - name: Let the emulator use the processor's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start a sync server
+        run: |
+          cargo build --locked --manifest-path server/Cargo.toml --bin quicknote-sync-server
+          QUICKNOTE_SYNC_KEY=interface-test-key-0123456789abcdef nohup server/target/debug/quicknote-sync-server \
+            --data "$RUNNER_TEMP/sync" --port 18790 > server.log 2>&1 &
+
+      - name: Build
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Tests on the device
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          working-directory: android
+          # 10.0.2.2 is the runner, seen from the emulator.
+          script: >-
+            ./gradlew :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.server=http://10.0.2.2:18790
+            -Pandroid.testInstrumentationRunnerArguments.key=interface-test-key-0123456789abcdef
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: |
+            android/app/build/outputs/connected_android_test_additional_output
+            android/app/build/reports/androidTests
+          if-no-files-found: ignore
+
+  apk:
+    name: App to install
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Without the key (a pull request from a fork) it's signed with one made
+      # for this run: such an app can't be updated by another build.
+      - name: Build
+        working-directory: android
+        env:
+          VERSION: ${{ inputs.version }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          QUICKNOTE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          base=$(node -p "require('../package.json').version.split('-')[0]")
+          version="${VERSION:-$base-build.$GITHUB_RUN_NUMBER}"
+          name="Quicknote_${version}_android"
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.keystore"
+            export QUICKNOTE_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else
+            name="$name-test-key"
+          fi
+          # Minutes since 2026: Android refuses to go back to a lower number.
+          code=$(( ($(date +%s) - 1767225600) / 60 ))
+          ./gradlew :app:assembleRelease -PversionName="$version" -PversionCode="$code"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/$name.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quicknote-android
+          path: android/out/*
+          if-no-files-found: error

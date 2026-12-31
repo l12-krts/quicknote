@@ -1,7 +1,8 @@
 # Builds Quicknote for Windows (NSIS installer + portable exe) and Linux
 # (AppImage), and the sync server (quicknote-sync-server, Linux and Windows),
-# and the iPhone app (an unsigned .ipa, from ios.yml), on every push to main, and
-# publishes them as a new release tagged v<package.json version>-build.<run number>.
+# the iPhone app (an unsigned .ipa, from ios.yml) and the Android app (an .apk,
+# from android.yml), on every push to main, and publishes them as a new release
+# tagged v<package.json version>-build.<run number>.
 # The server with its web app is published as a container image of the same
 # version too (image.yml).
 name: Release
@@ -190,6 +191,14 @@ jobs:
     with:
       version: ${{ needs.version.outputs.full }}
 
+  android:
+    name: Android app
+    needs: version
+    uses: ./.github/workflows/android.yml
+    with:
+      version: ${{ needs.version.outputs.full }}
+    secrets: inherit
+
   # On its own: a release doesn't wait for it, nor fail with it.
   image:
     needs: version
@@ -203,8 +212,8 @@ jobs:
 
   release:
     name: Publish release
-    needs: [version, build, sync-server, ios]
-    # Trouble with the iPhone app doesn't hold up the others.
+    needs: [version, build, sync-server, ios, android]
+    # Trouble with the phones' apps doesn't hold up the others.
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.sync-server.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
