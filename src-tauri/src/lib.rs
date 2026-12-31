@@ -1,4 +1,6 @@
 mod mcp;
+#[cfg(target_os = "linux")]
+pub mod renderer;
 mod sync;
 mod vault;
 
@@ -27,6 +29,9 @@ struct PendingScratchpad(AtomicBool);
 struct LaunchOptions {
     scratchpad: bool,
     platform: &'static str,
+    // The window is drawn by the CPU (see renderer.rs): the page goes easy on
+    // effects that repaint all of it.
+    software: bool,
 }
 
 fn err<E: ToString>(error: E) -> String {
@@ -43,7 +48,18 @@ fn launch_options(pending: tauri::State<'_, PendingScratchpad>) -> LaunchOptions
     LaunchOptions {
         scratchpad: launched || relaunched,
         platform: std::env::consts::OS,
+        #[cfg(target_os = "linux")]
+        software: renderer::is_software(),
+        #[cfg(not(target_os = "linux"))]
+        software: false,
     }
+}
+
+// The page has drawn (Linux: the renderer it started with works).
+#[tauri::command]
+fn page_drawn() {
+    #[cfg(target_os = "linux")]
+    renderer::ready();
 }
 
 #[tauri::command]
@@ -287,12 +303,15 @@ pub fn run() {
                     *current = registry;
                 }
             }
+            #[cfg(target_os = "linux")]
+            renderer::watch(&handle);
             mcp::start_at_launch(&handle);
             sync::start_at_launch(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             launch_options,
+            page_drawn,
             quit_app,
             config_read,
             config_write,
@@ -337,6 +356,12 @@ pub fn run() {
             sync::sync_host_get,
             sync::sync_host_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "linux")]
+            if let tauri::RunEvent::Exit = _event {
+                renderer::finished();
+            }
+        });
 }

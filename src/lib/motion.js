@@ -66,6 +66,13 @@ export function tweenDone(tw, now) {
   return now >= tw.start + tw.duration;
 }
 
+// Whether the CPU draws the window (Linux without a GPU WebKit can use, see
+// src-tauri/src/renderer.rs). Every frame of an effect the size of the window
+// then paints all of it: those are left out.
+export function drawsInSoftware() {
+  return typeof document !== 'undefined' && document.documentElement.dataset.render === 'software';
+}
+
 export function prefersReducedMotion() {
   if (typeof document === 'undefined') return false;
   if (document.documentElement.dataset.motion === 'reduced') return true;

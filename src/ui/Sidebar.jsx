@@ -2,7 +2,7 @@
 // pinned notes and the folder tree. The tree is one keyboard-driven list
 // (arrows, or j/k/h/l with vim keys; Enter opens, F2 renames, Delete trashes),
 // rows drag onto folders to move them, and every row has a context menu.
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { noteTimestamp, parentPath, pathKey } from '../lib/noteFile.js';
 import { searchNotes } from '../lib/search.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
@@ -92,7 +92,9 @@ function InlineRename({ value, onDone, className = '' }) {
   );
 }
 
-const Sidebar = forwardRef(function Sidebar(props, ref) {
+// Rendered again only when a prop changes; the store changes in place, so the
+// workspace passes its `version` along.
+const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
   const {
     store,
     vault,
@@ -650,6 +652,6 @@ const Sidebar = forwardRef(function Sidebar(props, ref) {
       </div>
     </aside>
   );
-});
+}));
 
 export default Sidebar;

@@ -62,6 +62,13 @@ function buildGraph(store, mode, activeId, showOrphans) {
   return { nodes, links: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
 }
 
+// Same notes, same names, same links: the drawn graph can stay as it is.
+function sameGraph(a, b) {
+  return a.nodes.length === b.nodes.length && a.links.length === b.links.length
+    && a.nodes.every((node, i) => node.id === b.nodes[i].id && node.title === b.nodes[i].title && node.degree === b.nodes[i].degree)
+    && a.links.every((link, i) => link.source === b.links[i].source && link.target === b.links[i].target);
+}
+
 export default function GraphView({ store, activeId, onOpen }) {
   const [mode, setMode] = useState('all');
   const [showOrphans, setShowOrphans] = useState(true);
@@ -70,7 +77,17 @@ export default function GraphView({ store, activeId, onOpen }) {
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   const controls = useRef(null); // { zoomBy, fit }, from the canvas effect
-  const graph = useMemo(() => buildGraph(store, mode, activeId, showOrphans), [store.version, mode, activeId, showOrphans]);
+  // The same object while nothing in it changed: typing in a note beside the
+  // graph doesn't lay it out from scratch.
+  const drawn = useRef(null);
+  const graph = useMemo(() => {
+    const next = buildGraph(store, mode, activeId, showOrphans);
+    if (!drawn.current || !sameGraph(drawn.current, next)) drawn.current = next;
+    return drawn.current;
+  }, [store.version, mode, activeId, showOrphans]);
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+  useEffect(() => controls.current?.redraw(), [activeId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -230,7 +247,7 @@ export default function GraphView({ store, activeId, onOpen }) {
       for (const node of nodes) {
         const isHover = node === hover;
         const isLit = isHover || lit?.has(node.id);
-        const isActive = node.id === activeId;
+        const isActive = node.id === activeRef.current;
         ctx.globalAlpha = !hover || isLit ? 1 : dim;
         ctx.fillStyle = isHover || isActive ? colors.accent : isLit ? colors.text : colors.node;
         ctx.beginPath();
@@ -251,8 +268,8 @@ export default function GraphView({ store, activeId, onOpen }) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (const node of nodes) {
-        const isLit = node === hover || lit?.has(node.id) || node.id === activeId;
-        let alpha = hover ? (isLit ? 1 : labelAlpha * dim) : Math.max(labelAlpha, node.id === activeId ? 1 : 0);
+        const isLit = node === hover || lit?.has(node.id) || node.id === activeRef.current;
+        let alpha = hover ? (isLit ? 1 : labelAlpha * dim) : Math.max(labelAlpha, node.id === activeRef.current ? 1 : 0);
         if (alpha <= 0.02) continue;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = node === hover ? colors.text : cssVarSoft;
@@ -399,6 +416,7 @@ export default function GraphView({ store, activeId, onOpen }) {
     };
 
     controls.current = {
+      redraw: request,
       zoomBy: (factor) => zoomAt(factor, width / 2, height / 2),
       fit: () => fit(true)
     };

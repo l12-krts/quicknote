@@ -165,9 +165,12 @@ export function applyTheme(theme, accentOverride = null) {
     values['--accent'] = accentOverride;
     values['--accent-soft'] = accentOverride;
   }
-  for (const [name, value] of Object.entries(values)) {
-    if (root.style.getPropertyValue(name) !== String(value)) root.style.setProperty(name, value);
-  }
+  const changed = Object.entries(values).filter(([name, value]) => root.style.getPropertyValue(name) !== String(value));
+  if (!changed.length && root.dataset.scheme === (theme.scheme || 'dark')) return;
+  // The colors change in one frame, without each element's own fade.
+  root.dataset.theming = '';
+  requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.theming));
+  for (const [name, value] of changed) root.style.setProperty(name, value);
   const scheme = theme.scheme || 'dark';
   if (root.dataset.scheme !== scheme) root.dataset.scheme = scheme;
   if (root.style.colorScheme !== scheme) root.style.colorScheme = scheme;

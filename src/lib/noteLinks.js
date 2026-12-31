@@ -68,6 +68,10 @@ export function linkTextFor(note, notes = []) {
   const key = linkKey(title);
   const shared = (notes || []).some((other) => other && other !== note && other.id !== note.id
     && !other.scratch && linkKey(other.title) === key);
+  return linkText(note, title, shared);
+}
+
+function linkText(note, title, shared) {
   const text = shared && note.folder ? `${note.folder}/${title}` : title;
   return /[[\]|\n]/.test(text) ? '' : text;
 }
@@ -80,14 +84,22 @@ export function linkTextFor(note, notes = []) {
 export function noteLinkSuggestions(notes, query, { excludeId = null, limit = 8 } = {}) {
   const needle = linkKey(query);
   const ranked = [];
+  // How many notes have each title, counted once (linkTextFor would go
+  // through all the notes for every one of them).
+  const titles = new Map();
+  for (const note of notes || []) {
+    if (!note || note.scratch) continue;
+    const key = linkKey(note.title);
+    titles.set(key, (titles.get(key) || 0) + 1);
+  }
   (notes || []).forEach((note, index) => {
     if (!note || note.id === excludeId || note.scratch) return;
     const title = String(note.title || '').trim();
     if (!title || title === UNTITLED) return;
-    const link = linkTextFor(note, notes);
-    if (!link) return;
-
+    if (/[[\]|\n]/.test(title)) return;
     const titleKey = linkKey(title);
+    const link = linkText(note, title, titles.get(titleKey) > 1);
+    if (!link) return;
     const pathKey = linkKey(notePath(note));
     let rank;
     if (!needle) rank = 3;

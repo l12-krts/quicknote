@@ -101,6 +101,7 @@ export default function App() {
       const os = detectPlatform(launch?.platform || '');
       setShellPlatform(os);
       setPlatform(os);
+      if (launch?.software) document.documentElement.dataset.render = 'software';
       const scratchLaunch = Boolean(launch?.scratchpad) || new URLSearchParams(location.search).has('scratchpad');
       setScratchMode(scratchLaunch);
       setVaultInfo(info);
@@ -127,9 +128,16 @@ export default function App() {
     if (!settings) return;
     applyTheme(resolveTheme(settings.theme, settings.customThemes, systemDark), settings.accent);
     applySettings(settings);
-    document.documentElement.dataset.vim = settings.vimKeys ? 'on' : 'off';
+    const vim = settings.vimKeys ? 'on' : 'off';
+    if (document.documentElement.dataset.vim !== vim) document.documentElement.dataset.vim = vim;
     setVaultIconChoices(settings.vaultIcons);
   }, [settings, systemDark]);
+
+  // Two frames on, the first one has been drawn.
+  const booted = Boolean(settings);
+  useEffect(() => {
+    if (booted) requestAnimationFrame(() => requestAnimationFrame(() => backend.pageDrawn?.().catch(() => {})));
+  }, [booted]);
 
   // More scratch notes, from later launches.
   useEffect(() => {

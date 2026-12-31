@@ -35,6 +35,8 @@ async function appWindow() {
 const tauriBackend = {
   kind: 'tauri',
   launchOptions: () => invoke('launch_options'),
+  // The page has drawn: tells the shell that the renderer it chose works.
+  pageDrawn: () => invoke('page_drawn'),
   quit: () => invoke('quit_app'),
   configRead: (name) => invoke('config_read', { name }),
   configWrite: (name, text) => invoke('config_write', { name, text }),

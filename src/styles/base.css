@@ -97,7 +97,8 @@
   --dur-fast: 120ms;
   --dur: 180ms;
 
-  /* Fonts (settings.js overrides --font-ui / --font-editor) */
+  /* Fonts (settings.js overrides these, --font-editor and the --editor-*
+     ones on each .note-column) */
   --font-ui: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-editor: var(--font-ui);
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -239,7 +240,9 @@ a {
    scrollbar-width is set, so the standard properties are for Firefox only. */
 @property --sb-inset {
   syntax: "<length>";
-  inherits: true;
+  /* Not inherited (the thumb asks for it below): inherited, each step of the
+     animation restyled everything in the scroller. */
+  inherits: false;
   initial-value: 3px;
 }
 @supports not selector(::-webkit-scrollbar) {
@@ -253,6 +256,7 @@ a {
   height: 11px;
 }
 ::-webkit-scrollbar-thumb {
+  --sb-inset: inherit;
   background: color-mix(in srgb, var(--muted) 30%, transparent);
   border: var(--sb-inset, 3px) solid transparent;
   border-radius: 999px;
@@ -572,6 +576,24 @@ kbd,
   to {
     transform: rotate(360deg);
   }
+}
+
+/* The CPU draws the window (see drawsInSoftware in lib/motion.js): what fades
+   or slides over all of it appears at once instead. Small things still move. */
+:root[data-render="software"] :is(.settings, .dialog, .workspace-layer),
+:root[data-render="software"] :is(.dialog-backdrop, .modal-backdrop)::before,
+:root[data-render="software"] .modal-backdrop::after {
+  animation: none;
+  transition: none;
+  will-change: auto;
+}
+
+/* While the theme changes (applyTheme): every color at once, not a hundred
+   fades of their own. */
+:root[data-theming] *,
+:root[data-theming] *::before,
+:root[data-theming] *::after {
+  transition: none !important;
 }
 
 :root[data-motion="reduced"] *,

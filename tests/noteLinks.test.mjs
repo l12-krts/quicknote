@@ -104,3 +104,12 @@ test('a missing link creates a note titled and filed after its target', () => {
   assert.equal(noteFromLinkTarget('../../x', { id: 'n2' }).folder, '');
   assert.equal(noteFromLinkTarget('  ', { id: 'n3' }), null);
 });
+
+test('suggestions name the folder of notes that share a title', () => {
+  const notes = [
+    { id: '1', title: 'Plan', folder: 'Work' },
+    { id: '2', title: 'plan ', folder: 'Home' },
+    { id: '3', title: 'Ideas', folder: 'Work' }
+  ];
+  assert.deepEqual(noteLinkSuggestions(notes, '').map((item) => item.link), ['Work/Plan', 'Home/plan', 'Ideas']);
+});

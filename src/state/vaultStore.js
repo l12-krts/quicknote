@@ -28,6 +28,17 @@ const SAVE_DELAY = 450;
 const SAVE_MAX_DELAY = 2000;
 const READ_BATCH = 24;
 
+// A note's links. Notes are immutable, so each is read for them only once.
+const noteLinks = new WeakMap();
+function linksOf(note) {
+  let links = noteLinks.get(note);
+  if (!links) {
+    links = extractLinks(note.content);
+    noteLinks.set(note, links);
+  }
+  return links;
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -62,10 +73,22 @@ export class VaultStore {
     return () => this.listeners.delete(listener);
   }
 
-  emit() {
+  emit(keepCache = false) {
     this.version += 1;
-    this.cache = {};
+    if (!keepCache) this.cache = {};
     for (const listener of this.listeners) listener();
+  }
+
+  // `next` in place of `note`, where only its text or times changed: the
+  // sorted list and the links' lookup stay when the note is the newest, as the
+  // one being typed in is. False when they have to be made again.
+  replaceNote(note, next) {
+    this.notes.set(note.id, next);
+    const { list, resolver } = this.cache;
+    if (!list || list[0] !== note || next.path !== note.path) return false;
+    const kept = [next, ...list.slice(1)];
+    this.cache = { list: kept, resolver };
+    return true;
   }
 
   get list() {
@@ -89,8 +112,10 @@ export class VaultStore {
     return this.list.find((note) => pathKey(note.path) === key) || null;
   }
 
+  // The lookup outlives edits to a note's text: the note as it is now.
   resolve(target) {
-    return this.resolver(target);
+    const found = this.resolver(target);
+    return found && (this.get(found.id) || found);
   }
 
   // Links: { [noteId]: Set of noteIds it links to } and the reverse.
@@ -102,7 +127,7 @@ export class VaultStore {
       for (const note of this.list) {
         if (note.scratch) continue;
         const targets = new Set();
-        for (const link of extractLinks(note.content)) {
+        for (const link of linksOf(note)) {
           if (!link.target) continue;
           const found = this.resolver(link.target);
           if (found && found.id !== note.id) targets.add(found.id);
@@ -340,7 +365,9 @@ export class VaultStore {
 
   setSaveState(patch) {
     this.saveState = { ...this.saveState, ...patch };
-    this.emit();
+    // No note changed: `version` stays, so only what shows the save state
+    // (and sync, which waits for it) hears of it.
+    for (const listener of this.listeners) listener();
   }
 
   scheduleSave(id, delay = SAVE_DELAY) {
@@ -384,7 +411,7 @@ export class VaultStore {
       const mtime = await backend.writeText(this.vault.id, note.path, text);
       this.written.set(key, text);
       const current = this.get(id);
-      if (current && pathKey(current.path) === key) this.notes.set(id, { ...current, mtime: mtime || Date.now() });
+      if (current && pathKey(current.path) === key && !this.replaceNote(current, { ...current, mtime: mtime || Date.now() })) this.cache = {};
       if (this.get(id)?.content === note.content) this.dirty.delete(id);
       this.saveState = { ...this.saveState, error: null, savedAt: Date.now() };
     } catch (error) {
@@ -420,8 +447,7 @@ export class VaultStore {
   updateContent(id, content) {
     const note = this.get(id);
     if (!note || note.content === content) return;
-    this.notes.set(id, { ...note, content, updatedAt: nowIso() });
-    this.emit();
+    this.emit(this.replaceNote(note, { ...note, content, updatedAt: nowIso() }));
     this.scheduleSave(id);
   }
 
