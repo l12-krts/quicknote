@@ -5,9 +5,11 @@ import { WidgetType } from '@codemirror/view';
 import katex from 'katex';
 import { contextOf } from './context.js';
 import { createGraphSvg, createPieSvg } from '../lib/charts.js';
+import { hosted } from '../lib/backend.js';
 import { getYouTubeId, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from '../lib/contentConvert.js';
 import { isFramableUrl } from '../lib/assetPaths.js';
 import { renderSafeMarkdown } from '../lib/safeMarkdown.js';
+import { writeClipboard } from '../lib/clipboard.js';
 import { ICONS } from './icons.js';
 import { codeLanguage, codeLanguageSvg } from './codeLanguages.js';
 
@@ -208,7 +210,8 @@ export class CodeHeaderWidget extends WidgetType {
         if (/^\s{0,3}(`{3,}|~{3,})\s*$/.test(line.text)) break;
         lines.push(line.text);
       }
-      navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+      writeClipboard({ 'text/plain': lines.join('\n') }).then((copied) => {
+        if (!copied) return;
         copy.classList.add('is-done');
         copy.innerHTML = ICONS.check;
         setTimeout(() => {
@@ -422,8 +425,8 @@ export class EmbedWidget extends WidgetType {
     card.append(icon, meta);
     const actions = el('div', 'cm-file-actions cm-no-edit');
     if (path) {
-      actions.append(iconButton('external', 'Open with default app', () => ctx.openFile?.(path)));
-      actions.append(iconButton('folder', 'Show in folder', () => ctx.revealFile?.(path)));
+      actions.append(iconButton('external', hosted ? 'Open' : 'Open with default app', () => ctx.openFile?.(path)));
+      if (!hosted) actions.append(iconButton('folder', 'Show in folder', () => ctx.revealFile?.(path)));
     } else if (isWeb(this.dest)) {
       actions.append(iconButton('external', 'Open in browser', () => ctx.openUrl?.(this.dest)));
     }

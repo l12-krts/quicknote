@@ -1,12 +1,18 @@
 // Everything Quicknote asks of the operating system, in one place: the Tauri
 // commands of src-tauri (vaults, files, dialogs, the window) when running as
-// the app, or an in-memory stand-in when the UI runs in a plain browser
-// (`npm run dev`, UI tests), so every screen can be developed and checked
-// without the desktop shell.
+// the app; the server's web endpoints when it's the web app (web/backend.js);
+// or an in-memory stand-in when the UI runs in a plain browser (`npm run
+// dev`, UI tests), so every screen can be developed and checked without the
+// desktop shell.
 import { joinPath, pathKey } from './noteFile.js';
 import { sha256Hex } from './sync/hash.js';
+import { createWebBackend } from './web/backend.js';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+// The web app a sync server hosts (`vite --mode web`): the notes are on the
+// server, there are no folders of the user's own to show or pick.
+export const hosted = typeof __WEB_APP__ !== 'undefined' && __WEB_APP__;
 
 let core = null;
 let windowApi = null;
@@ -711,7 +717,7 @@ function seedLegacy(state) {
   };
 }
 
-export const backend = isTauri ? tauriBackend : mockBackend;
+export const backend = isTauri ? tauriBackend : hosted ? createWebBackend() : mockBackend;
 
 export function vaultFileUrl(root, path) {
   return backend.assetUrl(root, joinPath(path));

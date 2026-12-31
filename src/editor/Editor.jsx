@@ -19,6 +19,8 @@ import { editorKeymap, linkClicks, pasteAndDrop, selectionToolbar, symbolTags, t
 import { blockMorph } from './blockMorph.js';
 import { mergeText, textChanges } from '../lib/merge3.js';
 
+const onTouch = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+
 const states = new Map(); // note id -> { state, scroll }
 
 const markdownSupport = markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: false, extensions: [lineBlocks] });
@@ -97,8 +99,9 @@ const Editor = forwardRef(function Editor({ note, settings, context, onDocChange
         compartments.autoPair.reconfigure(s.autoPair ? closeBrackets() : []),
         compartments.attributes.reconfigure(EditorView.contentAttributes.of({
           spellcheck: s.spellcheck ? 'true' : 'false',
-          autocorrect: s.spellcheck ? 'on' : 'off',
-          autocapitalize: 'off'
+          // Keyboards on a screen help with both, unless told otherwise.
+          autocorrect: s.spellcheck || onTouch ? 'on' : 'off',
+          autocapitalize: 'sentences'
         })),
         compartments.trigger.reconfigure(triggerExtensions(s.blockTrigger || ':')),
         setLivePreview.of(s.livePreview)

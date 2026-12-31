@@ -3,6 +3,7 @@
 // (arrows, or j/k/h/l with vim keys; Enter opens, F2 renames, Delete trashes),
 // rows drag onto folders to move them, and every row has a context menu.
 import React, { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { hosted } from '../lib/backend.js';
 import { noteTimestamp, parentPath, pathKey } from '../lib/noteFile.js';
 import { searchNotes } from '../lib/search.js';
 import { keyLabel, SHORTCUTS } from '../lib/shortcuts.js';
@@ -228,7 +229,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
     !note.scratch && { label: 'Move to…', icon: IconMove, run: () => actions.moveNote(note.id) },
     'separator',
     !note.scratch && { label: 'Copy link', icon: IconCopy, run: () => actions.copyLink(note.id) },
-    !note.scratch && { label: 'Show in folder', icon: IconFolder, run: () => actions.reveal(note.path) },
+    !note.scratch && !hosted && { label: 'Show in folder', icon: IconFolder, run: () => actions.reveal(note.path) },
     { label: 'Export as Markdown…', icon: IconExport, run: () => actions.exportNote(note.id) },
     'separator',
     { label: note.scratch ? 'Discard' : 'Delete', icon: IconTrash, danger: true, shortcut: 'Del', run: () => actions.deleteNote(note.id) }
@@ -240,16 +241,15 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
     'separator',
     { label: 'Rename', icon: IconRename, shortcut: 'F2', run: () => setRenaming(`f:${folder.path}`) },
     { label: 'Move to…', icon: IconMove, run: () => actions.moveFolder(folder.path) },
-    { label: 'Show in folder', icon: IconFolder, run: () => actions.reveal(folder.path) },
+    !hosted && { label: 'Show in folder', icon: IconFolder, run: () => actions.reveal(folder.path) },
     'separator',
     { label: 'Delete folder', icon: IconTrash, danger: true, run: () => actions.deleteFolder(folder.path) }
-  ];
+  ].filter(Boolean);
 
   const rootMenu = () => [
     { label: 'New note', icon: IconNewNote, shortcut: keyLabel(SHORTCUTS.newNote), run: () => actions.newNote('') },
     { label: 'New folder', icon: IconNewFolder, shortcut: keyLabel(SHORTCUTS.newFolder), run: () => newFolder('') },
-    'separator',
-    { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }
+    ...(hosted ? [] : ['separator', { label: 'Show vault in folder', icon: IconFolder, run: () => actions.reveal('') }])
   ];
 
   const sortMenu = (event) => {
@@ -530,7 +530,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
   return (
     <aside className="sidebar" aria-label="Notes">
       <div className="sidebar-header">
-        <button type="button" className="vault-switcher" onClick={vaultMenu} data-tip={vault.path} data-tip-side="bottom">
+        <button type="button" className="vault-switcher" onClick={vaultMenu} data-tip={hosted ? undefined : vault.path} data-tip-side="bottom">
           <VaultIcon vault={vault} size={22} className="vault-mark" />
           <span className="vault-name">{vault.name}</span>
           <IconChevrons className="vault-chevrons" aria-hidden="true" />
