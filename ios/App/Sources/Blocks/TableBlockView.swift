@@ -228,11 +228,8 @@ final class TableBlockView: UIView {
   }
 
   func menu(for cell: CellPosition) -> [UIMenuElement] {
-    func action(_ title: String, _ icon: String, _ attributes: UIMenuElement.Attributes = [], _ run: @escaping () -> Void) -> UIAction {
-      UIAction(title: title, image: UIImage(systemName: icon), attributes: attributes) { _ in run() }
-    }
-    let row = UIMenu(title: "Row", image: UIImage(systemName: "rectangle.split.1x2"), children: rowActions(cell).map { item in action(item.title, item.icon, item.attributes, item.run) })
-    let column = UIMenu(title: "Column", image: UIImage(systemName: "rectangle.split.2x1"), children: columnActions(cell).map { item in action(item.title, item.icon, item.attributes, item.run) })
+    let row = UIMenu(title: "Row", image: UIImage(systemName: "rectangle.split.1x2"), children: rowActions(cell).map { item in menuAction(item.title, item.icon, item.attributes, item.run) })
+    let column = UIMenu(title: "Column", image: UIImage(systemName: "rectangle.split.2x1"), children: columnActions(cell).map { item in menuAction(item.title, item.icon, item.attributes, item.run) })
     return [row, column]
   }
 
@@ -361,7 +358,7 @@ struct TableLayout {
     let values = TableEvaluator(rows: table.rows)
     let size = Self.size(look)
     let danger = look.uiColor(.danger)
-    texts = (0..<table.rowCount).map { row in
+    let texts = (0..<table.rowCount).map { row in
       (0..<table.columnCount).map { column in
         let cell = CellPosition(row: row, column: column)
         let alignment: NSTextAlignment =
@@ -401,6 +398,7 @@ struct TableLayout {
       let tallest = zip(row, columns).map { measure($0, $1 - side).height.rounded(.up) }.max() ?? 0
       return max(line, tallest) + 2 * Self.padding.height
     }
+    self.texts = texts
     self.columns = columns
     self.size = CGSize(width: columns.reduce(0, +), height: rows.reduce(0, +))
   }

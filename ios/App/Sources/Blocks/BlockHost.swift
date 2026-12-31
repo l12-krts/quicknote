@@ -128,27 +128,29 @@ final class BlockHost: UIView {
   }
 }
 
+/// An item of the blocks' menus.
+func menuAction(_ title: String, _ icon: String, _ attributes: UIMenuElement.Attributes = [], _ run: @escaping () -> Void) -> UIAction {
+  UIAction(title: title, image: UIImage(systemName: icon), attributes: attributes) { _ in run() }
+}
+
 extension BlockHost: UIContextMenuInteractionDelegate {
   func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
     guard let controller, let block else { return nil }
     let cell = table?.cell(at: convert(location, to: table))
     return UIContextMenuConfiguration(actionProvider: { [weak self, weak controller] _ in
       guard let self, let controller else { return nil }
-      func action(_ title: String, _ icon: String, _ attributes: UIMenuElement.Attributes = [], _ run: @escaping () -> Void) -> UIAction {
-        UIAction(title: title, image: UIImage(systemName: icon), attributes: attributes) { _ in run() }
-      }
       var groups: [UIMenuElement] = []
       if let table, let cell { groups += table.menu(for: cell) }
       switch block.kind {
       case .table, .note: break
-      default: groups.append(action("Edit", "slider.horizontal.3") { controller.edit(controller.index(of: self)) })
+      default: groups.append(menuAction("Edit", "slider.horizontal.3") { controller.edit(controller.index(of: self)) })
       }
       groups.append(UIMenu(options: .displayInline, children: [
-        action("Copy Markdown", "doc.on.doc") { controller.copyBlock(self) },
-        action("Add line above", "arrow.up.to.line") { controller.addLine(beside: self, isAbove: true) },
-        action("Add line below", "arrow.down.to.line") { controller.addLine(beside: self, isAbove: false) },
+        menuAction("Copy Markdown", "doc.on.doc") { controller.copyBlock(self) },
+        menuAction("Add line above", "arrow.up.to.line") { controller.addLine(beside: self, isAbove: true) },
+        menuAction("Add line below", "arrow.down.to.line") { controller.addLine(beside: self, isAbove: false) },
       ]))
-      groups.append(UIMenu(options: .displayInline, children: [action("Delete", "trash", .destructive) { controller.deleteBlock(self) }]))
+      groups.append(UIMenu(options: .displayInline, children: [menuAction("Delete", "trash", .destructive) { controller.deleteBlock(self) }]))
       return UIMenu(children: groups)
     })
   }

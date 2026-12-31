@@ -50,9 +50,12 @@ private struct DateBuckets {
 
   init(now: Date, calendar: Calendar) {
     self.calendar = calendar
-    today = calendar.startOfDay(for: now)
+    let today = calendar.startOfDay(for: now)
     func back(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: today) ?? today }
-    (yesterday, week, month) = (back(1), back(7), back(30))
+    self.today = today
+    yesterday = back(1)
+    week = back(7)
+    month = back(30)
     year = calendar.component(.year, from: now)
     months = DateFormatter()
     months.setLocalizedDateFormatFromTemplate("LLLL")

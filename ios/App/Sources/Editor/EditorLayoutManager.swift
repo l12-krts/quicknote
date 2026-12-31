@@ -8,11 +8,13 @@ nonisolated final class EditorLayoutManager: NSLayoutManager {
 
   override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
     super.drawBackground(forGlyphRange: glyphs, at: origin)
+    let controller = controller
     MainActor.assumeIsolated { controller?.paint(glyphs, at: origin) }
   }
 
   override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
     super.drawGlyphs(forGlyphRange: glyphs, at: origin)
+    let controller = controller
     MainActor.assumeIsolated { controller?.paintFormulas(glyphs, at: origin) }
   }
 }
