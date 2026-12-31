@@ -461,6 +461,22 @@ export class VaultStore {
         this.emit();
         return;
       }
+    } else {
+      // A new note where there already is a file that was never read here (put
+      // there meanwhile, or unreadable when the vault was opened): never
+      // written over. Both are kept, or the save waits until it can be read.
+      let disk = null;
+      try {
+        if (await backend.exists(this.vault.id, note.path)) disk = await backend.readText(this.vault.id, note.path);
+      } catch (error) {
+        this.saveFailed(id, error);
+        throw error;
+      }
+      if (disk !== null && asWritten(disk) !== text) {
+        await this.mergeFromDisk(this.get(id) || note, disk, note.mtime);
+        this.emit();
+        return;
+      }
     }
     try {
       const mtime = await backend.writeText(this.vault.id, note.path, text);
@@ -478,11 +494,15 @@ export class VaultStore {
         this.scheduleSave(id, 200);
         return;
       }
-      this.saveState = { ...this.saveState, error: String(error?.message || error) };
-      // Try again a little later; the edit stays in memory meanwhile.
-      setTimeout(() => this.scheduleSave(id, 0), 3000);
+      this.saveFailed(id, error);
       throw error;
     }
+  }
+
+  // Try again a little later; the edit stays in memory meanwhile.
+  saveFailed(id, error) {
+    this.saveState = { ...this.saveState, error: String(error?.message || error) };
+    setTimeout(() => this.scheduleSave(id, 0), 3000);
   }
 
   // Write everything pending now (window closing, switching vaults).
@@ -543,17 +563,17 @@ export class VaultStore {
     return candidate;
   }
 
-  async createNote({ folder = '', title = 'Untitled', content = '' } = {}) {
+  async createNote({ folder = '', title = 'Untitled', content = '', id = newNoteId(), createdAt = null, pinned = false } = {}) {
     const path = this.freeNotePath(folder, title);
     const stamp = nowIso();
     const note = {
-      id: newNoteId(),
+      id,
       path,
       ...noteLocation(path),
       content,
-      createdAt: stamp,
+      createdAt: createdAt || stamp,
       updatedAt: stamp,
-      pinned: false,
+      pinned,
       mtime: Date.now()
     };
     this.notes.set(note.id, note);
@@ -661,6 +681,36 @@ export class VaultStore {
     const note = this.get(id);
     if (!note) return null;
     return this.createNote({ folder: note.folder, title: `${note.title} copy`, content: note.content });
+  }
+
+  // The note a backed-up file is a version of: the one with its id, wherever
+  // that is now, else the one at its path.
+  backedUp(path, meta) {
+    const note = (meta.id && this.get(meta.id)) || this.byPath(path);
+    return note && !note.scratch ? note : null;
+  }
+
+  // Puts a backed-up version of a note (its file as text) in place of its text
+  // now, or brings the note back if it's gone. { note, undo }.
+  async restoreNote(path, raw) {
+    const { meta, content } = parseNoteFile(raw);
+    const note = this.backedUp(path, meta);
+    if (!note) {
+      const { folder, title } = noteLocation(path);
+      const back = await this.createNote({ folder, title, content, id: meta.id || newNoteId(), createdAt: meta.createdAt, pinned: Boolean(meta.pinned) });
+      return { note: back, undo: () => this.deleteNote(back.id) };
+    }
+    this.updateContent(note.id, content);
+    await this.flushNote(note.id);
+    return {
+      note: this.get(note.id),
+      undo: async () => {
+        // Written in since: that isn't thrown away.
+        if (this.get(note.id)?.content !== content) throw new Error(`“${note.title}” has changed since. Its earlier text is in the newest backup.`);
+        this.updateContent(note.id, note.content);
+        await this.flushNote(note.id);
+      }
+    };
   }
 
   // To the vault's .trash. Returns an undo function.

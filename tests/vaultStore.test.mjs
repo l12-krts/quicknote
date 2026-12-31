@@ -139,3 +139,35 @@ test('a change on disk merged in by a save is shown', async () => {
   assert.equal(shown, 'ONE\ntwo\nthree\nfour\n');
   assert.match(await backend.readText(vault.id, 'Plan.md'), /ONE\ntwo\nthree\nfour\n$/);
 });
+
+test('a new note never replaces a file that wasn’t read', async () => {
+  const vault = { id: 'vunread', name: 'Unread', path: '/unread' };
+  const store = new VaultStore(vault);
+  await store.load();
+  // Another program put a note there since.
+  await backend.writeText(vault.id, 'Untitled.md', `${header('n-theirs')}their words`);
+  const note = await store.createNote({ content: 'my words' });
+  await store.flush();
+  await store.flush();
+  const texts = store.list.map((item) => item.content).sort();
+  assert.deepEqual(texts, ['my words', 'their words']);
+  assert.equal(store.get(note.id).content, 'my words');
+  assert.match(await backend.readText(vault.id, 'Untitled.md'), /my words$/);
+  assert.match(await backend.readText(vault.id, 'Untitled (conflict).md'), /their words$/);
+
+  // One that can't be read is left alone, and the save says so.
+  const { readText } = backend;
+  await backend.writeText(vault.id, 'Locked.md', 'secret');
+  backend.readText = (id, path) => (path === 'Locked.md' ? Promise.reject(new Error('Permission denied')) : readText(id, path));
+  const errors = console.error;
+  console.error = () => {};
+  try {
+    const waiting = await store.createNote({ title: 'Locked', content: 'mine' });
+    assert.match(store.saveState.error, /Permission denied/);
+    assert.ok(store.hasUnsaved(waiting.id));
+  } finally {
+    backend.readText = readText;
+    console.error = errors;
+  }
+  assert.equal(await backend.readText(vault.id, 'Locked.md'), 'secret');
+});

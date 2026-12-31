@@ -1,5 +1,5 @@
 // Settings, a tab of the dock like a note: Appearance, Editor,
-// Vaults, Sync, Agents, Keyboard shortcuts and About. Every change applies
+// Vaults, Sync, Backups, Agents, Keyboard shortcuts and About. Every change applies
 // (and saves) at once.
 //
 // Kept fast: a change updates this tab first (a local draft), and the rest
@@ -46,6 +46,7 @@ import {
   IconHide,
   IconRefresh,
   IconFolder,
+  IconHistory,
   IconInfo,
   IconKeyboard,
   IconPalette,
@@ -62,6 +63,7 @@ import {
   IconSync
 } from './icons.js';
 import SyncSettings from './SyncSettings.jsx';
+import BackupSettings from './BackupSettings.jsx';
 import { DeletedFiles, ServerSync } from './ServerSettings.jsx';
 import { ShapeControls, ThemeColors } from './ThemeEditor.jsx';
 
@@ -74,10 +76,11 @@ const SECTIONS = [
   { id: 'editor', label: 'Editor', icon: IconEditor },
   { id: 'vaults', label: 'Vaults', icon: IconSafe },
   { id: 'sync', label: 'Sync', icon: IconSync },
+  { id: 'backups', label: 'Backups', icon: IconHistory },
   { id: 'agents', label: 'Agents', icon: IconAgent },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: IconKeyboard },
   { id: 'about', label: 'About', icon: IconInfo }
-];
+].filter((item) => item.id !== 'backups' || backend.backups); // the web app's server keeps its own history
 
 const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '4.0.0-pre';
 
@@ -940,7 +943,7 @@ const SETTLE_MS = 200;
 
 // On a phone (`phone`) the sections are a list first, and each a screen of
 // its own; what only a big window has is left out.
-const PHONE_SECTIONS = SECTIONS.filter((item) => item.id !== 'shortcuts');
+const PHONE_SECTIONS = SECTIONS.filter((item) => item.id !== 'shortcuts' && item.id !== 'backups');
 export const sectionLabel = (id) => SECTIONS.find((item) => item.id === id)?.label;
 
 const Nav = memo(function Nav({ section, setSection, vimKeys }) {
@@ -980,7 +983,7 @@ const Nav = memo(function Nav({ section, setSection, vimKeys }) {
 
 // `section`: the one to show; `at` changes when it's asked for again.
 export default function SettingsTab({ section: asked = 'appearance', at, phone = null }) {
-  const { settings, update, vaults, currentVaultId, vaultActions, onResolveConflicts, onCustomize } = useContext(SettingsContext);
+  const { settings, update, vaults, currentVaultId, vaultActions, onResolveConflicts, onCustomize, notes } = useContext(SettingsContext);
   const [chosen, setSection] = useState(SECTIONS.some((item) => item.id === asked) ? asked : 'appearance');
   const section = phone ? phone.section : chosen;
   const [draft, setDraft] = useState(null);
@@ -1077,6 +1080,7 @@ export default function SettingsTab({ section: asked = 'appearance', at, phone =
           {section === 'sync' && !hosted && (
             <SyncSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} onResolve={onResolveConflicts} vaultActions={vaultActions} />
           )}
+          {section === 'backups' && notes && <BackupSettings vaults={vaults} currentId={currentVaultId} parts={SYNC_PARTS} {...notes} />}
           {section === 'agents' && <Agents vaults={vaults} />}
           {section === 'shortcuts' && <Shortcuts settings={view} update={change} />}
           {section === 'about' && <About />}

@@ -99,6 +99,28 @@ const tauriBackend = {
   syncHostGet: () => invoke('sync_host_get'),
   syncHostUpdate: (patch) => invoke('sync_host_update', { patch }),
 
+  // Backups (Settings → Backups, src-tauri/src/backup.rs): zip files of each
+  // vault's notes in a folder only the user can choose. `kind`: 'daily',
+  // 'manual' or 'restore' (made before notes are put back).
+  backups: {
+    // { folder, exists, auto, asked, vaults: { [id]: { checked, error } } }
+    get: () => invoke('backup_get'),
+    pickFolder: () => invoke('backup_pick_folder'),
+    update: ({ auto, asked }) => invoke('backup_update', { auto, asked }),
+    // { file, created, notes, unread }; nothing is made when nothing changed.
+    run: (id, kind) => invoke('backup_run', { id, kind }),
+    // Newest first: { file, at, kind, size, notes }.
+    list: (id) => invoke('backup_list', { id }),
+    // Its notes: { path, text }.
+    open: (id, file) => invoke('backup_open', { id, file }),
+    reveal: () => invoke('backup_reveal'),
+    // Daily ones were made, or failed.
+    async onChanged(callback) {
+      if (!eventApi) eventApi = await import('@tauri-apps/api/event');
+      return eventApi.listen('quicknote://backups', (event) => callback(event.payload));
+    }
+  },
+
   async assetUrl(root, path) {
     const { convertFileSrc } = await tauriCore();
     const separator = root.includes('\\') ? '\\' : '/';
@@ -361,6 +383,17 @@ function mockChannel() {
   return channel;
 }
 
+// Backups in the browser: kept with the files, never made by themselves.
+const mockBackups = () => {
+  const state = mockState();
+  state.backups ||= { folder: null, exists: true, auto: false, asked: false, vaults: {}, made: {} };
+  return state.backups;
+};
+const mockBackupInfo = () => {
+  const { made, ...info } = mockBackups();
+  return structuredClone(info);
+};
+
 const mockBackend = {
   kind: 'mock',
   launchOptions: () => delay({ scratchpad: new URLSearchParams(location.search).has('scratchpad'), platform: 'browser' }),
@@ -571,6 +604,44 @@ const mockBackend = {
     persist();
     return delay('vault-icon.svg');
   },
+  backups: {
+    get: () => delay(mockBackupInfo()),
+    pickFolder() {
+      const state = mockBackups();
+      const folder = globalThis.prompt?.('Folder for your backups (browser preview)', '/home/you/Backups') || null;
+      if (!folder) return delay(null);
+      Object.assign(state, { auto: state.auto || !state.folder, asked: true, folder });
+      persist();
+      return delay(mockBackupInfo());
+    },
+    update(patch) {
+      const state = mockBackups();
+      for (const key of ['auto', 'asked']) if (typeof patch[key] === 'boolean') state[key] = patch[key];
+      persist();
+      return delay(mockBackupInfo());
+    },
+    run(id, kind) {
+      const state = mockBackups();
+      if (!state.folder) return Promise.reject(new Error('Choose a backup folder first'));
+      const made = (state.made[id] ||= []);
+      const notes = Object.entries(mockFiles(id)).filter(([path, file]) => /\.md$/i.test(path) && !path.startsWith('.') && !file.dir).map(([path, file]) => ({ path, text: file.text ?? '' }));
+      const at = now();
+      state.vaults[id] = { checked: at, error: null };
+      const same = made[0] && JSON.stringify(made[0].notes) === JSON.stringify(notes);
+      const file = same ? made[0].file : `${at} (${kind}).zip`;
+      if (!same && notes.length) made.unshift({ file, at, kind, notes });
+      persist();
+      return delay({ file, created: !same && notes.length > 0, notes: notes.length, unread: [] });
+    },
+    list: (id) => delay((mockBackups().made[id] || []).map(({ notes, ...item }) => ({ ...item, size: JSON.stringify(notes).length, notes: notes.length }))),
+    open(id, file) {
+      const found = (mockBackups().made[id] || []).find((item) => item.file === file);
+      return found ? delay(structuredClone(found.notes)) : Promise.reject(new Error('Unknown backup'));
+    },
+    reveal: () => delay(null),
+    onChanged: () => delay(() => {})
+  },
+
   assetUrl: async (root, path) => {
     const state = mockState();
     const vaultId = state.registry.vaults.find((vault) => vault.path === root)?.id || state.registry.last;

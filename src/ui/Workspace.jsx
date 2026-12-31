@@ -40,6 +40,7 @@ import { createEditorContext } from './editorContext.js';
 import { useNoteEdits, useOutsideChanges } from './useNoteEdits.js';
 
 const LAYOUT_VERSION = 1;
+const BACKUP_NOTICE_MS = 4000;
 const errorText = (error) => String(error?.message || error);
 
 // What a window on the desktop asked for while its vault wasn't open.
@@ -209,6 +210,34 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
       unlisten();
     };
   }, [store, loaded, scratchMode]);
+
+  // Backups: said once that they can be set up, and whenever a daily one fails.
+  useEffect(() => {
+    if (!loaded || scratchMode || !foreground || !backend.backups) return undefined;
+    let alive = true;
+    const told = new Set();
+    const settingsAction = (label) => ({ label, run: () => actionsRef.current.openSettings('backups') });
+    const check = (info) => {
+      const error = info?.folder && info.vaults[vault.id]?.error;
+      if (!alive || !error || told.has(error)) return;
+      told.add(error);
+      toast(`Backup problem: ${error}`, { tone: 'error', duration: 12000, action: settingsAction('Open settings') });
+    };
+    const timer = setTimeout(async () => {
+      const info = await backend.backups.get().catch(() => null);
+      if (!alive || !info) return;
+      check(info);
+      if (info.folder || info.asked || !store.list.some((note) => !note.scratch)) return;
+      backend.backups.update({ asked: true }).catch(() => {});
+      toast('Quicknote can back up your notes every day, to a folder you choose.', { duration: 20000, action: settingsAction('Set up') });
+    }, BACKUP_NOTICE_MS);
+    const listening = backend.backups.onChanged(check);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      listening.then((stop) => stop?.());
+    };
+  }, [store, loaded, scratchMode, foreground]);
 
   // Onboarding's "Set up sync" opens its settings once the vault is up.
   useEffect(() => {
@@ -881,6 +910,39 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
         toast(`Couldn’t import: ${errorText(error)}`, { tone: 'error' });
       }
     },
+    // Everything typed is in the files, or it throws.
+    async saveAll() {
+      flushPending();
+      await store.flush();
+      if (store.saveState.error) throw new Error('a note couldn’t be saved yet');
+    },
+    // Notes of a backup (lib/backups.js) in place of what's there now, which is
+    // backed up first.
+    async restoreNotes(items) {
+      await actions.saveAll();
+      const { unread } = await backend.backups.run(vault.id, 'restore');
+      const missed = items.find((item) => unread.includes(store.backedUp(item.path, item.meta)?.path));
+      if (missed) throw new Error(`“${missed.title}” can’t be backed up first`);
+      const undos = [];
+      for (const { path, text } of items) {
+        flushPending();
+        undos.push((await store.restoreNote(path, text)).undo);
+      }
+      toast(items.length === 1 ? `Restored “${items[0].title}”` : `Restored ${items.length} notes`, {
+        duration: 10000,
+        action: {
+          label: 'Undo',
+          run: async () => {
+            flushPending();
+            try {
+              for (const undo of undos) await undo();
+            } catch (error) {
+              toast(errorText(error), { tone: 'error', duration: 8000 });
+            }
+          }
+        }
+      });
+    },
     async deleteNote(id) {
       flushPending();
       const note = store.get(id);
@@ -1279,8 +1341,9 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     currentVaultId: vault.id,
     vaultActions: app.vaultActions,
     onResolveConflicts: steadyActions.resolveConflicts,
-    onCustomize: steadyActions.customize
-  }), [settings, update, vaults, vault.id, app]);
+    onCustomize: steadyActions.customize,
+    notes: { store, flush: steadyActions.saveAll, restore: steadyActions.restoreNotes }
+  }), [store, settings, update, vaults, vault.id, app]);
 
   const dockHandlers = useRef({});
   dockHandlers.current = { onReady, onDidDrop, onUnhandledDragOver };

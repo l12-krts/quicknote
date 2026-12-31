@@ -1,3 +1,4 @@
+mod backup;
 mod mcp;
 #[cfg(target_os = "linux")]
 pub mod renderer;
@@ -403,6 +404,7 @@ pub fn run() {
             renderer::watch(&handle);
             mcp::start_at_launch(&handle);
             sync::start_at_launch(&handle);
+            backup::start_at_launch(&handle);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -453,7 +455,14 @@ pub fn run() {
             sync::sync_state_write,
             sync::sync_state_remove,
             sync::sync_host_get,
-            sync::sync_host_update
+            sync::sync_host_update,
+            backup::backup_get,
+            backup::backup_pick_folder,
+            backup::backup_update,
+            backup::backup_run,
+            backup::backup_list,
+            backup::backup_open,
+            backup::backup_reveal
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

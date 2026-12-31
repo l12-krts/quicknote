@@ -1,7 +1,7 @@
 // What the command palette lists: notes, commands, blocks to insert, and the
 // pages one level down. `env` is the workspace (store, actions, settings…).
 import { BLOCKS } from '../editor/commands.js';
-import { hosted } from '../lib/backend.js';
+import { backend, hosted } from '../lib/backend.js';
 import { searchNotes } from '../lib/search.js';
 import { BUILTIN_THEMES } from '../lib/themes.js';
 import { SHORTCUTS } from '../lib/shortcuts.js';
@@ -33,6 +33,7 @@ import {
   IconForward,
   IconGlobe,
   IconGraph,
+  IconHistory,
   IconH1,
   IconH2,
   IconH3,
@@ -165,6 +166,7 @@ function commandList(env) {
         { id: 'cmd:reload', label: hosted ? 'Reload notes' : 'Reload notes from disk', icon: IconRefresh, keywords: 'refresh rescan sync', run: () => env.actions.reload() },
         syncManager.status(env.vault.id) && { id: 'cmd:sync-now', label: 'Sync now', icon: IconSync, keywords: 'server upload download', run: () => syncManager.syncNow(env.vault.id) },
         syncManager.status(env.vault.id)?.conflicts > 0 && { id: 'cmd:sync-conflicts', label: 'Resolve sync conflicts…', icon: IconMerge, keywords: 'merge versions', run: () => env.actions.resolveConflicts() },
+        backend.backups && { id: 'cmd:backups', label: 'Back up or restore notes…', icon: IconHistory, keywords: 'backup zip history recover version', run: () => env.actions.openSettings('backups') },
         { id: 'cmd:sync-settings', label: 'Sync settings', icon: IconSync, keywords: 'server devices self-hosted', run: () => env.actions.openSettings('sync') }
       ]
     },
