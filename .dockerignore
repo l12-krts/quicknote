@@ -1,0 +1,11 @@
+# For the image of the sync server (server/Dockerfile): only what it's built from.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!src
+!src-tauri/icons/ios
+!server/Cargo.toml
+!server/Cargo.lock
+!server/src

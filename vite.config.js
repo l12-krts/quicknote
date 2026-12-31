@@ -8,7 +8,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 // `vite --mode web` is the web app a sync server hosts (server/src/web.rs).
 // Developing it needs that server too, started with `--web <any built page>`.
-const server = process.env.QUICKNOTE_SERVER || "http://127.0.0.1:8484";
+const server = process.env.QUICKNOTE_SERVER || "http://127.0.0.1:8787";
 
 // https://vite.dev/config/
 export default defineConfig(async ({ mode }) => ({
