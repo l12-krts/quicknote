@@ -259,7 +259,7 @@ public final class SyncManager {
   public func resolve(_ conflict: SyncConflict, in vault: String, _ choice: SyncEngine.Choice) async throws {
     guard let runner = runners[vault] else { return }
     await runner.flush?()
-    try await runner.engine.resolve(conflict.key, choice)
+    try await runner.engine.resolve(conflict.key, choice, seen: conflict.theirs.hash)
     if let store = openStore, store.id == vault { await store.refresh() }
     await runner.updateConflicts()
     runner.request()

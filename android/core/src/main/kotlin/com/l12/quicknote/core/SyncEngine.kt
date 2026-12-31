@@ -868,10 +868,12 @@ class SyncEngine(
    * Settle a conflict. The chosen text is written here and pushed over the
    * other device's version by the next sync.
    */
-  suspend fun resolve(key: String, choice: Choice): Unit = withContext(alone) {
+  /** With the hash of the other version that was `seen`, a newer one is refused. */
+  suspend fun resolve(key: String, choice: Choice, seen: String? = null): Unit = withContext(alone) {
     turn.withLock {
       load()
       val conflict = state.conflicts[key] ?: return@withLock
+      if (seen != null && seen != conflict.theirs.hash) throw ResolveError("The note changed meanwhile. Try again.")
       val path = conflict.path
       val theirs = conflict.theirs
       val chosen = when (choice) {

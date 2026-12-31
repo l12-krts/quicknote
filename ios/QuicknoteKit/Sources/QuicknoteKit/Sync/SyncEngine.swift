@@ -916,10 +916,12 @@ public actor SyncEngine {
 
   /// Settle a conflict. The chosen text is written here and pushed over the
   /// other device's version by the next sync.
-  public func resolve(_ key: String, _ choice: Choice) async throws {
+  /// With the hash of the other version that was `seen`, a newer one is refused.
+  public func resolve(_ key: String, _ choice: Choice, seen: String? = nil) async throws {
     try await serially {
       try await load()
       guard let conflict = state.conflicts[key] else { return }
+      if let seen, seen != conflict.theirs.hash { throw ResolveError.changed }
       let path = conflict.path
       let theirs = conflict.theirs
       var chosen: String?

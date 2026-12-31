@@ -548,12 +548,12 @@ export class SyncManager {
   }
 
   // choice: 'ours' | 'theirs' | 'both' | 'text' (with `text`).
-  async resolve(vaultId, key, choice, text) {
+  async resolve(vaultId, key, choice, text, seen) {
     const runner = this.runners.get(vaultId);
     if (!runner) throw new Error('This vault doesn’t sync');
     const attached = this.stores.get(vaultId);
     await attached?.flush?.();
-    await runner.engine.resolve(key, choice, text);
+    await runner.engine.resolve(key, choice, text, seen);
     await attached?.store?.refresh();
     runner.set({ conflicts: runner.engine.conflicts.length });
     runner.request();

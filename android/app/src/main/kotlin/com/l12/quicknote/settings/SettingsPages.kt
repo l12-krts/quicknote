@@ -44,6 +44,7 @@ import com.l12.quicknote.core.Preferences.HomeSection
 import com.l12.quicknote.core.Preferences.NoteAction
 import com.l12.quicknote.core.Preferences.NoteList
 import com.l12.quicknote.core.Shape
+import com.l12.quicknote.core.VaultPath
 import com.l12.quicknote.core.Vault
 import com.l12.quicknote.look.LocalLook
 import com.l12.quicknote.look.TextSize
@@ -253,7 +254,7 @@ fun EditorSettings() {
     Section(footer = "Off, a page or a video in a note loads when you tap it, so its site doesn’t hear from your phone before.") {
       row { ToggleRow("Load web pages right away", now.loadsEmbeds) { app.set { copy(loadsEmbeds = it) } } }
     }
-    Section(footer = "Quick capture and the calendar write in the day’s note, like ${now.dailyFolder.ifEmpty { "Notes" }}/${LocalDate.now()}.") {
+    Section(footer = "Quick capture and the calendar write in the day’s note, like ${VaultPath.join(now.dailyFolder, LocalDate.now().toString())}.") {
       row {
         FormRow {
           Text("Daily notes folder", look.font(TextSize.BODY))

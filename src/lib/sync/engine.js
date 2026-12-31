@@ -921,15 +921,17 @@ export class SyncEngine {
   // choice: 'ours' (keep this device's), 'theirs', 'both' (theirs saved
   // beside as "Title (conflict).md") or 'text' (an edited merge, `text`).
   // The chosen text is written here and pushed over the other device's version.
-  resolve(key, choice, text = '') {
-    return this.serial(() => this.settle(key, choice, text));
+  // `seen`: the hash of the other version it was chosen by; a newer one is refused.
+  resolve(key, choice, text = '', seen = null) {
+    return this.serial(() => this.settle(key, choice, text, seen));
   }
 
-  async settle(key, choice, text) {
+  async settle(key, choice, text, seen) {
     const state = await this.loadState();
     const conflict = state.conflicts[key];
     if (!conflict) return;
     const { path, theirs } = conflict;
+    if (seen && seen !== theirs.hash) throw new Error('The note changed meanwhile; try again');
     const mine = await this.readLocal(path);
     const expect = mine ? mine.hash : null;
     if (choice === 'theirs' || choice === 'text') {

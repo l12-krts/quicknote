@@ -54,8 +54,12 @@ private struct ConflictView: View {
   @State private var side = Side.merged
   @State private var ours: String?
   @State private var merged = ""
+  /// The merge before anything was changed in it.
+  @State private var started = ""
   /// The merge's own dates, id and pin.
   @State private var frame = NoteFile(parsing: "")
+  /// The conflict as it's shown: the other device may change the note again meanwhile.
+  @State private var seen: SyncConflict?
   @State private var isBusy = false
 
   private enum Side: String, CaseIterable { case merged = "Together", ours = "This phone", theirs = "The other" }
@@ -111,15 +115,21 @@ private struct ConflictView: View {
     .navigationTitle(conflict.title)
     .navigationSubtitle(Self.other(conflict))
     .navigationBarTitleDisplayMode(.inline)
-    .task {
+    .task(id: conflict.theirs.hash) {
       app.flushEditors()
       await store.flush()
       ours = (try? store.folder.readText(conflict.path)) ?? ""
-      merge()
+      if let seen, merged != started {
+        // What was written here so far stays, with the other's new changes in it.
+        show(mergeNoteText(base: seen.theirs.text, ours: mergedText, theirs: conflict.theirs.text).text)
+      } else {
+        merge()
+      }
+      seen = conflict
     }
   }
 
-  private var theirsText: String { NoteFile(parsing: conflict.theirs.text).content }
+  private var theirsText: String { NoteFile(parsing: (seen ?? conflict).theirs.text).content }
 
   private var confirm: String {
     switch side {
@@ -133,17 +143,24 @@ private struct ConflictView: View {
     switch side {
     case .ours: return .ours
     case .theirs: return .theirs
-    case .merged:
-      var file = frame
-      file.content = merged
-      return .text(file.hasHeader ? file.encoded() : merged)
+    case .merged: return .text(mergedText)
     }
+  }
+
+  private var mergedText: String {
+    var file = frame
+    file.content = merged
+    return file.hasHeader ? file.encoded() : merged
   }
 
   private func merge() {
     guard let ours else { return }
-    let result = mergeNoteText(base: conflict.base.text, ours: ours, theirs: conflict.theirs.text)
-    frame = NoteFile(parsing: result.text)
+    show(mergeNoteText(base: conflict.base.text, ours: ours, theirs: conflict.theirs.text).text)
+    started = merged
+  }
+
+  private func show(_ text: String) {
+    frame = NoteFile(parsing: text)
     merged = frame.content
   }
 
@@ -151,7 +168,7 @@ private struct ConflictView: View {
     isBusy = true
     Task {
       do {
-        try await app.sync.resolve(conflict, in: store.id, choice)
+        try await app.sync.resolve(seen ?? conflict, in: store.id, choice)
         dismiss()
       } catch {
         app.show(error)

@@ -128,7 +128,8 @@ enum InlineText {
   static func attributed(_ units: [UInt16], _ range: Range<Int>, look: Look, size: CGFloat, weight: Font.Weight = .regular) -> AttributedString {
     var out = AttributedString()
     for run in runs(units, range) {
-      var piece = AttributedString(run.text)
+      // A cell's own line breaks.
+      var piece = AttributedString(run.text.replacingOccurrences(of: "<br>", with: "\n"))
       let isMono = run.style.contains(.code) || run.style.contains(.math)
       var font = Font.system(size: isMono ? size * 0.9 : size, weight: run.style.contains(.bold) ? .bold : weight, design: isMono ? .monospaced : look.noteFont.design)
       if run.style.contains(.italic) { font = font.italic() }

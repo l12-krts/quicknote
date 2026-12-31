@@ -103,22 +103,34 @@ private enum class Side(val label: String, val confirm: String) {
 }
 
 @Composable
-private fun ConflictView(conflict: SyncConflict, back: () -> Unit) {
+private fun ConflictView(opened: SyncConflict, back: () -> Unit) {
   val app = LocalApp.current
   val look = LocalLook.current
   val menus = LocalMenus.current
   val store = app.store ?: return
+  val now = app.status?.conflicts.orEmpty().find { it.key == opened.key }
+  /** The conflict as it's shown: the other device may change the note again meanwhile. */
+  var conflict by remember { mutableStateOf(opened) }
   var side by remember { mutableStateOf(Side.MERGED) }
   var ours by remember { mutableStateOf<String?>(null) }
   var merged by remember { mutableStateOf("") }
+  /** The merge before anything was changed in it. */
+  var started by remember { mutableStateOf("") }
   /** The merge's own dates, id and pin. */
   var frame by remember { mutableStateOf(NoteFile.parse("")) }
   var isBusy by remember { mutableStateOf(false) }
 
-  fun merge(text: String) {
-    frame = NoteFile.parse(mergeNoteText(conflict.base.text, text, conflict.theirs.text).text)
+  fun show(text: String) {
+    frame = NoteFile.parse(text)
     merged = frame.content
   }
+
+  fun merge(text: String) {
+    show(mergeNoteText(conflict.base.text, text, conflict.theirs.text).text)
+    started = merged
+  }
+
+  fun mergedText() = if (frame.hasHeader) frame.copy(content = merged).encoded() else merged
 
   fun choose(choice: SyncEngine.Choice) {
     isBusy = true
@@ -134,18 +146,23 @@ private fun ConflictView(conflict: SyncConflict, back: () -> Unit) {
       isBusy = false
     }
   }
-  LaunchedEffect(Unit) {
+  LaunchedEffect(now?.theirs?.hash) {
+    val new = now ?: return@LaunchedEffect
     app.flushEditors()
     store.flush()
     val text = withContext(Dispatchers.IO) { runCatching { store.folder.readText(conflict.path) }.getOrDefault("") }
+    val seen = conflict
+    val isFirst = ours == null
     ours = text
-    merge(text)
+    conflict = new
+    // What was written here so far stays, with the other's new changes in it.
+    if (isFirst || merged == started) merge(text) else show(mergeNoteText(seen.theirs.text, mergedText(), new.theirs.text).text)
   }
-  if (app.status?.conflicts.orEmpty().none { it.key == conflict.key } && !isBusy) return AllDone()
+  if (now == null && !isBusy) return AllDone()
 
   val mono = look.font(TextSize.BODY).copy(fontFamily = FontFamily.Monospace, fontSize = (look.fontSize - 2).sp, lineHeight = (look.fontSize * 1.35).sp)
   val oursText = remember(ours) { NoteFile.parse(ours ?: "").content }
-  val theirsText = remember { NoteFile.parse(conflict.theirs.text).content }
+  val theirsText = remember(conflict) { NoteFile.parse(conflict.theirs.text).content }
   val isOpen = side == Side.MERGED && hasConflictMarkers(merged)
   Column(Modifier.fillMaxSize()) {
     Text(other(conflict), look.font(TextSize.FOOTNOTE, color = look.muted).copy(textAlign = TextAlign.Center), Modifier.fillMaxWidth().padding(horizontal = 20.dp))
@@ -171,7 +188,7 @@ private fun ConflictView(conflict: SyncConflict, back: () -> Unit) {
             when (side) {
               Side.OURS -> SyncEngine.Choice.Ours
               Side.THEIRS -> SyncEngine.Choice.Theirs
-              Side.MERGED -> SyncEngine.Choice.Text(if (frame.hasHeader) frame.copy(content = merged).encoded() else merged)
+              Side.MERGED -> SyncEngine.Choice.Text(mergedText())
             },
           )
         }
