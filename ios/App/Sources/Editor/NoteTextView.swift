@@ -30,9 +30,16 @@ final class NoteTextView: UITextView {
     smartDashesType = .no
     smartQuotesType = .no
     smartInsertDeleteType = .no
+    // The system puts its guess into the text itself, where it would be read
+    // and saved as if it had been typed.
+    inlinePredictionType = .no
     isFindInteractionEnabled = true
     linkTextAttributes = [:]
     accessibilityIdentifier = "note-text"
+    // The blocks' texts follow the system's text size.
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: NoteTextView, _: UITraitCollection) in
+      view.controller?.widthChanged()
+    }
   }
 
   @available(*, unavailable)

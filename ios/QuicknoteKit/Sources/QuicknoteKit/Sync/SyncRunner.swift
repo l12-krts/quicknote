@@ -118,7 +118,12 @@ final class SyncRunner {
   func finish() async {
     guard loop != nil, failures == 0, changeTimer != nil || isPending || isSyncing else { return }
     if changeTimer != nil { request() }
-    await withCheckedContinuation { finishing.append($0) }
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { if Task.isCancelled { $0.resume() } else { finishing.append($0) } }
+    } onCancel: {
+      // Out of time in the background.
+      Task { @MainActor in self.settled() }
+    }
   }
 
   private func settled() {

@@ -42,11 +42,15 @@ final class TableBlockView: UIView {
   func show(_ source: String, look: Look) {
     self.look = look
     let new = MarkdownTable(markdown: source)
-    if new != table {
+    // What was just written here comes back without the space at a cell's end,
+    // which may be the one before the next word.
+    if new != table, !isChanging {
+      let mine = committing == nil ? nil : session?.cell
       table = new
+      if let mine, mine.row < new.rowCount, mine.column < new.columnCount { table[mine] = field.text }
       if let cell = session?.cell {
         // Changed by a sync while a cell is open.
-        if cell.row < new.rowCount, cell.column < new.columnCount { if field.text != new[cell] { field.text = new[cell] } } else { endEditing() }
+        if cell.row < new.rowCount, cell.column < new.columnCount { if field.text != table[cell] { field.text = table[cell] } } else { leaveCell() }
       }
     }
     arrange()
@@ -124,6 +128,17 @@ final class TableBlockView: UIView {
 
   func endEditing() {
     if field.isFirstResponder { field.resignFirstResponder() } else { finish() }
+  }
+
+  /// The row or column being written in is gone: there's nothing to write back,
+  /// and the note is just being read.
+  private func leaveCell() {
+    committing?.cancel()
+    committing = nil
+    session = nil
+    field.isHidden = true
+    if controller?.state.table?.view === self { controller?.state.table = nil }
+    if field.isFirstResponder { field.resignFirstResponder() }
   }
 
   private func finish() {

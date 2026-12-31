@@ -46,6 +46,7 @@ public final class VaultStore {
   /// The text of each note's file as last read or written, by path key.
   @ObservationIgnored private var written: [String: String] = [:]
   @ObservationIgnored private var dirty: Set<String> = []
+  @ObservationIgnored private var isClosed = false
   @ObservationIgnored private var saves: [String: (task: Task<Void, Never>, first: ContinuousClock.Instant)] = [:]
   /// Notes nobody gave a title yet: they get one from their first line.
   @ObservationIgnored private var untitled: Set<String> = []
@@ -395,8 +396,16 @@ public final class VaultStore {
 
   // MARK: Saving
 
+  /// The vault's folder goes away or gets another name: nothing is written to
+  /// where it was any more.
+  public func close() {
+    isClosed = true
+    for id in Array(saves.keys) { cancelSave(id) }
+    dirty = []
+  }
+
   private func scheduleSave(_ id: String, after delay: Duration = saveDelay) {
-    guard let note = notes[id], !note.isDraft else { return }
+    guard !isClosed, let note = notes[id], !note.isDraft else { return }
     dirty.insert(id)
     let now = ContinuousClock.now
     let first = saves[id]?.first ?? now
@@ -516,6 +525,26 @@ public final class VaultStore {
     replace(kept)
     changedByTyping()
     scheduleSave(id)
+  }
+
+  /// An editor that started from `base` has `content` now. When the note was
+  /// changed since (a sync, or the same note open twice), both changes stay: in
+  /// one text, or as two notes where they can't be. Returns the note's text.
+  @discardableResult
+  public func edit(_ id: String, from base: String, to content: String) -> String {
+    guard let note = notes[id] else { return content }
+    if identical(note.content, base) || identical(note.content, content) || note.isDraft {
+      setContent(id, content)
+      return content
+    }
+    let merged = mergeText(base: base, ours: content, theirs: note.content)
+    if merged.clean {
+      setContent(id, merged.text)
+      return merged.text
+    }
+    create(folder: note.folder, title: note.title + " (conflict)", content: note.content)
+    setContent(id, content)
+    return content
   }
 
   /// The note isn't open any more: one without a title gets it from its first

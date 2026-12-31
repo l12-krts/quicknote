@@ -149,6 +149,8 @@ public final class SyncManager {
 
   /// Before the app goes to the background: send what's not sent yet.
   public func finish() async {
+    // Woken in the background, it may only just have started.
+    await restarting?.value
     for runner in runners.values { await runner.finish() }
   }
 

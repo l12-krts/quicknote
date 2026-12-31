@@ -38,7 +38,7 @@ private struct PlainRowsOrCards: View {
       ScrollView(.horizontal) {
         HStack(alignment: .top, spacing: 14) {
           // As wide as the cards of the list below, which stand in two columns.
-          ForEach(notes) { note in
+          ForEach(NoteGroups.sorted(notes, by: app.preferences.list)) { note in
             NoteCard(note: note, source: "\(scope)/\(note.id)").containerRelativeFrame(.horizontal) { width, _ in max(0, (width - 46) / 2) }
           }
         }
@@ -206,6 +206,9 @@ struct TaskRow: View {
           // The tick is seen before the row goes.
           try? await Task.sleep(for: .milliseconds(450))
           app.setTask(entry, done: true)
+          // Still here: the note says something else by now.
+          try? await Task.sleep(for: .seconds(2))
+          isDone = false
         }
       } label: {
         Image(systemName: isDone ? "checkmark.circle.fill" : "circle")

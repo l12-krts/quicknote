@@ -45,6 +45,47 @@ final class Scratch {
     #expect(scratch.read("Work/Deep/Other.md") == "No header")
   }
 
+  @Test func anEditorBehindTheNoteTakesNothingBack() async throws {
+    let start = "one\ntwo\nthree\n"
+    scratch.write("A.md", start)
+    await store.load()
+    let id = try #require(store.note(at: "A.md")?.id)
+
+    // A sync added a line; the editor hasn't seen it when the next key comes.
+    store.setContent(id, "one\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.edit(id, from: start, to: "one, typed\ntwo\nthree\n") == "one, typed\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.note(id)?.content == "one, typed\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.list.count == 1)
+
+    // In step: just the new text.
+    let now = try #require(store.note(id)?.content)
+    #expect(store.edit(id, from: now, to: "all new") == "all new")
+
+    // The same words changed twice: both texts stay.
+    store.setContent(id, "all blue")
+    #expect(store.edit(id, from: "all new", to: "all green") == "all green")
+    #expect(store.note(id)?.content == "all green")
+    #expect(store.note(at: "A (conflict).md")?.content == "all blue")
+  }
+
+  @Test func aClosedStoreWritesNothing() async throws {
+    scratch.write("A.md", "text")
+    await store.load()
+    let id = try #require(store.note(at: "A.md")?.id)
+    store.setContent(id, "unsaved")
+    store.close()
+    try FileManager.default.removeItem(at: scratch.url)
+    store.setContent(id, "later")
+    await store.flush()
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(!FileManager.default.fileExists(atPath: scratch.url.path))
+  }
+
+  @Test func typedFolders() {
+    #expect(VaultPath.safeFolder(" /Work: notes//Daily/ ") == "Work notes/Daily")
+    #expect(VaultPath.safeFolder("../..") == "")
+  }
+
   @Test func draftsBecomeNotes() async throws {
     await store.load()
     let draft = store.draft(in: "Ideas")

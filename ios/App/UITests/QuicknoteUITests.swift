@@ -105,6 +105,44 @@ final class QuicknoteUITests: XCTestCase {
     shoot("09 Math, graph and spoiler")
   }
 
+  /// What stands under a table stays there while the table is written in.
+  func testBlocksKeepTheirRoom() {
+    launch()
+    let budget = note("Budget")
+    app.swipeUp(velocity: .slow)
+    settle()
+    if !budget.exists || !budget.isHittable { app.swipeDown(velocity: .slow) }
+    budget.tap()
+    wait(text)
+    settle(1.5)
+    let pie = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pie chart'")).firstMatch
+    wait(pie)
+    func gap() -> CGFloat { pie.frame.minY - element("cell-A5").frame.maxY }
+    let before = gap()
+    XCTAssertGreaterThan(before, 0)
+    element("cell-B2").tap()
+    let field = element("cell-field")
+    wait(field)
+    field.typeText("5")
+    settle(1.2)
+    print("ROOM before \(before), while editing \(gap())")
+    XCTAssertEqual(gap(), before, accuracy: 1, "The table lost its room while it was edited")
+    shoot("07b Under a table, editing")
+    // A pause after a space doesn’t take the space.
+    element("cell-A3").tap()
+    settle(0.5)
+    field.typeText(" and")
+    field.typeText(" ")
+    settle(1.2)
+    field.typeText("drink")
+    settle(1.2)
+    XCTAssert((text.value as? String ?? "").contains("| Food and drink |"), text.value as? String ?? "")
+    element("done").tap()
+    settle(1.2)
+    XCTAssertEqual(gap(), before, accuracy: 1, "The table lost its room after it was edited")
+    shoot("07c Under a table, edited")
+  }
+
   func testWriting() {
     launch()
     element("newNote").tap()

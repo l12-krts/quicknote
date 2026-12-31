@@ -125,7 +125,7 @@ final class GraphMap {
     var speed = CGVector.zero
   }
 
-  struct Edge {
+  struct Edge: Hashable {
     var a: Int
     var b: Int
   }
@@ -165,21 +165,23 @@ final class GraphMap {
       made.append(Node(id: note.id, title: note.title, at: before[note.id]?.at ?? CGPoint(x: cos(turn) * reach, y: sin(turn) * reach)))
     }
     var seen: Set<[Int]> = []
-    var joined: [Edge] = []
+    var joined: Set<Edge> = []
     for (from, targets) in links {
       guard let a = index[from] else { continue }
       for target in targets {
         guard let b = index[target], a != b, seen.insert([min(a, b), max(a, b)]).inserted else { continue }
-        joined.append(Edge(a: a, b: b))
+        joined.insert(Edge(a: min(a, b), b: max(a, b)))
         made[a].links += 1
         made[b].links += 1
       }
     }
-    if made.map(\.id) == nodes.map(\.id), joined.count == edges.count {
+    if made.map(\.id) == nodes.map(\.id), joined == Set(edges) {
       for number in made.indices { nodes[number].title = made[number].title }
       return
     }
-    (nodes, edges) = (made, joined)
+    // The numbers mean other notes now.
+    held = nil
+    (nodes, edges) = (made, Array(joined))
     warm(before.isEmpty ? 1 : 0.4)
     if UIAccessibility.isReduceMotionEnabled {
       while heat > 0.01 { move() }

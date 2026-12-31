@@ -55,12 +55,14 @@ extension AppModel {
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
   }
 
+  private var dailyFolder: String { VaultPath.safeFolder(preferences.dailyFolder) }
+
   func dailyNote(on date: Date = Date()) -> Note? {
-    store?.note(at: VaultPath.note(folder: preferences.dailyFolder, title: Self.day(date)))
+    store?.note(at: VaultPath.note(folder: dailyFolder, title: Self.day(date)))
   }
 
   func makeDailyNote(on date: Date = Date()) -> Note? {
-    dailyNote(on: date) ?? store?.create(folder: preferences.dailyFolder, title: Self.day(date))
+    dailyNote(on: date) ?? store?.create(folder: dailyFolder, title: Self.day(date))
   }
 
   func openDailyNote(on date: Date = Date(), from source: String? = nil) {
@@ -90,6 +92,7 @@ extension AppModel {
     guard let store else { return }
     attempt { [self] in
       let deleted = try await store.deleteFolder(folder)
+      path.removeAll { if case .folder(let open) = $0 { open == folder || VaultPath.isInside(open, folder: folder) } else { false } }
       show("“\(deleted.title)” deleted", icon: "trash", action: "Undo") { [weak self] in
         self?.attempt { try await store.restore(deleted) }
       }
