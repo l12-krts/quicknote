@@ -243,6 +243,80 @@ export function merge3(base, ours, theirs) {
   return result;
 }
 
+// ---- Settling what a line merge can't ------------------------------------------------
+
+// Words, single spaces and signs. Scripts written without spaces go by
+// character: a sentence there would otherwise be one word.
+const UNSPACED = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
+const TOKEN = new RegExp(`[${UNSPACED}]\\p{M}*|(?:(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}_])+|[^]`, 'gu');
+const IS_WORD = /[\p{L}\p{N}]/u;
+const MAX_WORD_MERGE = 20000;
+
+// How much of the base's words a side's edit left alone, 0 to 1.
+function keptWords(base, side) {
+  const intern = interner();
+  const isWord = base.map((token) => IS_WORD.test(token));
+  const total = isWord.filter(Boolean).length;
+  if (!total) return 0;
+  let gone = 0;
+  for (const hunk of diffIds(intern(base), intern(side))) for (let i = hunk.aStart; i < hunk.aEnd; i += 1) if (isWord[i]) gone += 1;
+  return 1 - gone / total;
+}
+
+// Two edits of the same lines that touch different words of them: both
+// applied. null when they touch the same words, or when a side rewrote most
+// of the text (matching what little is left would shuffle two sentences).
+function mergeWords(base, ours, theirs) {
+  const texts = [base, ours, theirs].map((lines) => lines.join(''));
+  if (texts.some((text) => !text.trim() || text.length > MAX_WORD_MERGE)) return null;
+  const [b, o, t] = texts.map((text) => text.match(TOKEN) || []);
+  if (keptWords(b, o) < 0.5 || keptWords(b, t) < 0.5) return null;
+  const result = mergeLines(b, o, t);
+  return result.clean ? result.text : null;
+}
+
+const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?/;
+
+// Both sides added lines at the same place (two devices appending to a list
+// or a log): both stay, the other side's first since it was there first.
+// null when one looks like an unfinished copy of the other.
+function keepBothAdded(ours, theirs) {
+  const o = (ours[0] || '').replace(LIST_MARK, '').trim();
+  const t = (theirs[0] || '').replace(LIST_MARK, '').trim();
+  if (o && t && (o.startsWith(t) || t.startsWith(o))) return null;
+  return [...withBreak(theirs), ...withBreak(ours)].join('');
+}
+
+// merge3, going further before it calls something a conflict: edits to
+// different words of the same lines are both applied, and lines both sides
+// added at the same place are both kept. A text without a final newline
+// merges as if it had one. When a real conflict is left, the result is
+// merge3's own.
+export function mergeText(base, ours, theirs) {
+  const plain = merge3(base, ours, theirs);
+  const b = String(base ?? '');
+  const o = String(ours ?? '');
+  const t = String(theirs ?? '');
+  if (plain.clean || !b || !o || !t) return plain;
+  const ends = [b, o, t].map((text) => text.endsWith('\n'));
+  const lf = (text, ended) => text.replace(/\r\n/g, '\n') + (ended ? '' : '\n');
+  const lines = mergeLines(splitLines(lf(b, ends[0])), splitLines(lf(o, ends[1])), splitLines(lf(t, ends[2])));
+  let text = '';
+  for (const region of lines.regions) {
+    if (region.kind !== 'conflict') {
+      text += region.lines.join('');
+      continue;
+    }
+    const settled = region.base.length ? mergeWords(region.base, region.ours, region.theirs) : keepBothAdded(region.ours, region.theirs);
+    if (settled === null) return plain;
+    text += settled;
+  }
+  // The final newline comes from the side that changed it.
+  if (!(ends[1] !== ends[0] ? ends[1] : ends[2])) text = text.replace(/\n$/, '');
+  if (usesCrlf(o)) text = text.replace(/\n/g, '\r\n');
+  return { clean: true, conflicts: 0, text, regions: lines.regions };
+}
+
 // Does a text still contain conflict markers (an "edit merged" left half done)?
 export function hasConflictMarkers(text) {
   const lines = String(text ?? '').split(/\r?\n/);
@@ -269,4 +343,21 @@ export function textChange(a, b) {
     endB += 1;
   }
   return { from, to: endA, insert: b.slice(from, endB) };
+}
+
+// `a` → `b` as separate small edits, in order, each like textChange's, so an
+// editor's caret between two of them stays with its text.
+export function textChanges(a, b) {
+  const from = splitLines(a);
+  const to = splitLines(b);
+  const changes = [];
+  let line = 0;
+  let at = 0;
+  for (const hunk of diffLines(from, to)) {
+    while (line < hunk.aStart) at += from[line++].length;
+    const old = from.slice(hunk.aStart, hunk.aEnd).join('');
+    const change = textChange(old, to.slice(hunk.bStart, hunk.bEnd).join(''));
+    changes.push({ from: at + change.from, to: at + change.to, insert: change.insert });
+  }
+  return changes;
 }

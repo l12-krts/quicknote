@@ -2,9 +2,9 @@
 // the same contract the app's backend gives the engine (src/lib/sync/
 // vaultIO.js), with the same rules as src-tauri: writes replace atomically
 // and only if the file still holds what the caller expects, deletes go to
-// the vault's .trash.
+// the vault's .trash, and folders left empty by a delete or move go.
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -39,6 +39,17 @@ export function fsVault(root) {
     return out;
   }
 
+  // The folders above `path` that hold nothing any more.
+  async function prune(path) {
+    for (let folder = dirname(path); folder !== '.'; folder = dirname(folder)) {
+      try {
+        await rmdir(abs(folder));
+      } catch {
+        return;
+      }
+    }
+  }
+
   return {
     root,
     list: () => walk(root, '', []),
@@ -60,6 +71,7 @@ export function fsVault(root) {
       const target = join(root, '.trash', `${Date.now()}-${trashCounter}`, ...path.split('/'));
       await mkdir(dirname(target), { recursive: true });
       await rename(file, target);
+      await prune(path);
       return { ok: true };
     },
     async move(from, to, expect) {
@@ -68,6 +80,7 @@ export function fsVault(root) {
       if ((await current(source)) !== expect || (await current(target)) !== null) return { ok: false };
       await mkdir(dirname(target), { recursive: true });
       await rename(source, target);
+      await prune(from);
       return { ok: true };
     },
     // Test helpers.

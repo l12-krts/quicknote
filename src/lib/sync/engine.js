@@ -22,21 +22,42 @@
 //     chooses, and the file isn't pushed meanwhile.
 //   - Content the server sends is checked against its hash, and paths
 //     against the same rules the server applies (paths.js).
-import { merge3 } from '../merge3.js';
+//   - What was sent is remembered until the server's answer is known. When
+//     the answer got lost, the version found there later is recognized as
+//     this device's own, never merged as if someone else had written it.
+//   - Most of the vault gone at once is more likely a folder that isn't
+//     there (a drive not mounted) than a wish: those deletes are held until
+//     the user confirms them (`held`, settleDeletes()).
+import { mergeText } from '../merge3.js';
 import { encodeNoteFile, newNoteId, parseNoteFile } from '../noteFile.js';
 import { contentOf, idsNeeded, planSync } from './planner.js';
 import { mergeNoteText, noteIdOf } from './noteMerge.js';
-import { conflictName, freeName, isExcluded, isNote, pathProblem, syncKey } from './paths.js';
+import { conflictName, freeName, isExcluded, isNote, pathProblem, respelled, syncKey } from './paths.js';
 import { decodeUtf8, sha256Hex, utf8 } from './hash.js';
 import { SyncError } from './client.js';
 
 const MAX_ROUNDS = 5;
 const PARALLEL = 4;
+// Deletes held for the user: at least this many, and over half of what syncs.
+const HELD_DELETES = 5;
+// A file changed this recently is hashed again next time: another change
+// could still leave it with the same time and size.
+const RACY_MS = 2000;
+const PROGRESS_FROM = 20;
+const MAX_SENT = 8;
+const MAX_EPOCHS = 20;
 export const STATE_VERSION = 1;
 
-export function emptyState() {
-  return { version: STATE_VERSION, cursor: 0, remote: {}, base: {}, cache: {}, conflicts: {} };
+// `vault`: the server vault this was agreed with. `cursor`, `epoch`: how much
+// of its history this device has seen; `epochs`: how much of it under earlier
+// epochs, [{ epoch, cursor }]. `sent`: per file, the hashes of the
+// latest uploads whose answer isn't known.
+export function emptyState(vault = null) {
+  return { version: STATE_VERSION, vault, cursor: 0, epoch: null, epochs: [], remote: {}, base: {}, cache: {}, conflicts: {}, sent: {} };
 }
+
+const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
+const folderOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 // Run `work` over `items`, `limit` at a time. The first failure stops new
 // work from starting; it's thrown once the work under way has finished.
@@ -59,8 +80,9 @@ async function pool(items, limit, work) {
 }
 
 export class SyncEngine {
-  // device: { id, name }; maxFileSize: bytes (from the server's info).
-  constructor({ api, io, store, device, maxFileSize = 100 * 1024 * 1024, now = () => new Date(), onConflict = null }) {
+  // device: { id, name }; vault: the server vault's id; maxFileSize: bytes
+  // (from the server's info); onProgress: ({ done, total } or null).
+  constructor({ api, io, store, device, vault = null, maxFileSize = 100 * 1024 * 1024, now = () => new Date(), onConflict = null, onProgress = null }) {
     this.api = api;
     this.io = io;
     this.store = store;
@@ -68,21 +90,47 @@ export class SyncEngine {
     this.maxFileSize = maxFileSize;
     this.now = now;
     this.onConflict = onConflict;
+    this.onProgress = onProgress;
+    this.vault = vault;
     this.state = null;
     this.running = null;
+    this.queue = Promise.resolve();
+    // Deletes waiting for the user: { keys, count, total } or null.
+    this.held = null;
+    this.approved = new Set();
     this.again = false;
     this.report = { skipped: [], errors: [] };
   }
 
-  async loadState() {
-    if (!this.state) {
-      const saved = await this.store.load();
-      this.state = saved?.version === STATE_VERSION ? { ...emptyState(), ...saved } : emptyState();
-    }
-    return this.state;
+  // What was agreed so far. State that can't be read as JSON, or was agreed
+  // with another server vault, is worth nothing: start from a union.
+  loadState() {
+    this.loading ||= (async () => {
+      let saved = null;
+      try {
+        saved = await this.store.load();
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      const usable = saved?.version === STATE_VERSION && (!saved.vault || !this.vault || saved.vault === this.vault);
+      this.state = { ...emptyState(this.vault), ...(usable ? saved : {}), vault: this.vault };
+      return this.state;
+    })().catch((error) => {
+      this.loading = null;
+      throw error;
+    });
+    return this.loading;
+  }
+
+  // Cycles and the user's decisions change the state one at a time.
+  serial(work) {
+    const run = this.queue.then(work);
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   saveState() {
+    this.dirty = false;
     return this.store.save(this.state);
   }
 
@@ -99,14 +147,15 @@ export class SyncEngine {
     this.running = (async () => {
       try {
         // The report of every cycle run, together.
-        const report = { changed: [], skipped: [], errors: [], deferred: false };
+        const report = { changed: [], skipped: [], errors: [], deferred: false, held: null };
         do {
           this.again = false;
-          const result = await this.cycle();
+          const result = await this.serial(() => this.cycle());
           report.changed.push(...result.changed);
           report.skipped = result.skipped;
           report.errors = result.errors;
           report.deferred = result.deferred;
+          report.held = result.held;
         } while (this.again);
         return report;
       } finally {
@@ -116,12 +165,37 @@ export class SyncEngine {
     return this.running;
   }
 
-  // Resolves once the server has changes past what this device has seen
-  // (true) or the wait ran out (false). Throws on network errors.
-  async waitForChanges(signal) {
+  // Resolves once the server has changes this device didn't make or hasn't
+  // seen (true) or the wait ran out (false). Throws on network errors.
+  async waitForChanges(signal, wait = 25) {
     const state = await this.loadState();
-    const page = await this.api.changes(state.cursor, { wait: 25, signal });
-    return page.reset || page.changes.length > 0;
+    const { cursor } = state;
+    const page = await this.api.changes(cursor, { epoch: state.epoch, wait, signal });
+    if (page.reset || page.more) return true;
+    const news = page.changes.some((record) => typeof record?.path === 'string' && this.syncs(record) && state.remote[syncKey(record.path)]?.rev !== record.rev);
+    // Only this device's own writes coming back: nothing to do for them.
+    if (!news && state.cursor === cursor) this.seen(state, page);
+    return news;
+  }
+
+  seen(state, page) {
+    if (state.cursor === page.seq && state.epoch === (page.epoch ?? null)) return;
+    const epoch = page.epoch ?? null;
+    if (state.epoch && state.epoch !== epoch) state.epochs = [...state.epochs, { epoch: state.epoch, cursor: state.cursor }].slice(-MAX_EPOCHS);
+    state.cursor = page.seq;
+    state.epoch = epoch;
+    this.dirty = true;
+  }
+
+  // The server doesn't know the epoch this device was in (it began after the
+  // backup was made): an earlier one may still tell what both share.
+  async commonHistory(state) {
+    for (const { epoch, cursor } of [...state.epochs].reverse()) {
+      const page = await this.api.changes(cursor, { epoch });
+      if (!page.reset) return cursor;
+      if (page.common) return page.common;
+    }
+    return 0;
   }
 
   async cycle() {
@@ -130,47 +204,159 @@ export class SyncEngine {
     this.blobs = new Map();
     this.changed = new Set();
     this.deferred = false;
-    for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      await this.pull(state);
-      const { local, skip } = await this.scan(state);
-      const input = { base: state.base, remote: state.remote, local, conflicts: state.conflicts, skip };
-      const need = idsNeeded(input);
-      if (need) input.ids = await this.gatherIds(need, local, state);
-      const actions = planSync(input);
-      if (!actions.length) break;
-      this.retry = false;
-      this.local = local;
-      try {
-        await pool(actions, PARALLEL, (action) => this.run(action, state));
-      } finally {
-        await this.saveState();
+    this.held = null;
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round += 1) {
+        this.report = { skipped: [], errors: [] };
+        await this.pull(state);
+        const { local, skip } = await this.scan(state);
+        const input = { base: state.base, remote: state.remote, local, conflicts: state.conflicts, skip };
+        const need = idsNeeded(input);
+        if (need) input.ids = await this.gatherIds(need, local, state);
+        const actions = this.holdDeletes(planSync(input), state, local);
+        if (!actions.length) break;
+        this.retry = false;
+        this.local = local;
+        this.stored = new Set(Object.values(state.remote).map(contentOf));
+        await this.announce(actions, state);
+        await this.perform(actions, state);
+        if (!this.retry) break;
+        // Still not settled: soon again, rather than calling it synced.
+        if (round === MAX_ROUNDS - 1) this.deferred = true;
       }
-      if (!this.retry) break;
+    } finally {
+      this.blobs = null;
+      this.onProgress?.(null);
+      if (this.dirty) await this.saveState();
     }
-    this.blobs = null;
-    return { changed: [...this.changed], skipped: this.report.skipped, errors: this.report.errors, deferred: this.deferred };
+    return { changed: [...this.changed], skipped: this.report.skipped, errors: this.report.errors, deferred: this.deferred, held: this.held };
+  }
+
+  // Remember what's about to be uploaded, on disk: should the app be closed
+  // or the connection drop before the answer, it's known next time.
+  async announce(actions, state) {
+    let any = false;
+    for (const action of actions) {
+      if (action.type !== 'upload' && action.type !== 'move-remote') continue;
+      this.remember(state, action.to ?? action.key, action.hash);
+      any = true;
+    }
+    this.dirty = true;
+    if (any) await this.saveState();
+  }
+
+  remember(state, key, hash) {
+    state.sent[key] = [...(state.sent[key] || []).filter((other) => other !== hash), hash].slice(-MAX_SENT);
+    this.dirty = true;
+  }
+
+  // Deletes go last: when the connection drops halfway, a file may be there
+  // twice for a while, never not at all.
+  async perform(actions, state) {
+    const last = (action) => action.type === 'delete-local' || action.type === 'delete-remote';
+    const total = actions.length;
+    let done = 0;
+    const progress = () => {
+      if (total >= PROGRESS_FROM) this.onProgress?.({ done, total });
+    };
+    progress();
+    for (const phase of [actions.filter((action) => !last(action)), actions.filter(last)]) {
+      await pool(phase, PARALLEL, async (action) => {
+        await this.run(action, state);
+        done += 1;
+        progress();
+      });
+    }
+  }
+
+  // Leave out the deletes to hold, and note them in `held`. With no file
+  // left here at all, nothing is done meanwhile: the folder may not be the
+  // vault (a mount point without its drive).
+  holdDeletes(actions, state, local) {
+    this.held = null;
+    const deletes = actions.filter((action) => action.type === 'delete-remote' && !this.approved.has(action.key));
+    const total = Object.values(state.base).filter((entry) => entry.hash).length;
+    const empty = !Object.keys(local).length;
+    if (!(empty ? deletes.length > 1 : deletes.length >= HELD_DELETES && deletes.length > total / 2)) return actions;
+    this.held = { keys: deletes.map((action) => action.key), count: deletes.length, total };
+    return empty ? [] : actions.filter((action) => !deletes.includes(action));
+  }
+
+  // The user's answer about the deletes held: 'delete' them on every device,
+  // or 'restore' the files here. Takes effect with the next sync.
+  settleDeletes(choice) {
+    return this.serial(async () => {
+      const state = await this.loadState();
+      const keys = this.held?.keys || [];
+      this.held = null;
+      if (choice === 'delete') {
+        keys.forEach((key) => this.approved.add(key));
+        return;
+      }
+      // Nothing agreed about them: files only the server has.
+      for (const key of keys) delete state.base[key];
+      await this.saveState();
+    });
   }
 
   // ---- Pull ------------------------------------------------------------------------
 
+  // Is this a record of a file this device may hold?
+  syncs(record) {
+    if (pathProblem(record.path) || isExcluded(record.path)) return false;
+    return record.deleted || /^[0-9a-f]{64}$/.test(record.hash || '');
+  }
+
   async pull(state) {
+    // After a reset the records are gathered aside, and take over once all
+    // are here: stopped halfway, the next pull is told to reset again.
+    let fresh = null;
+    let common = 0;
+    let { cursor, epoch } = state;
     for (;;) {
-      const page = await this.api.changes(state.cursor);
+      const page = await this.api.changes(cursor, { epoch });
       if (page.reset) {
-        // The server's copy started over (restored, or wiped): what was
-        // agreed with it means nothing now. Start from a union, like a
-        // first sync: nothing is deleted on either side.
-        state.remote = {};
-        state.base = {};
-        state.cursor = 0;
+        fresh = {};
+        common = page.common || (await this.commonHistory(state));
       }
       for (const record of page.changes || []) {
-        if (typeof record?.path !== 'string' || pathProblem(record.path) || isExcluded(record.path)) continue;
-        if (!record.deleted && !/^[0-9a-f]{64}$/.test(record.hash || '')) continue;
-        state.remote[syncKey(record.path)] = record;
+        if (typeof record?.path !== 'string' || !this.syncs(record)) continue;
+        const key = syncKey(record.path);
+        if (fresh) fresh[key] = record;
+        else this.learn(state, key, record);
       }
-      state.cursor = page.seq;
+      cursor = page.seq;
+      epoch = page.epoch ?? null;
+      if (!fresh) this.seen(state, page);
       if (!page.more) break;
+    }
+    if (!fresh) return;
+    this.rebase(state, fresh, common);
+    state.epochs = state.epochs.filter((past) => past.cursor <= common);
+    state.cursor = cursor;
+    state.epoch = epoch;
+    this.dirty = true;
+  }
+
+  learn(state, key, record) {
+    state.remote[key] = record;
+    this.dirty = true;
+    // An upload that did arrive, though its answer never came back.
+    const hash = contentOf(record);
+    if (hash && state.sent[key]?.includes(hash) && !state.conflicts[key]) this.agree(state, key, record.path, hash, record.rev);
+  }
+
+  // The server went back in time (restored from a backup, or wiped): its
+  // history and the one this device knows agree up to `common`. What was
+  // agreed since is this device's news now, to be sent again; where another
+  // device wrote something else meanwhile, nothing is agreed.
+  rebase(state, records, common) {
+    state.remote = records;
+    for (const [key, base] of Object.entries(state.base)) {
+      if (base.rev <= common) continue;
+      const record = records[key];
+      if (record && (record.rev <= common || contentOf(record) === base.hash)) state.base[key] = { ...base, hash: contentOf(record), rev: record.rev };
+      else delete state.base[key];
     }
   }
 
@@ -182,9 +368,20 @@ export class SyncEngine {
     const skip = new Set();
     const toHash = [];
     const seen = new Set();
+    const unreadable = [];
+    // Folder key → how it's spelled here.
+    this.folders = new Map();
     for (const entry of entries) {
-      if (entry.dir || isExcluded(entry.path)) continue;
       const key = syncKey(entry.path);
+      if (entry.unreadable && !isExcluded(entry.path)) {
+        // Not to be taken for deleted.
+        this.report.skipped.push({ path: entry.path, reason: 'can’t be read' });
+        if (entry.dir) unreadable.push(key && `${key}/`);
+        else skip.add(key);
+        continue;
+      }
+      if (entry.dir && !this.folders.has(key)) this.folders.set(key, entry.path);
+      if (entry.dir || isExcluded(entry.path)) continue;
       const problem = pathProblem(entry.path);
       if (problem) {
         this.report.skipped.push({ path: entry.path, reason: problem });
@@ -209,6 +406,10 @@ export class SyncEngine {
         toHash.push(entry);
       }
     }
+    if (unreadable.length) {
+      for (const key of [...Object.keys(state.base), ...Object.keys(state.remote)]) if (unreadable.some((prefix) => key.startsWith(prefix))) skip.add(key);
+    }
+    const started = Date.now();
     const hashes = await this.hashFiles(toHash.map((entry) => entry.path));
     for (const entry of toHash) {
       const key = syncKey(entry.path);
@@ -217,12 +418,27 @@ export class SyncEngine {
         // Unreadable right now (locked, just deleted): leave it for later
         // rather than take it for deleted.
         skip.add(key);
+        this.deferred = true;
         continue;
       }
       local[key] = { path: entry.path, hash, size: entry.size, mtime: entry.mtime };
+      this.dirty = true;
     }
-    state.cache = Object.fromEntries(Object.entries(local).map(([key, file]) => [key, { path: file.path, size: file.size, mtime: file.mtime, hash: file.hash }]));
+    state.cache = Object.fromEntries(Object.entries(local)
+      .filter(([, file]) => Math.abs(started - file.mtime) > RACY_MS)
+      .map(([key, file]) => [key, { path: file.path, size: file.size, mtime: file.mtime, hash: file.hash }]));
     return { local, skip };
+  }
+
+  // A path from another device, in this device's spelling of its folders:
+  // "projects" there goes into "Projects" here, not into a second folder.
+  localPath(path) {
+    const parts = path.split('/');
+    for (let n = parts.length - 1; n > 0; n -= 1) {
+      const folder = this.folders?.get(syncKey(parts.slice(0, n).join('/')));
+      if (folder) return [folder, ...parts.slice(n)].join('/');
+    }
+    return path;
   }
 
   async hashFiles(paths) {
@@ -292,7 +508,7 @@ export class SyncEngine {
       if (error instanceof SyncError && error.kind === 'conflict') {
         // Someone else wrote first: take their record and think again.
         const key = syncKey(error.current?.path || action.path);
-        if (error.current) state.remote[key] = error.current;
+        if (error.current) this.learn(state, key, error.current);
         this.retry = true;
         return;
       }
@@ -303,6 +519,25 @@ export class SyncEngine {
 
   agree(state, key, path, hash, rev) {
     state.base[key] = { path, hash, rev };
+    delete state.sent[key];
+    this.dirty = true;
+  }
+
+  // What both versions of a file grew from: the content last agreed on, or
+  // a later upload of this device whose answer got lost, when the server's
+  // version came after it.
+  async ancestor(state, key, path, baseHash) {
+    const sent = state.sent[key];
+    if (!sent?.length || !this.api.versions) return baseHash;
+    let versions;
+    try {
+      versions = await this.api.versions(path, state.base[key]?.rev ?? 0);
+    } catch (error) {
+      // A server from before it kept versions.
+      if (error instanceof SyncError && ['not_found', 'protocol'].includes(error.kind)) return baseHash;
+      throw error;
+    }
+    return versions.reverse().find((version) => sent.includes(version.hash))?.hash ?? baseHash;
   }
 
   // A local write, delete or move was refused: the file changed under us
@@ -322,21 +557,34 @@ export class SyncEngine {
     return true;
   }
 
-  async push(state, key, path, bytes, hash, base) {
+  // Write a file on the server over its rev `base`. With `from` ({ key, path,
+  // rev }) it's a rename: that file goes in the same step.
+  async push(state, key, path, bytes, hash, base, from = null) {
     if (bytes.length > this.maxFileSize) {
       this.report.skipped.push({ path, reason: 'too large for the server' });
       return null;
     }
-    const known = Object.values(state.remote).some((record) => record.hash === hash);
-    let record;
+    this.remember(state, key, hash);
+    const known = this.stored.has(hash);
+    const send = (reuse) => this.api.put(path, base, { bytes, hash, reuse, from });
+    let result;
     try {
-      record = await this.api.put(path, base, { bytes, hash, reuse: known });
+      result = await send(known);
     } catch (error) {
       if (!(known && error instanceof SyncError && error.kind === 'not_found')) throw error;
-      record = await this.api.put(path, base, { bytes, hash });
+      result = await send(false);
     }
+    const { moved, ...record } = result;
     state.remote[key] = record;
-    this.agree(state, key, record.path, hash, record.rev);
+    this.stored.add(hash);
+    this.agree(state, key, path, hash, record.rev);
+    if (moved) {
+      state.remote[from.key] = moved;
+      this.agree(state, from.key, from.path, null, moved.rev);
+    } else if (from) {
+      // A server that doesn't know renames.
+      await this.do_delete_remote({ key: from.key, path: from.path, base: from.rev }, state);
+    }
     return record;
   }
 
@@ -349,8 +597,40 @@ export class SyncEngine {
     await this.push(state, action.key, action.path, file.bytes, file.hash, action.base);
   }
 
+  // Renamed here: the same on the server, as one step.
+  async do_move_remote(action, state) {
+    const { key, to, path } = action;
+    const file = await this.readLocal(path);
+    if (!file) {
+      this.retry = true;
+      return;
+    }
+    await this.push(state, to, path, file.bytes, file.hash, action.base, { key, path: action.from, rev: action.fromRev });
+  }
+
+  // Renamed there: the file here follows.
+  async do_move_local(action, state) {
+    const { key, to, path, record } = action;
+    const target = this.localPath(record.path);
+    if (this.refused(await this.io.move(path, target, action.expect))) return;
+    this.changed.add(path).add(target);
+    this.agree(state, key, path, null, action.fromRev);
+    this.agree(state, to, target, record.hash, record.rev);
+  }
+
+  // Its name got another letter case there.
+  async do_respell_local(action, state) {
+    const { key, path, record } = action;
+    const folder = folderOf(path);
+    const target = folder ? `${folder}/${nameOf(record.path)}` : record.path;
+    if (this.refused(await this.io.move(path, target, action.expect))) return;
+    this.changed.add(path).add(target);
+    this.agree(state, key, target, record.hash, record.rev);
+  }
+
   async do_delete_remote(action, state) {
     const record = await this.api.del(action.path, action.base);
+    this.approved.delete(action.key);
     state.remote[action.key] = record;
     this.agree(state, action.key, record.path, null, record.rev);
   }
@@ -358,7 +638,13 @@ export class SyncEngine {
   async do_download(action, state) {
     const { record } = action;
     const bytes = await this.blob(record.hash);
-    if (await this.writeLocal(action.path, bytes, action.expect)) this.agree(state, action.key, action.path, record.hash, record.rev);
+    // A new file goes where this device spells the folder.
+    const path = action.expect === null ? this.localPath(action.path) : action.path;
+    if (!(await this.writeLocal(path, bytes, action.expect))) return;
+    // Agreed under the name it has here; a respelled one follows next round.
+    const previous = state.base[action.key]?.path;
+    this.agree(state, action.key, path, record.hash, record.rev);
+    if (previous && respelled(path, record.path)) this.retry = true;
   }
 
   async do_delete_local(action, state) {
@@ -392,30 +678,33 @@ export class SyncEngine {
       const b = noteIdOf(theirs);
       if (a && b && a !== b) return this.do_keep_both({ ...action, distinct: true }, state);
     }
-    const base = await this.baseText(action.baseHash);
-    const result = note ? mergeNoteText(base, ours, theirs) : merge3(base, ours, theirs);
+    const baseHash = await this.ancestor(state, key, path, action.baseHash);
+    const base = await this.baseText(baseHash);
+    const result = note ? mergeNoteText(base, ours, theirs) : mergeText(base, ours, theirs);
     if (!result.clean) {
-      this.addConflict(state, key, { path, base: { hash: action.baseHash, text: base }, record, theirs, oursHash: mine.hash });
+      this.addConflict(state, key, { path, base: { hash: baseHash, text: base }, record, theirs, oursHash: mine.hash });
       return;
     }
     await this.applyMerged(state, key, path, result.text, { ours, oursHash: mine.hash, theirs, record });
   }
 
   // Write a clean merge here and on the server, as needed.
-  async applyMerged(state, key, path, merged, { ours, oursHash, theirs, record, remoteBase = record.rev, expect = oursHash }) {
+  async applyMerged(state, key, path, merged, { ours, oursHash, theirs, record }) {
     if (merged === theirs) {
-      if (merged !== ours && !(await this.writeLocal(path, utf8(merged), expect))) return false;
+      if (merged !== ours && !(await this.writeLocal(path, utf8(merged), oursHash))) return false;
       this.agree(state, key, path, record.hash, record.rev);
       return true;
     }
     const bytes = utf8(merged);
     const hash = await sha256Hex(bytes);
-    if (merged !== ours && !(await this.writeLocal(path, bytes, expect))) return false;
-    await this.push(state, key, path, bytes, hash, remoteBase);
+    if (merged !== ours && !(await this.writeLocal(path, bytes, oursHash))) return false;
+    await this.push(state, key, path, bytes, hash, record.rev);
     return true;
   }
 
   addConflict(state, key, { path, base, record, theirs, oursHash }) {
+    delete state.sent[key];
+    this.dirty = true;
     state.conflicts[key] = {
       path,
       at: this.now().toISOString(),
@@ -429,7 +718,7 @@ export class SyncEngine {
   // Both kept: this device's file moves aside, the other one takes its place.
   async do_keep_both(action, state) {
     const { key, path, record } = action;
-    const taken = new Set([...Object.keys(this.local), ...Object.keys(state.remote).filter((k) => contentOf(state.remote[k]))]);
+    const taken = new Set([...Object.keys(this.local).filter((k) => this.local[k]), ...Object.keys(state.remote).filter((k) => contentOf(state.remote[k]))]);
     const target = action.distinct ? freeName(path, taken) : conflictName(path, this.device.name, this.now(), taken);
     const moved = await this.io.move(path, target, action.localHash);
     if (this.refused(moved)) return;
@@ -462,8 +751,46 @@ export class SyncEngine {
     const merged = result.text;
     const bytes = utf8(merged);
     if (merged !== ours && !(await this.writeLocal(path, bytes, mine.hash))) return;
-    await this.push(state, to, path, bytes, await sha256Hex(bytes), action.toRev);
-    await this.do_delete_remote({ key, path: record.path, base: record.rev }, state);
+    await this.push(state, to, path, bytes, await sha256Hex(bytes), action.toRev, { key, path: record.path, rev: record.rev });
+  }
+
+  // Renamed on both devices, to different names: it's one note, so it takes
+  // the name the server has, with the edits of both.
+  async do_rename_both(action, state) {
+    const { key, to, path, record } = action;
+    const mine = await this.readLocal(path, action.localHash);
+    if (!mine) {
+      this.retry = true;
+      return;
+    }
+    const ours = decodeUtf8(mine.bytes);
+    const theirs = decodeUtf8(await this.blob(record.hash));
+    let merged = ours === theirs ? ours : null;
+    let common = null;
+    if (merged === null && ours !== null && theirs !== null) {
+      // The version both grew from: the one with their id.
+      const id = noteIdOf(ours);
+      for (const hash of action.bases) {
+        const base = await this.baseText(hash);
+        if (noteIdOf(base) !== id) continue;
+        const result = mergeNoteText(base, ours, theirs);
+        if (result.clean) merged = result.text;
+        common = hash;
+        break;
+      }
+    }
+    if (merged === null) {
+      // Can't be merged: both stay.
+      await this.do_download({ key: to, path: record.path, record, expect: null }, state);
+      await this.do_upload({ key, path, base: state.remote[key]?.rev ?? 0 }, state);
+      return;
+    }
+    const target = this.localPath(record.path);
+    if (this.refused(await this.io.move(path, target, mine.hash))) return;
+    this.changed.add(path).add(target);
+    // As in do_rename_remote.
+    if (common) this.agree(state, to, target, common, 0);
+    await this.applyMerged(state, to, target, merged, { ours, oursHash: mine.hash, theirs, record });
   }
 
   // Renamed on the other device (key → to), edited here: this device's
@@ -484,23 +811,30 @@ export class SyncEngine {
       await this.do_download({ key: to, path: record.path, record, expect: null }, state);
       return;
     }
-    const merged = result.text;
-    const bytes = utf8(merged);
-    if (!(await this.writeLocal(record.path, bytes, null))) return;
-    const removed = await this.io.remove(path, mine.hash);
-    if (!this.refused(removed)) {
-      this.changed.add(path);
-      this.agree(state, key, path, null, action.fromRev);
-    }
-    if (merged === theirs) this.agree(state, to, record.path, record.hash, record.rev);
-    else await this.push(state, to, record.path, bytes, await sha256Hex(bytes), record.rev);
+    const target = this.localPath(record.path);
+    if (this.refused(await this.io.move(path, target, mine.hash))) return;
+    this.changed.add(path).add(target);
+    this.agree(state, key, path, null, action.fromRev);
+    // Agreed so far: what the edit was made on, now at its new name. Should
+    // the rest fail, the next round merges the two again.
+    this.agree(state, to, target, action.baseHash, action.fromRev);
+    await this.applyMerged(state, to, target, result.text, { ours, oursHash: mine.hash, theirs, record });
   }
 
   // The other device changed a conflicted file again: try the merge anew.
   async do_conflict_update(action, state) {
     const { key, record } = action;
-    const conflict = state.conflicts[key];
+    let conflict = state.conflicts[key];
     const hash = contentOf(record);
+    // The other version came from another app on this device, never from the
+    // server (or the server lost it): it's kept as a copy before the
+    // conflict goes or the server's version takes its place.
+    if ((conflict.theirs.local || !record) && conflict.theirs.hash !== hash && !conflict.copied) {
+      await this.keepCopy(conflict.path, conflict.theirs.text);
+      conflict = { ...conflict, copied: true };
+      state.conflicts[key] = conflict;
+      this.dirty = true;
+    }
     if (!hash) {
       // Deleted there: this device's version wins (an edit beats a delete).
       delete state.conflicts[key];
@@ -511,18 +845,15 @@ export class SyncEngine {
     const mine = await this.readLocal(conflict.path);
     const ours = mine ? decodeUtf8(mine.bytes) : null;
     if (theirs !== null && ours !== null) {
-      const result = isNote(conflict.path) ? mergeNoteText(conflict.base.text, ours, theirs) : merge3(conflict.base.text, ours, theirs);
+      const result = isNote(conflict.path) ? mergeNoteText(conflict.base.text, ours, theirs) : mergeText(conflict.base.text, ours, theirs);
       if (result.clean) {
-        delete state.conflicts[key];
-        await this.applyMerged(state, key, conflict.path, result.text, { ours, oursHash: mine.hash, theirs, record });
+        if (await this.applyMerged(state, key, conflict.path, result.text, { ours, oursHash: mine.hash, theirs, record })) delete state.conflicts[key];
         return;
       }
     }
-    // The other version came from another app on this device, never from
-    // the server: it's kept as a copy before the server's takes its place.
-    if (conflict.theirs.local) await this.keepCopy(conflict.path, conflict.theirs.text);
     state.conflicts[key] = {
       ...conflict,
+      copied: false,
       theirs: { hash, rev: record.rev, text: theirs ?? '', device: record.device, deviceName: record.deviceName, updated: record.updated }
     };
     this.onConflict?.(key, state.conflicts[key]);
@@ -543,7 +874,9 @@ export class SyncEngine {
       const { meta, content, hasHeader } = parseNoteFile(copy);
       if (hasHeader) copy = encodeNoteFile({ ...meta, id: newNoteId() }, content);
     }
-    const result = await this.io.write(target, utf8(copy), null);
+    // `create` where there is one: this may run inside the note store's queue
+    // (registerConflict), which `write` would wait for.
+    const result = await (this.io.create ? this.io.create(target, utf8(copy)) : this.io.write(target, utf8(copy), null));
     if (!result?.ok) throw new Error('Couldn’t save the other version');
     this.changed?.add(target);
     return target;
@@ -588,7 +921,11 @@ export class SyncEngine {
   // choice: 'ours' (keep this device's), 'theirs', 'both' (theirs saved
   // beside as "Title (conflict).md") or 'text' (an edited merge, `text`).
   // The chosen text is written here and pushed over the other device's version.
-  async resolve(key, choice, text = '') {
+  resolve(key, choice, text = '') {
+    return this.serial(() => this.settle(key, choice, text));
+  }
+
+  async settle(key, choice, text) {
     const state = await this.loadState();
     const conflict = state.conflicts[key];
     if (!conflict) return;
@@ -611,6 +948,7 @@ export class SyncEngine {
     else if (remote) state.base[key] = { path, hash: contentOf(remote), rev: remote.rev };
     else delete state.base[key];
     delete state.conflicts[key];
+    delete state.sent[key];
     await this.saveState();
   }
 }

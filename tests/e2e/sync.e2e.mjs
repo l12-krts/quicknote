@@ -106,12 +106,25 @@ async function typeAtStart(page, text) {
   await page.keyboard.type(text);
 }
 
+async function replaceFirstLine(page, text) {
+  await editor(page).click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.type(text);
+}
+
 // A note file as the device's (in-browser) vault holds it.
 const fileText = (page, path) => page.evaluate((file) => {
   const state = JSON.parse(localStorage.getItem('quicknote-mock-backend'));
   const vault = state.registry.vaults.find((item) => item.name === 'Notes');
   return state.files[vault.id][file]?.text ?? null;
 }, path);
+
+const vaultPaths = (page) => page.evaluate(() => {
+  const state = JSON.parse(localStorage.getItem('quicknote-mock-backend'));
+  const vault = state.registry.vaults.find((item) => item.name === 'Notes');
+  return Object.keys(state.files[vault.id]).filter((path) => !path.startsWith('.')).sort();
+});
 
 // Both devices hold the same file (once both have saved and synced).
 async function sameFile(a, b, path) {
@@ -192,9 +205,9 @@ test('two devices set up sync in the interface and stay in step, offline include
   // Overlapping offline edits: a conflict, resolved in the resolver.
   await a.context.setOffline(true);
   await a.page.locator('.sync-indicator[aria-label^="Sync: Offline"]').waitFor({ timeout: SETTLE });
-  await typeAtStart(a.page, 'A says left ');
+  await replaceFirstLine(a.page, 'A says left');
   await openNote(a.page, 'Reading list');
-  await typeAtStart(b.page, 'B says right ');
+  await replaceFirstLine(b.page, 'B says right');
   await onServer('Ideas.md', 'B says right');
   await a.context.setOffline(false);
   await a.page.locator('.sync-indicator-count').waitFor({ timeout: SETTLE });
@@ -221,4 +234,28 @@ test('two devices set up sync in the interface and stay in step, offline include
   assert.match(final, /A says left/);
   assert.match(final, /B says right/);
   assert.doesNotMatch(final, /<<<<<<<|>>>>>>>/);
+
+  // B's vault folder comes up empty (a drive that isn't connected): nothing
+  // is deleted elsewhere, and B is asked what it means.
+  const before = await vaultPaths(a.page);
+  await b.page.goto('about:blank');
+  await b.page.goto(`${vite.url}favicon.ico`);
+  await b.page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('quicknote-mock-backend'));
+    const vault = state.registry.vaults.find((item) => item.name === 'Notes');
+    state.files[vault.id] = {};
+    localStorage.setItem('quicknote-mock-backend', JSON.stringify(state));
+  });
+  await b.page.goto(vite.url);
+  await b.page.locator('.sync-indicator[aria-label*="deletes on hold"]').waitFor({ timeout: SETTLE });
+  assert.deepEqual(await vaultPaths(a.page), before);
+  await b.page.locator('.sync-indicator').click();
+  await b.page.locator('.menu-item', { hasText: 'Review' }).click();
+  await b.page.getByRole('button', { name: 'Delete everywhere' }).waitFor();
+  if (process.env.QN_E2E_SHOTS) await b.page.screenshot({ path: join(process.env.QN_E2E_SHOTS, 'held-deletes.png') });
+  await b.page.getByRole('button', { name: 'Bring them back' }).click();
+  await b.page.locator('.sync-indicator.is-ok').waitFor({ timeout: SETTLE });
+  await b.page.locator('.tree-label', { hasText: 'Ideas' }).waitFor({ timeout: SETTLE });
+  assert.equal(await sameFile(a.page, b.page, 'Ideas.md'), final);
+  assert.deepEqual(await vaultPaths(b.page), before);
 });

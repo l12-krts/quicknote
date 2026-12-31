@@ -1,5 +1,6 @@
 // Modal dialogs: confirm and prompt, promise based.
 //   if (await confirmDialog({ title, message, confirm: 'Delete', danger: true })) …
+//   `alternative` adds a second (dangerous) choice, answered as 'alternative'.
 //   const name = await promptDialog({ title, value, placeholder })
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -81,6 +82,11 @@ function DialogSurface({ dialog, onClose }) {
           <button type="button" className="button" onClick={() => finish(dialog.kind === 'prompt' ? null : false)}>
             {dialog.cancel || 'Cancel'}
           </button>
+          {dialog.alternative && (
+            <button type="button" className="button button-danger" onClick={() => finish('alternative')}>
+              {dialog.alternative}
+            </button>
+          )}
           <button
             ref={confirmRef}
             type="button"

@@ -22,7 +22,8 @@ if (!existsSync(bin)) {
 }
 
 const pattern = e2e ? join(root, 'tests', 'e2e', '*.e2e.mjs') : join(root, 'tests', 'sync', '*.test.mjs');
-const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-timeout=600000', pattern.replace(/\\/g, '/')], {
+// Each file starts a server of its own, so two can run side by side.
+const run = spawnSync(process.execPath, ['--test', '--test-concurrency=2', '--test-timeout=600000', pattern.replace(/\\/g, '/')], {
   stdio: 'inherit',
   env: { ...process.env, QN_SYNC_SERVER_BIN: bin }
 });

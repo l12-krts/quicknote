@@ -72,6 +72,20 @@ fn hash_of(file: &Path) -> Result<Option<String>, String> {
     Ok(Some(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()))
 }
 
+// Remove the folders above `path` that hold nothing any more, as after the
+// last file of a folder was deleted or moved on another device.
+// (remove_dir refuses a folder with anything in it.)
+fn prune_folders(root: &Path, path: &str) {
+    let mut folder = path;
+    while let Some((parent, _)) = folder.rsplit_once('/') {
+        folder = parent;
+        let Ok(dir) = vault::resolve(root, folder) else { return };
+        if fs::remove_dir(dir).is_err() {
+            return;
+        }
+    }
+}
+
 fn expected(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.is_empty())
 }
@@ -150,6 +164,7 @@ pub async fn sync_remove_file(state: State<'_, VaultState>, id: String, path: St
             None => Ok(Done { ok: true, mtime: 0 }),
             Some(hash) if Some(&hash) == expected(expect).as_ref() => {
                 vault::trash_within(&root, &path)?;
+                prune_folders(&root, &path);
                 Ok(Done { ok: true, mtime: 0 })
             }
             Some(_) => Ok(REFUSED),
@@ -159,7 +174,8 @@ pub async fn sync_remove_file(state: State<'_, VaultState>, id: String, path: St
     .map_err(err)?
 }
 
-// Rename a file that still holds `expect` to a free path.
+// Rename a file that still holds `expect` to a free path (or to another
+// letter case of its own).
 #[tauri::command]
 pub async fn sync_move_file(state: State<'_, VaultState>, id: String, from: String, to: String, expect: Option<String>) -> Result<Done, String> {
     let root = vault_root(&state, &id)?;
@@ -167,10 +183,12 @@ pub async fn sync_move_file(state: State<'_, VaultState>, id: String, from: Stri
     let target = synced_file(&root, &to)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = write_lock();
-        if hash_of(&source)? != expected(expect) || target.exists() {
+        let case_only = from.to_lowercase() == to.to_lowercase() && vault::same_file(&source, &target);
+        if hash_of(&source)? != expected(expect) || (target.exists() && !case_only) {
             return Ok(REFUSED);
         }
         vault::move_within(&root, &from, &to)?;
+        prune_folders(&root, &from);
         Ok(Done { ok: true, mtime: 0 })
     })
     .await
@@ -189,7 +207,13 @@ fn state_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub fn sync_state_read(app: AppHandle, name: String) -> Result<Option<String>, String> {
-    Ok(fs::read_to_string(state_file(&app, &name)?).ok())
+    // Only a missing file means there's no state: one that can't be read just
+    // now must not make sync start over.
+    match fs::read(state_file(&app, &name)?) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(err(error)),
+    }
 }
 
 #[tauri::command]
@@ -388,6 +412,19 @@ mod tests {
         assert_eq!(hash_of(&dir.join("missing.md")).unwrap(), None);
         assert!(hash_of(&dir.join("folder")).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn empty_folders_go_up_to_one_in_use() {
+        let root = std::env::temp_dir().join(format!("qn-sync-prune-{}", vault::now_millis()));
+        fs::create_dir_all(root.join("a/b/c")).unwrap();
+        fs::write(root.join("a/keep.md"), b"x").unwrap();
+        prune_folders(&root, "a/b/c/gone.md");
+        assert!(!root.join("a/b").exists() && root.join("a/keep.md").exists());
+        prune_folders(&root, "a/other.md");
+        prune_folders(&root, "top.md");
+        assert!(root.join("a").exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

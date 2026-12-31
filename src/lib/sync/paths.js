@@ -18,6 +18,15 @@ export function syncKey(path) {
   return String(path ?? '').normalize('NFC').toLowerCase();
 }
 
+// Is the file at `a` spelled differently at `b` (the same syncKey)? Only the
+// file's own name counts, not its folders': a file can't be renamed into
+// another spelling of a folder where the system ignores case. A difference
+// in Unicode normalization alone (older macOS) is none.
+export function respelled(a, b) {
+  const name = (path) => path.slice(path.lastIndexOf('/') + 1).normalize('NFC');
+  return name(a) !== name(b);
+}
+
 // Why a path can't be synced, or null if it can.
 export function pathProblem(path) {
   const value = String(path ?? '');

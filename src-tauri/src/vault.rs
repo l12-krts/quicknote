@@ -6,6 +6,7 @@
 // that would leave it (absolute paths, `..`, symlinks pointing outside).
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -46,6 +47,10 @@ pub struct Entry {
     pub(crate) dir: bool,
     pub(crate) size: u64,
     pub(crate) mtime: u64,
+    // It's there, but can't be looked at (no permission, a failing drive):
+    // sync must not take it, or what's in it, for deleted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) unreadable: bool,
 }
 
 #[derive(Serialize)]
@@ -178,6 +183,9 @@ pub(crate) fn rel_string(root: &Path, path: &Path) -> String {
 
 // Replace `path` atomically: write a temp file beside it and rename it over,
 // so a crash mid-write leaves the previous version intact.
+// Replace a file in one step. The content is on the disk before the rename:
+// after a power cut there's the old file or the new one, never an empty one
+// (which sync would pass on as an edit).
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(err)?;
@@ -185,7 +193,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(TMP_SUFFIX);
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, bytes).map_err(err)?;
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(error) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(err(error));
+    }
     if let Err(error) = fs::rename(&tmp, path) {
         // A file locked by another program can refuse the rename; write in place.
         let _ = fs::remove_file(&tmp);
@@ -224,21 +239,38 @@ pub(crate) fn scan_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entr
     if depth > 32 {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
+    let unreadable = |path: &Path, dir: bool| Entry { path: rel_string(root, path), dir, size: 0, mtime: 0, unreadable: true };
+    let Ok(entries) = fs::read_dir(dir) else {
+        out.push(unreadable(dir, true));
+        return;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            // The listing broke off: anything in here may be missing from it.
+            out.push(unreadable(dir, true));
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_skipped(&name) {
             continue;
         }
         // symlink_metadata: a symlinked folder is not followed (it could loop,
         // or lead out of the vault).
-        let Ok(meta) = entry.path().symlink_metadata() else { continue };
         let path = entry.path();
+        let meta = match path.symlink_metadata() {
+            Ok(meta) => meta,
+            // Deleted just now.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                out.push(unreadable(&path, false));
+                continue;
+            }
+        };
         if meta.is_dir() {
-            out.push(Entry { path: rel_string(root, &path), dir: true, size: 0, mtime: mtime_of(&meta) });
+            out.push(Entry { path: rel_string(root, &path), dir: true, size: 0, mtime: mtime_of(&meta), unreadable: false });
             scan_dir(root, &path, depth + 1, out);
         } else if meta.is_file() {
-            out.push(Entry { path: rel_string(root, &path), dir: false, size: meta.len(), mtime: mtime_of(&meta) });
+            out.push(Entry { path: rel_string(root, &path), dir: false, size: meta.len(), mtime: mtime_of(&meta), unreadable: false });
         }
     }
 }
@@ -375,11 +407,13 @@ pub async fn vault_scan(state: State<'_, VaultState>, id: String) -> Result<Vec<
     }
     tauri::async_runtime::spawn_blocking(move || {
         let mut out = Vec::new();
+        // Like a missing folder: no listing at all, rather than an empty one.
+        fs::read_dir(&root).map_err(|error| format!("The vault folder can't be read: {error}"))?;
         scan_dir(&root, &root, 0, &mut out);
-        out
+        Ok(out)
     })
     .await
-    .map_err(err)
+    .map_err(err)?
 }
 
 #[tauri::command]
@@ -461,7 +495,7 @@ pub async fn vault_exists(state: State<'_, VaultState>, id: String, path: String
 // case). Where case counts (Linux) they can be two, and a rename from one to
 // the other would replace it.
 #[cfg(unix)]
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (fs::metadata(a), fs::metadata(b)) {
         (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
@@ -471,7 +505,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 // Windows ignores case (std can't compare file ids there yet).
 #[cfg(not(unix))]
-fn same_file(_: &Path, _: &Path) -> bool {
+pub(crate) fn same_file(_: &Path, _: &Path) -> bool {
     true
 }
 
@@ -514,13 +548,17 @@ pub(crate) fn trash_within(root: &Path, path: &str) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn vault_move(state: State<'_, VaultState>, id: String, from: String, to: String) -> Result<(), String> {
-    move_within(&vault_root(&state, &id)?, &from, &to)
+    let root = vault_root(&state, &id)?;
+    let _guard = crate::sync::write_lock();
+    move_within(&root, &from, &to)
 }
 
 // To the vault's .trash. Returns where it went, for an undo.
 #[tauri::command]
 pub async fn vault_trash(state: State<'_, VaultState>, id: String, path: String) -> Result<String, String> {
-    trash_within(&vault_root(&state, &id)?, &path)
+    let root = vault_root(&state, &id)?;
+    let _guard = crate::sync::write_lock();
+    trash_within(&root, &path)
 }
 
 // Put something from .trash back at `to` (fails if that's taken now).
@@ -532,6 +570,7 @@ pub async fn vault_restore(state: State<'_, VaultState>, id: String, from: Strin
     let root = vault_root(&state, &id)?;
     let source = join_relative(&root, &from)?;
     let target = resolve(&root, &to)?;
+    let _guard = crate::sync::write_lock();
     if target.exists() {
         return Err("Something with that name already exists".to_string());
     }
@@ -702,6 +741,26 @@ mod tests {
         }
         assert!(resolve(&root, "inside/x.md").is_ok());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    // A folder that can't be opened is reported, not left out.
+    #[cfg(unix)]
+    #[test]
+    fn scan_tells_unreadable_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("qn-scan-{}", now_millis()));
+        fs::create_dir_all(root.join("locked")).unwrap();
+        write_atomic(&root.join("locked/x.md"), b"x").unwrap();
+        write_atomic(&root.join("open.md"), b"o").unwrap();
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        let is_root = fs::read_dir(root.join("locked")).is_ok();
+        let mut out = Vec::new();
+        scan_dir(&root, &root, 0, &mut out);
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(out.iter().any(|entry| entry.path == "open.md" && !entry.unreadable));
+        // (Root reads everything.)
+        assert!(is_root || out.iter().any(|entry| entry.path == "locked" && entry.unreadable));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

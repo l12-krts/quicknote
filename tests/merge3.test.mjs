@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diffBlocks, diffLines, hasConflictMarkers, MARKERS, merge3, splitLines, textChange } from '../src/lib/merge3.js';
+import { diffBlocks, diffLines, hasConflictMarkers, MARKERS, merge3, mergeText, splitLines, textChange, textChanges } from '../src/lib/merge3.js';
 
 const lines = (...items) => items.map((item) => `${item}\n`).join('');
 
@@ -213,4 +213,85 @@ test('textChange is the smallest single edit', () => {
   assert.deepEqual(textChange('hello world', 'hello brave world'), { from: 6, to: 6, insert: 'brave ' });
   // Emoji differing in the low surrogate: the whole pair is replaced.
   assert.deepEqual(textChange('a😀b', 'a😁b'), { from: 1, to: 3, insert: '😁' });
+});
+
+test('mergeText: edits to different words of one line are both applied', () => {
+  const base = 'The meeting is on Monday at noon in the small room.';
+  const result = mergeText(base, base.replace('Monday', 'Tuesday'), base.replace('small', 'big'));
+  assert.equal(result.clean, true);
+  assert.equal(result.text, 'The meeting is on Tuesday at noon in the big room.');
+  // In a table row, and without spaces between words.
+  assert.equal(mergeText('| a | b | c |\n', '| a1 | b | c |\n', '| a | b | c3 |\n').text, '| a1 | b | c3 |\n');
+  assert.equal(mergeText('今日は天気がいい', '明日は天気がいい', '今日は天気が悪い').text, '明日は天気が悪い');
+});
+
+test('mergeText: the same words, or a rewritten line, still conflict', () => {
+  const clash = [
+    ['Call Ann on Monday', 'Call Ann on Tuesday', 'Call Ann on Friday'],
+    ['the same line', 'A wrote this', 'the same line!'],
+    ['a b c d', '', 'a b c D'],
+    ['title\n', 'A says left title\n', 'B says right title\n']
+  ];
+  for (const [base, ours, theirs] of clash) {
+    const result = mergeText(base, ours, theirs);
+    assert.equal(result.clean, false, base);
+    assert.deepEqual(result, merge3(base, ours, theirs));
+  }
+});
+
+test('mergeText: lines added at the same place are both kept', () => {
+  assert.equal(mergeText(lines('- a'), lines('- a', '- mine'), lines('- a', '- theirs')).text, lines('- a', '- theirs', '- mine'));
+  // Notes rarely end with a newline.
+  assert.equal(mergeText('- a', '- a\n- mine', '- a\n- theirs').text, '- a\n- theirs\n- mine');
+  assert.equal(mergeText('a\r\nb', 'a\r\nb\r\nx', 'a\r\nb\r\ny').text, 'a\r\nb\r\ny\r\nx');
+  // What both added stays once.
+  assert.equal(mergeText(lines('a'), lines('a', 'both', 'x'), lines('a', 'both', 'y')).text, lines('a', 'both', 'y', 'x'));
+  // Two versions of one unfinished line, and two whole files, aren't that.
+  assert.equal(mergeText(lines('a'), lines('a', 'Hello wor'), lines('a', 'Hello world')).clean, false);
+  assert.equal(mergeText('', 'mine\n', 'theirs\n').clean, false);
+});
+
+test('mergeText never drops a word either side added (random cases)', () => {
+  let seed = 5;
+  const rand = (n) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return (seed >> 8) % n;
+  };
+  let id = 0;
+  let clean = 0;
+  for (let round = 0; round < 1500; round += 1) {
+    const base = Array.from({ length: 1 + rand(5) }, () => Array.from({ length: 1 + rand(6) }, () => `w${(id += 1)}`));
+    const edit = () => {
+      const added = [];
+      const rows = base.map((row) => [...row]);
+      for (let n = 1 + rand(2); n > 0; n -= 1) {
+        const word = `n${(id += 1)}`;
+        added.push(word);
+        if (rand(3) === 0) rows.splice(rand(rows.length + 1), 0, [word]);
+        else {
+          const row = rows[rand(rows.length)];
+          row.splice(rand(row.length + 1), 0, word);
+        }
+      }
+      return { text: rows.map((row) => row.join(' ')).join('\n'), added };
+    };
+    const ours = edit();
+    const theirs = edit();
+    const result = mergeText(base.map((row) => row.join(' ')).join('\n'), ours.text, theirs.text);
+    if (!result.clean) continue;
+    clean += 1;
+    const words = result.text.split(/\s+/);
+    for (const word of [...ours.added, ...theirs.added, ...base.flat()]) assert.equal(words.filter((w) => w === word).length, 1, `${word} in ${result.text}`);
+  }
+  assert.ok(clean > 700, `only ${clean} merged`);
+});
+
+test('textChanges reproduces the target with separate edits', () => {
+  const apply = (a, changes) => [...changes].reverse().reduce((text, { from, to, insert }) => text.slice(0, from) + insert + text.slice(to), a);
+  const a = 'one\ntwo\nthree\nfour\n';
+  const b = 'ONE\ntwo\nthree\nfour!\nfive';
+  assert.equal(apply(a, textChanges(a, b)), b);
+  // What sits between the edits isn't touched.
+  assert.ok(textChanges(a, b).every(({ from, to }) => to <= 3 || from >= 14));
+  for (const [x, y] of [['', 'x'], ['x', ''], ['a', 'a'], ['a\nb', 'a\nb\nc'], ['a\nb\n', 'b\n']]) assert.equal(apply(x, textChanges(x, y)), y);
 });

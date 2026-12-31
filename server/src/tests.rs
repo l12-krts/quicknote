@@ -313,3 +313,57 @@ async fn refuses_short_keys() {
     let config = Config::new(dir.path().to_path_buf(), "short".to_string());
     assert!(Server::bind(config).await.is_err());
 }
+
+#[tokio::test]
+async fn a_rename_moves_the_record_in_one_write() {
+    let h = harness();
+    let vault = h.vault().await;
+    h.put(&vault, "Old.md", 0, b"text").await;
+    let uri = |path: &str, from: &str, base: i64| format!("/v1/vaults/{vault}/files?path={path}&base=0&hash={}&reuse=1&from={from}&fromBase={base}", hash(b"text"));
+    let (status, body, _) = h.call("PUT", &uri("New.md", "Old.md", 7), Some(KEY), Body::empty()).await;
+    assert_eq!((status, body["current"]["path"].as_str()), (StatusCode::CONFLICT, Some("Old.md")));
+    assert_eq!(h.call("PUT", &uri("New.md", "..%2Fx.md", 1), Some(KEY), Body::empty()).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(h.call("PUT", &uri("old.md", "Old.md", 1), Some(KEY), Body::empty()).await.0, StatusCode::BAD_REQUEST);
+    let (status, body, _) = h.call("PUT", &uri("New.md", "Old.md", 1), Some(KEY), Body::empty()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((body["path"].as_str(), body["rev"].as_i64()), (Some("New.md"), Some(2)));
+    assert_eq!((body["moved"]["path"].as_str(), body["moved"]["deleted"].as_bool()), (Some("Old.md"), Some(true)));
+    let (_, page) = h.get(&format!("/v1/vaults/{vault}/changes?since=1")).await;
+    assert_eq!(page["changes"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn versions_list_what_a_path_held() {
+    let h = harness();
+    let vault = h.vault().await;
+    h.put(&vault, "a.md", 0, b"one").await;
+    h.put(&vault, "a.md", 1, b"two").await;
+    let (status, body) = h.get(&format!("/v1/vaults/{vault}/versions?path=A.md&since=0")).await;
+    assert_eq!(status, StatusCode::OK);
+    let hashes: Vec<_> = body["versions"].as_array().unwrap().iter().map(|v| v["hash"].as_str().unwrap().to_string()).collect();
+    assert_eq!(hashes, [hash(b"one"), hash(b"two")]);
+    assert_eq!(h.get(&format!("/v1/vaults/{vault}/versions?path=..%2Fa")).await.0, StatusCode::BAD_REQUEST);
+}
+
+// Hosted in the app, turning the server off must end kept-alive connections.
+#[tokio::test]
+async fn stopping_closes_open_connections() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = Config::new(dir.path().to_path_buf(), KEY.to_string());
+    config.port = 0;
+    let server = Server::bind(config).await.unwrap();
+    let address = server.local_addr().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(b"GET /v1/health HTTP/1.1\r\nhost: x\r\n\r\n").await.unwrap();
+    let mut buffer = [0u8; 2048];
+    assert!(stream.read(&mut buffer).await.unwrap() > 0);
+    stop.send(()).unwrap();
+    running.await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buffer)).await.expect("still open");
+    assert!(matches!(closed, Ok(0) | Err(_)));
+}

@@ -2,8 +2,8 @@
 // own, field by field, so two edits never conflict just because both moved
 // `updatedAt`: the id and creation time stay, the newest `updatedAt` wins,
 // and `pinned` comes from the side that changed it. The text below it is a
-// line merge (merge3.js). Pure.
-import { merge3 } from '../merge3.js';
+// line merge, then a word merge (merge3.js, mergeText). Pure.
+import { mergeText } from '../merge3.js';
 import { encodeNoteFile, parseNoteFile } from '../noteFile.js';
 
 const time = (value) => {
@@ -42,10 +42,10 @@ export function mergeNoteText(base, ours, theirs) {
   const o = parseNoteFile(ours);
   const t = parseNoteFile(theirs);
   if (!o.hasHeader && !t.hasHeader) {
-    const { clean, text, conflicts } = merge3(base, ours, theirs);
+    const { clean, text, conflicts } = mergeText(base, ours, theirs);
     return { clean, text, conflicts };
   }
-  const body = merge3(b.content, o.content, t.content);
+  const body = mergeText(b.content, o.content, t.content);
   const meta = mergeMeta(b.meta, o.meta, t.meta);
   return { clean: body.clean, text: encodeNoteFile(meta, body.text), conflicts: body.conflicts };
 }

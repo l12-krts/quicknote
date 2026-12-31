@@ -1,19 +1,30 @@
 // Sync in the app: the settings (sync.json in the app's config folder: off
 // until set up), one runner per linked vault, and the status the interface
-// shows. A runner syncs its vault at startup, a moment after saves, when the
-// server reports a change (a long-poll that's always waiting while online),
-// when the window comes back and when the network does; while the server
-// can't be reached it waits longer each time (backoff). Every vault linked
-// to a server vault syncs, open or not; the open one syncs through its note
-// store (vaultIO.js).
+// shows. A runner syncs its vault at startup, a moment after its files change
+// here (a save, a rename, a delete, an agent's edit), when the server reports
+// a change (a long-poll that's always waiting while online), when the window
+// comes back, when the network does, and every few minutes regardless; while
+// the server can't be reached it waits longer each time (backoff). Every
+// vault linked to a server vault syncs, open or not; the open one syncs
+// through its note store (vaultIO.js).
 import { backend } from '../backend.js';
-import { createClient, normalizeServerUrl, SyncError } from './client.js';
+import { createClient, LONG_POLL_SECS, normalizeServerUrl, SyncError } from './client.js';
 import { SyncEngine } from './engine.js';
 import { createVaultIO } from './vaultIO.js';
 
 const CONFIG_FILE = 'sync.json';
-const SAVE_DELAY = 1500;
+const SAVE_DELAY = 1000;
+// Something couldn't be done yet (a note being typed in, a locked file):
+// tried again soon, less and less often while it stays that way.
 const DEFERRED_DELAY = 2500;
+const DEFERRED_MAX = 60 * 1000;
+const ERRORS_DELAY = 30 * 1000;
+// Changes made by other programs show up by looking.
+const LOOK_EVERY = 5 * 60 * 1000;
+// Vaults that long-poll at once (client.js, on connections); the others ask
+// now and then.
+const LONG_POLLS = 2;
+const ASK_EVERY = 15 * 1000;
 const BACKOFF_BASE = 2000;
 const BACKOFF_MAX = 5 * 60 * 1000;
 
@@ -73,17 +84,27 @@ class Runner {
     this.active = false;
     this.pending = true;
     this.failures = 0;
-    this.timers = new Set();
-    this.waker = null;
+    this.unsettled = 0;
+    this.retryAfter = 0;
+    this.stopped = false;
+    this.knowsServer = false;
+    this.cycledAt = 0;
+    this.saveTimer = null;
+    this.againTimer = null;
+    this.wakeUp = null;
     this.poll = null;
-    this.status = { state: 'idle', at: null, error: null, conflicts: 0, skipped: [], errors: [] };
+    this.stopper = new AbortController();
+    this.idle = []; // told when nothing is left to do (finish)
+    this.done = Promise.resolve();
+    this.status = { state: 'idle', at: null, error: null, conflicts: 0, held: null, progress: null, skipped: [], errors: [] };
     const { config } = manager;
     const client = createClient({ url: config.url, key: config.key });
     const device = { id: config.deviceId, name: config.deviceName };
     this.engine = new SyncEngine({
-      api: client.vault(link.remoteId, device),
-      io: createVaultIO(vaultId, () => manager.stores.get(vaultId)?.store || null),
+      api: client.vault(link.remoteId, device, { signal: this.stopper.signal }),
+      io: createVaultIO(vaultId, () => manager.stores.get(vaultId) || null),
       device,
+      vault: link.remoteId,
       store: {
         load: async () => {
           const text = await backend.syncStateRead(stateName(vaultId));
@@ -94,6 +115,9 @@ class Runner {
       onConflict: (key, conflict) => {
         this.set({ conflicts: this.engine.conflicts.length });
         manager.emitConflict(vaultId, conflict);
+      },
+      onProgress: (progress) => {
+        if (progress || this.status.progress) this.set({ progress });
       }
     });
     this.client = client;
@@ -108,83 +132,106 @@ class Runner {
     if (this.active) return;
     this.active = true;
     this.engine.loadState().then(() => this.set({ conflicts: this.engine.conflicts.length })).catch(() => {});
-    this.client.info().then((info) => {
-      if (info?.maxFileSize > 0) this.engine.maxFileSize = info.maxFileSize;
-    }).catch(() => {});
-    this.loop();
+    this.done = this.loop().catch((error) => console.error('[Sync] Stopped:', error));
   }
 
+  // Resolves once nothing of it runs any more: only then may another runner
+  // take over the vault and its saved state.
   stop() {
     this.active = false;
+    this.stopper.abort();
+    clearTimeout(this.saveTimer);
+    clearTimeout(this.againTimer);
     this.wake();
-    for (const timer of this.timers) clearTimeout(timer);
-    this.timers.clear();
+    this.settled();
+    return this.done;
   }
 
-  // Sync soon: now, or after `delay` (later requests within it join it).
-  request(delay = 0) {
+  // Sync now, whatever it was waiting for.
+  request() {
     if (!this.active) return;
-    if (delay) {
-      clearTimeout(this.debounce);
-      this.debounce = setTimeout(() => this.request(0), delay);
-      return;
-    }
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
     this.pending = true;
     this.wake();
   }
 
-  // Interrupt the long-poll or the backoff wait.
+  // Something changed here: sync in a moment, together with what else changes
+  // by then. While the server can't be reached that's no reason to try sooner.
+  changedHere() {
+    if (!this.active || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.pending = true;
+      if (!this.failures) this.wake();
+    }, SAVE_DELAY);
+  }
+
+  // Interrupt the long-poll or the wait.
   wake() {
     this.poll?.abort();
-    this.waker?.();
+    this.wakeUp?.();
   }
 
   sleep(ms) {
     return new Promise((resolve) => {
-      const timer = setTimeout(done, ms);
-      this.timers.add(timer);
-      function done() {
-        resolve();
-      }
-      this.waker = () => {
+      const timer = setTimeout(resolve, ms);
+      this.wakeUp = () => {
         clearTimeout(timer);
         resolve();
       };
     }).finally(() => {
-      this.waker = null;
+      this.wakeUp = null;
     });
+  }
+
+  settled() {
+    this.idle.splice(0).forEach((resolve) => resolve());
+  }
+
+  // Send what's not sent yet; resolves when that's done or can't be now.
+  finish() {
+    const busy = this.saveTimer || this.pending || this.status.state === 'syncing';
+    if (!this.active || !busy || this.failures) return Promise.resolve();
+    const done = new Promise((resolve) => this.idle.push(resolve));
+    if (this.saveTimer) this.request();
+    return done;
+  }
+
+  retryDelay() {
+    if (this.retryAfter) return this.retryAfter * 1000;
+    // Nothing a retry fixes (wrong key, vault gone): wait for a change.
+    return this.stopped ? BACKOFF_MAX : backoffDelay(this.failures);
   }
 
   async loop() {
     while (this.active) {
-      if (this.manager.offline) {
-        this.set({ state: 'offline', error: null });
-        await this.sleep(BACKOFF_MAX);
-        continue;
-      }
       if (this.pending) {
         this.pending = false;
         const ok = await this.cycle();
+        if (!ok || !this.pending) this.settled();
         if (!this.active) break;
         if (!ok) {
-          if (this.status.state === 'error' && this.stopped) {
-            // Nothing a retry fixes (wrong key, vault gone): wait for a change.
-            await this.sleep(BACKOFF_MAX);
-          } else {
-            await this.sleep(backoffDelay(this.failures));
-          }
+          await this.sleep(this.retryDelay());
           this.pending = true;
-          continue;
         }
+        // Asked for again meanwhile: go again before waiting for others.
+        if (this.pending) continue;
       }
       // Wait for the server to report changes from another device.
+      const longPoll = this.manager.mayLongPoll(this);
+      if (!longPoll) {
+        await this.sleep(ASK_EVERY);
+        if (this.pending || !this.active) continue;
+      }
       this.poll = new AbortController();
       try {
-        if (await this.engine.waitForChanges(this.poll.signal)) this.pending = true;
+        if (await this.engine.waitForChanges(this.poll.signal, longPoll ? LONG_POLL_SECS : 0)) this.pending = true;
+        if (Date.now() - this.cycledAt > LOOK_EVERY) this.pending = true;
       } catch (error) {
-        if (error instanceof SyncError && error.kind === 'aborted') continue;
+        if (!this.active || (error instanceof SyncError && error.kind === 'aborted')) continue;
         this.failed(error);
-        await this.sleep(backoffDelay(this.failures));
+        await this.sleep(this.retryDelay());
         this.pending = true;
       } finally {
         this.poll = null;
@@ -194,26 +241,51 @@ class Runner {
 
   async cycle() {
     this.set({ state: 'syncing' });
+    const attached = this.manager.stores.get(this.vaultId);
     try {
-      const attached = this.manager.stores.get(this.vaultId);
+      if (!this.knowsServer) {
+        const info = await this.client.info();
+        if (info?.maxFileSize > 0) this.engine.maxFileSize = info.maxFileSize;
+        this.knowsServer = true;
+      }
       await attached?.flush?.();
       const report = await this.engine.sync();
-      if (attached?.store && (report.changed.length || report.deferred)) await attached.store.refresh();
-      if (report.deferred) this.request(DEFERRED_DELAY);
+      this.cycledAt = Date.now();
       this.failures = 0;
+      this.retryAfter = 0;
       this.stopped = false;
-      this.set({ state: 'synced', at: Date.now(), error: null, conflicts: this.engine.conflicts.length, skipped: report.skipped, errors: report.errors });
+      if (attached?.store && (report.changed.length || report.deferred)) await attached.store.refresh();
+      this.comeBack(report);
+      const held = report.held && { count: report.held.count, total: report.held.total };
+      const news = held && !this.status.held;
+      this.set({ state: 'synced', at: Date.now(), error: null, conflicts: this.engine.conflicts.length, held, skipped: report.skipped, errors: report.errors });
+      if (news) this.manager.emitHeld(this.vaultId, held);
       return true;
     } catch (error) {
-      this.failed(error);
+      // What did arrive shows, even so.
+      if (attached?.store && this.engine.changed?.size) await attached.store.refresh().catch(() => {});
+      if (this.active) this.failed(error);
       return false;
     }
+  }
+
+  // Try again later what this cycle couldn't do.
+  comeBack(report) {
+    clearTimeout(this.againTimer);
+    if (!report.deferred && !report.errors.length) {
+      this.unsettled = 0;
+      return;
+    }
+    const delay = report.deferred ? Math.min(DEFERRED_MAX, DEFERRED_DELAY * 2 ** this.unsettled) : Math.min(BACKOFF_MAX, ERRORS_DELAY * 2 ** this.unsettled);
+    this.unsettled += 1;
+    this.againTimer = setTimeout(() => this.request(), delay);
   }
 
   failed(error) {
     this.failures += 1;
     const kind = error instanceof SyncError ? error.kind : 'other';
     this.stopped = kind === 'auth' || kind === 'not_found';
+    this.retryAfter = kind === 'rate_limited' ? error.retryAfter : 0;
     if (kind === 'network') this.set({ state: 'offline', error: null });
     else this.set({ state: 'error', error: describe(error) });
   }
@@ -223,12 +295,13 @@ export class SyncManager {
   constructor() {
     this.config = null;
     this.runners = new Map();
-    this.stores = new Map(); // vault id -> { store, flush }
+    this.stores = new Map(); // vault id -> { store, flush, commit }
     this.listeners = new Set();
     this.conflictListeners = new Set();
+    this.heldListeners = new Set();
     this.version = 0;
-    this.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     this.ready = null;
+    this.restarting = Promise.resolve();
   }
 
   // ---- State for the interface ---------------------------------------------------
@@ -252,6 +325,22 @@ export class SyncManager {
     for (const listener of this.conflictListeners) listener(vaultId, conflict);
   }
 
+  // Most of a vault was deleted here: `listener(vaultId, { count, total })`.
+  onHeld(listener) {
+    this.heldListeners.add(listener);
+    return () => this.heldListeners.delete(listener);
+  }
+
+  emitHeld(vaultId, held) {
+    for (const listener of this.heldListeners) listener(vaultId, held);
+  }
+
+  // The open vault comes first.
+  mayLongPoll(runner) {
+    const order = [...this.runners.values()].sort((a, b) => this.stores.has(b.vaultId) - this.stores.has(a.vaultId));
+    return order.indexOf(runner) < LONG_POLLS;
+  }
+
   // null when the vault doesn't sync.
   status(vaultId) {
     return this.runners.get(vaultId)?.status || null;
@@ -266,25 +355,31 @@ export class SyncManager {
   init() {
     this.ready ||= (async () => {
       let saved = null;
+      let missing = false;
       try {
-        saved = JSON.parse((await backend.configRead(CONFIG_FILE)) || 'null');
-      } catch {
-        // Start from the defaults.
+        const text = await backend.configRead(CONFIG_FILE);
+        missing = !text;
+        saved = JSON.parse(text || 'null');
+      } catch (error) {
+        // Start from the defaults, but leave the file: the key and the links
+        // may still be read next time.
+        console.error('[Sync] Can’t read the settings:', error);
       }
       this.config = normalizeSyncConfig(saved);
-      if (!saved) await this.save();
+      if (missing) await this.save();
       if (typeof window !== 'undefined') {
-        window.addEventListener('online', () => {
-          this.offline = false;
-          this.wakeAll();
-        });
-        window.addEventListener('offline', () => {
-          this.offline = true;
-          this.wakeAll();
-        });
+        // Only hints: some systems say "offline" with the server in reach
+        // (it may be on this very device), so it's always tried.
+        window.addEventListener('online', () => this.wakeAll());
+        window.addEventListener('offline', () => this.wakeAll());
         window.addEventListener('focus', () => this.requestAll());
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') this.requestAll();
+        });
       }
-      this.restart();
+      // An agent's edits (MCP), in any vault.
+      backend.onVaultChanged?.((change) => this.runners.get(change?.vault)?.changedHere());
+      await this.restart();
     })();
     return this.ready;
   }
@@ -293,8 +388,16 @@ export class SyncManager {
     await backend.configWrite(CONFIG_FILE, JSON.stringify(this.config, null, 2));
   }
 
+  // One after the other, and only when the runners before have ended: two on
+  // one vault would overwrite each other's state.
   restart() {
-    for (const runner of this.runners.values()) runner.stop();
+    const run = this.restarting.then(() => this.startRunners());
+    this.restarting = run.catch((error) => console.error('[Sync] Couldn’t start:', error));
+    return run;
+  }
+
+  async startRunners() {
+    await Promise.all([...this.runners.values()].map((runner) => runner.stop()));
     this.runners.clear();
     if (this.config.enabled && this.config.url && this.config.key) {
       for (const [vaultId, link] of Object.entries(this.config.vaults)) {
@@ -322,7 +425,7 @@ export class SyncManager {
   }
 
   requestAll() {
-    for (const runner of this.runners.values()) if (runner.status.state !== 'syncing') runner.request();
+    for (const runner of this.runners.values()) if (runner.status.state !== 'syncing' && !runner.stopped && !runner.retryAfter) runner.request();
   }
 
   async update(patch) {
@@ -332,7 +435,7 @@ export class SyncManager {
     const restart = ['enabled', 'url', 'key', 'deviceName'].some((field) => next[field] !== this.config[field]);
     this.config = next;
     await this.save();
-    if (restart) this.restart();
+    if (restart) await this.restart();
     else this.changed();
   }
 
@@ -362,17 +465,21 @@ export class SyncManager {
   // agreed: the first sync is a union of both (nothing is deleted).
   async link(vaultId, remote) {
     await this.init();
-    this.runners.get(vaultId)?.stop();
-    this.runners.delete(vaultId);
+    await this.drop(vaultId);
     await backend.syncStateRemove(stateName(vaultId));
     await this.update({ vaults: { ...this.config.vaults, [vaultId]: { remoteId: remote.id, remoteName: remote.name } } });
-    this.restart();
+    await this.restart();
+  }
+
+  async drop(vaultId) {
+    await this.restarting;
+    await this.runners.get(vaultId)?.stop();
+    this.runners.delete(vaultId);
   }
 
   async unlink(vaultId) {
     await this.init();
-    this.runners.get(vaultId)?.stop();
-    this.runners.delete(vaultId);
+    await this.drop(vaultId);
     const vaults = { ...this.config.vaults };
     delete vaults[vaultId];
     await this.update({ vaults });
@@ -387,16 +494,30 @@ export class SyncManager {
     runner.request();
   }
 
+  // Before the app closes: send what's not sent yet.
+  finish() {
+    return Promise.all([...this.runners.values()].map((runner) => runner.finish()));
+  }
+
+  // 'delete' the files held back on every device, or 'restore' them here.
+  async settleDeletes(vaultId, choice) {
+    const runner = this.runners.get(vaultId);
+    if (!runner) return;
+    await runner.engine.settleDeletes(choice);
+    runner.set({ held: null });
+    runner.request();
+  }
+
   // ---- The open vault ------------------------------------------------------------
 
   // `flush` saves what's pending (editor and store) before a sync looks at
-  // the files.
-  attach(vaultId, store, flush) {
-    let savedAt = store.saveState.savedAt;
+  // the files; `commit` only hands the store what the editor still holds.
+  attach(vaultId, store, flush, commit) {
+    let seen = store.diskChanges;
     const unsubscribe = store.subscribe(() => {
-      if (store.saveState.savedAt !== savedAt) {
-        savedAt = store.saveState.savedAt;
-        this.runners.get(vaultId)?.request(SAVE_DELAY);
+      if (store.diskChanges !== seen) {
+        seen = store.diskChanges;
+        this.runners.get(vaultId)?.changedHere();
       }
     });
     store.onConflict = (conflict) => {
@@ -404,7 +525,7 @@ export class SyncManager {
       if (!runner) throw new Error('Not syncing');
       return runner.engine.registerConflict(conflict).then(() => runner.set({ conflicts: runner.engine.conflicts.length }));
     };
-    this.stores.set(vaultId, { store, flush });
+    this.stores.set(vaultId, { store, flush, commit });
     // A sync that ran before the store was here wrote around it.
     if (this.runners.has(vaultId)) store.refresh().catch(() => {});
     this.runners.get(vaultId)?.request();
@@ -412,6 +533,8 @@ export class SyncManager {
       unsubscribe();
       if (store.onConflict) store.onConflict = null;
       if (this.stores.get(vaultId)?.store === store) this.stores.delete(vaultId);
+      // What it still saves on its way out.
+      this.runners.get(vaultId)?.changedHere();
     };
   }
 
@@ -430,7 +553,6 @@ export class SyncManager {
     if (!runner) throw new Error('This vault doesn’t sync');
     const attached = this.stores.get(vaultId);
     await attached?.flush?.();
-    await runner.engine.running?.catch(() => {});
     await runner.engine.resolve(key, choice, text);
     await attached?.store?.refresh();
     runner.set({ conflicts: runner.engine.conflicts.length });
