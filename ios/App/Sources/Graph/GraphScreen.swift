@@ -52,6 +52,7 @@ struct GraphScreen: View {
         Button("Center", systemImage: "scope") {
           withAnimation(look.spring) { (zoom, zoomStart, pan, panStart) = (1, 1, .zero, .zero) }
         }
+        .tint(look.text)
       }
     }
     .task(id: app.store?.version) {

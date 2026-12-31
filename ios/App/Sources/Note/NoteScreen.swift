@@ -97,7 +97,7 @@ private struct NoteChrome: ViewModifier {
           Text(state.title).font(look.font(.headline)).lineLimit(1).opacity(state.isTitleHidden ? 1 : 0)
         }
         if !preferences.noteTop.isEmpty {
-          ToolbarItemGroup(placement: .topBarTrailing) { ForEach(preferences.noteTop) { button($0) } }
+          ToolbarItemGroup(placement: .topBarTrailing) { ForEach(preferences.noteTop) { barButton($0) } }
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -111,12 +111,13 @@ private struct NoteChrome: ViewModifier {
           } label: {
             Label("More", systemImage: "ellipsis")
           }
+          .tint(look.text)
           .accessibilityIdentifier("note-menu")
         }
         if !state.isBusy {
-          ToolbarItemGroup(placement: .bottomBar) { ForEach(preferences.noteBarLeading) { button($0) } }
+          ToolbarItemGroup(placement: .bottomBar) { ForEach(preferences.noteBarLeading) { barButton($0) } }
           ToolbarSpacer(.flexible, placement: .bottomBar)
-          ToolbarItemGroup(placement: .bottomBar) { ForEach(preferences.noteBarTrailing) { button($0) } }
+          ToolbarItemGroup(placement: .bottomBar) { ForEach(preferences.noteBarTrailing) { barButton($0) } }
         }
       }
       .animation(look.spring, value: state.isBusy)
@@ -144,6 +145,11 @@ private struct NoteChrome: ViewModifier {
         // Deleted on another device, or in the list.
         if isGone, !app.path.isEmpty { dismiss() }
       }
+  }
+
+  @ViewBuilder
+  private func barButton(_ action: Preferences.NoteAction) -> some View {
+    if action == .newNote { button(action).composeStyle(look) } else { button(action).tint(look.text) }
   }
 
   @ViewBuilder

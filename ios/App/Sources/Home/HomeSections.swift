@@ -70,7 +70,7 @@ private struct CaptureRow: View {
       } label: {
         Image(systemName: isTask ? "circle" : "bolt.fill")
           .font(.title3)
-          .foregroundStyle(look.accent)
+          .foregroundStyle(look.text)
           .contentTransition(.symbolEffect(.replace))
           .frame(width: 26, height: 26)
       }
@@ -87,7 +87,7 @@ private struct CaptureRow: View {
           text = ""
           isFocused = false
         } label: {
-          Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(look.accent)
+          Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(look.text)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add to today’s note")
@@ -114,7 +114,7 @@ struct FoldersSection: View {
       SectionTitle(text: "Folders") {
         Button("New folder", systemImage: "folder.badge.plus") { app.prompt = .newFolder(parent: parent) }
           .labelStyle(.iconOnly)
-          .foregroundStyle(look.accent)
+          .foregroundStyle(look.text)
           .buttonStyle(.plain)
           .accessibilityIdentifier("new-folder")
       }
@@ -288,7 +288,7 @@ private struct CalendarSection: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
-        .foregroundStyle(look.accent)
+        .foregroundStyle(look.text)
         .frame(width: 34, height: 30)
       }
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 4) {

@@ -8,7 +8,6 @@ struct HomeView: View {
   @Environment(\.zoomSpace) private var zoom
   @State private var search = ""
   @State private var results: [NoteSearch.Result]?
-  @State private var isTitleHidden = false
 
   private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -35,23 +34,17 @@ struct HomeView: View {
       if let store = app.store, store.isLoaded, store.list.isEmpty, !isSearching { EmptyVault() }
       if app.store?.isLoaded == false { ProgressView().controlSize(.large) }
     }
-    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 40 } action: { _, isPast in
-      withAnimation(.easeOut(duration: 0.2)) { isTitleHidden = isPast }
-    }
     .refreshable {
       app.sync.syncNow(app.store?.id)
       await app.store?.refresh()
     }
     .searchable(text: $search, prompt: "Search")
     .navigationTitle(app.vaultName)
+    .toolbar(removing: .title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .principal) {
-        Text(app.vaultName)
-          .font(look.font(.headline))
-          .opacity(isTitleHidden ? 1 : 0)
-          .accessibilityHidden(!isTitleHidden)
-      }
+      ToolbarItem(placement: .topBarLeading) { VaultMenu() }
+        .sharedBackgroundVisibility(.hidden)
       if !app.preferences.homeTop.isEmpty {
         ToolbarItemGroup(placement: .topBarTrailing) {
           ForEach(app.preferences.homeTop) { HomeActionButton(action: $0) }
@@ -60,6 +53,7 @@ struct HomeView: View {
       }
       ToolbarItem(placement: .topBarTrailing) {
         Button("Settings and Customize", systemImage: "slider.horizontal.3") { app.sheet = .settings(nil) }
+          .tint(look.text)
           .accessibilityIdentifier("settings")
       }
       DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -99,12 +93,19 @@ struct HomeActionButton: View {
   let action: Preferences.HomeAction
   var source: String?
   @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
 
   var body: some View {
     if action == .viewOptions {
       Menu { ViewOptionsMenu() } label: { Label(action.label, systemImage: action.icon) }
+        .tint(look.text)
+    } else if action == .newNote {
+      Button(action.label, systemImage: action.icon) { run() }
+        .composeStyle(look)
+        .accessibilityIdentifier(action.rawValue)
     } else {
       Button(action.label, systemImage: action.icon) { run() }
+        .tint(look.text)
         .accessibilityIdentifier(action.rawValue)
     }
   }
@@ -183,41 +184,51 @@ extension Preferences.List.Sort {
   }
 }
 
-/// The vault's name, which is also the menu that switches vaults.
+/// The vault's name, which is also the menu that switches vaults. It stands in
+/// the bar, on a line with the settings button.
+private struct VaultMenu: View {
+  @Environment(AppModel.self) private var app
+  @Environment(\.look) private var look
+
+  var body: some View {
+    Menu {
+      Picker("Vault", selection: Binding(get: { app.vaults.openID ?? "" }, set: { app.openVault($0) })) {
+        ForEach(app.vaults.vaults) { vault in
+          Label(vault.name, systemImage: app.sync.settings.links[vault.id] == nil ? "folder" : "folder.badge.gearshape").tag(vault.id)
+        }
+      }
+      .pickerStyle(.inline)
+      Divider()
+      Button("New vault…", systemImage: "plus") { app.prompt = .newVault }
+      Button("Manage vaults…", systemImage: "slider.horizontal.3") { app.sheet = .settings(.vaults) }
+    } label: {
+      HStack(spacing: 10) {
+        Text(app.vaultName)
+          .font(look.font(.largeTitle, .bold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
+        Image(systemName: "chevron.down")
+          .font(.system(size: 14, weight: .bold))
+          .frame(width: 28, height: 28)
+          .background(look.surface, in: .circle)
+      }
+      .foregroundStyle(look.text)
+      .contentShape(.rect)
+    }
+    .tint(look.text)
+    .accessibilityLabel("\(app.vaultName), switch vault")
+    .accessibilityIdentifier("vault-menu")
+  }
+}
+
+/// How many notes there are, and how their sync is doing.
 private struct HomeHeader: View {
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Menu {
-        Picker("Vault", selection: Binding(get: { app.vaults.openID ?? "" }, set: { app.openVault($0) })) {
-          ForEach(app.vaults.vaults) { vault in
-            Label(vault.name, systemImage: app.sync.settings.links[vault.id] == nil ? "folder" : "folder.badge.gearshape").tag(vault.id)
-          }
-        }
-        .pickerStyle(.inline)
-        Divider()
-        Button("New vault…", systemImage: "plus") { app.prompt = .newVault }
-        Button("Manage vaults…", systemImage: "slider.horizontal.3") { app.sheet = .settings(.vaults) }
-      } label: {
-        HStack(spacing: 10) {
-          Text(app.vaultName)
-            .font(look.font(.largeTitle, .bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-          Image(systemName: "chevron.down")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(look.accent)
-            .frame(width: 28, height: 28)
-            .background(look.surface, in: .circle)
-        }
-        .foregroundStyle(look.text)
-        .contentShape(.rect)
-      }
-      .accessibilityLabel("\(app.vaultName), switch vault")
-      .accessibilityIdentifier("vault-menu")
-      if let store = app.store, store.isLoaded { subtitle(store) }
+    Group {
+      if let store = app.store, store.isLoaded { subtitle(store) } else { Text(" ").font(look.font(.subheadline, .medium)) }
     }
     .padding(.horizontal, 4)
     .frame(maxWidth: .infinity, alignment: .leading)

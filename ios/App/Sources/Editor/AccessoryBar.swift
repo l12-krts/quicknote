@@ -72,7 +72,7 @@ struct EditorBar: View {
           Image(systemName: "checkmark").font(.body.weight(.semibold)).frame(width: 46, height: 46).contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(look.accent)
+        .foregroundStyle(look.text)
         .glassEffect(look.glass.interactive(), in: .circle)
         .accessibilityLabel("Done")
         .accessibilityIdentifier("done")

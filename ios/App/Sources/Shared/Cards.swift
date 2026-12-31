@@ -78,6 +78,16 @@ extension View {
   }
 }
 
+extension View {
+  /// The button for a new note stands out: the accent color with a white icon.
+  /// The other buttons' icons are the text's color.
+  func composeStyle(_ look: Look) -> some View {
+    foregroundStyle(.white)
+      .buttonStyle(.glassProminent)
+      .tint(look.accent)
+  }
+}
+
 /// A section's title in the list, like the date groups in Notes.
 struct SectionTitle<Trailing: View>: View {
   let text: String

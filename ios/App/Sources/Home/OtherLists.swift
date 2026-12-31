@@ -102,11 +102,12 @@ private struct ListScreen<Content: View, Menu: View>: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .principal) { Text(title).font(look.font(.headline)).opacity(isTitleHidden ? 1 : 0) }
-      ToolbarItem(placement: .topBarTrailing) { menu }
+      ToolbarItem(placement: .topBarTrailing) { menu.tint(look.text) }
       if showsCompose, let zoom {
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
           Button("New note", systemImage: "square.and.pencil") { app.newNote(from: "compose/\(title)") }
+            .composeStyle(look)
         }
         .matchedTransitionSource(id: "compose/\(title)", in: zoom)
       }
