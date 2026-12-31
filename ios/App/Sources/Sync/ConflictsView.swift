@@ -22,7 +22,7 @@ struct ConflictsView: View {
             }
           }
         } footer: {
-          if !conflicts.isEmpty { Text("The notes here keep this phone’s version until you choose.") }
+          if !conflicts.isEmpty { Footnote("The notes here keep this phone’s version until you choose.") }
         }
         .listRowBackground(look.surface)
       }

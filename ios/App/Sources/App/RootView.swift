@@ -131,11 +131,11 @@ extension View {
   }
 
   @ViewBuilder
-  func zoomSource(_ id: String, in space: Namespace.ID?, corner: CGFloat, color: Color) -> some View {
+  func zoomSource(_ id: String, in space: Namespace.ID?) -> some View {
+    // Without a clip shape: that would also cut the row where it stands, and
+    // rows round only the corners of their card.
     if let space {
-      matchedTransitionSource(id: id, in: space) { source in
-        source.background(color).clipShape(.rect(cornerRadius: corner))
-      }
+      matchedTransitionSource(id: id, in: space)
     } else {
       self
     }

@@ -28,6 +28,8 @@ final class EditorController: NSObject {
   private weak var selectedBlock: BlockHost?
   private let linkTap = UITapGestureRecognizer()
   private var insets = UIEdgeInsets.zero
+  /// The note was moved from where it opened.
+  private var isScrolled = false
 
   private struct Reveal {
     var from: CGFloat
@@ -282,12 +284,14 @@ final class EditorController: NSObject {
 
   func setInsets(_ new: UIEdgeInsets) {
     guard new != insets else { return }
-    let isFirst = insets == .zero
     let offset = textView.contentOffset.y + insets.top
     insets = new
     textView.contentInset = new
     textView.verticalScrollIndicatorInsets = new
-    if isFirst || offset <= 0 { textView.contentOffset.y = -new.top + max(0, offset) }
+    // While it opens, the bars come in one after the other: the note stays at
+    // its top until someone scrolls it.
+    if textView.isTracking || textView.isDecelerating { isScrolled = true }
+    if offset <= 0 || !isScrolled { textView.contentOffset.y = -new.top }
     if state.isEditing { keepCaretVisible() } else { state.table?.view?.keepVisible() }
   }
 
@@ -302,6 +306,7 @@ final class EditorController: NSObject {
     let visible = textView.bounds.inset(by: insets)
     var y = textView.contentOffset.y
     if rect.maxY > visible.maxY { y += rect.maxY - visible.maxY } else if rect.minY < visible.minY { y -= visible.minY - rect.minY } else { return }
+    isScrolled = true
     textView.setContentOffset(CGPoint(x: 0, y: max(-insets.top, y)), animated: !styler.look.reducesMotion)
   }
 
@@ -434,6 +439,7 @@ final class EditorController: NSObject {
   func placeOverlays() {
     guard isReady, markdown.units.count == textView.textStorage.length else { return }
     placeTitle()
+    if textView.isTracking { isScrolled = true }
     let hidden = textView.contentOffset.y > textView.titleField.frame.maxY - insets.top - 6
     if state.isTitleHidden != hidden { withAnimation(.easeOut(duration: 0.2)) { state.isTitleHidden = hidden } }
     let inset = textView.textContainerInset
@@ -745,6 +751,7 @@ final class EditorController: NSObject {
     let index = markdown.lineIndex(at: offset)
     let y = textView.textContainerInset.top + lineRect(index).minY - insets.top - 12
     let lowest = max(-insets.top, textView.contentSize.height + insets.bottom - textView.bounds.height)
+    isScrolled = true
     textView.setContentOffset(CGPoint(x: 0, y: min(lowest, max(-insets.top, y))), animated: !styler.look.reducesMotion)
   }
 }

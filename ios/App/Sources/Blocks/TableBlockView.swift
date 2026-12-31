@@ -103,6 +103,7 @@ final class TableBlockView: UIView {
     }
     field.text = table[cell]
     field.style(look, isHeader: cell.row == 0)
+    field.textAlignment = TableLayout.alignment(table, cell.column)
     field.inputAccessoryView = controller.accessory
     controller.state.table = session
     arrange()
@@ -352,6 +353,15 @@ struct TableLayout {
   var rows: [CGFloat]
   let size: CGSize
 
+  static func alignment(_ table: MarkdownTable, _ column: Int) -> NSTextAlignment {
+    guard table.alignments.indices.contains(column) else { return .left }
+    return switch table.alignments[column] {
+    case .center: .center
+    case .trailing: .right
+    default: .left
+    }
+  }
+
   static func size(_ look: Look) -> CGFloat { (look.textSize * 0.95).rounded() }
 
   init(table: MarkdownTable, look: Look, width: CGFloat, editing: CellPosition?, editedText: String?) {
@@ -361,12 +371,7 @@ struct TableLayout {
     let texts = (0..<table.rowCount).map { row in
       (0..<table.columnCount).map { column in
         let cell = CellPosition(row: row, column: column)
-        let alignment: NSTextAlignment =
-          switch table.alignments[column] {
-          case .center: .center
-          case .trailing: .right
-          default: .left
-          }
+        let alignment = Self.alignment(table, column)
         // The open cell shows what's written, not what it comes to.
         if cell == editing { return NSAttributedString(string: editedText ?? "", attributes: [.font: look.noteFont(size, weight: row == 0 ? .semibold : .regular)]) }
         let text = InlineText.attributed(values.shown(cell), look: look, size: size, weight: row == 0 ? .semibold : .regular, alignment: alignment)

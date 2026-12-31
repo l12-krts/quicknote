@@ -46,7 +46,7 @@ struct SyncSettingsView: View {
               .onSubmit(saveDevice)
           }
         } footer: {
-          Text("Other devices show it when a note was changed in two places.")
+          Footnote("Other devices show it when a note was changed in two places.")
         }
         .listRowBackground(look.surface)
       }
@@ -93,6 +93,7 @@ struct SyncSettingsView: View {
           if isConnecting { ProgressView() }
         }
       }
+      .buttonStyle(RowButtonStyle())
       .disabled(isConnecting || url.isEmpty || key.isEmpty)
       .accessibilityIdentifier("connect")
       if isEditing {
@@ -102,6 +103,7 @@ struct SyncSettingsView: View {
           url = sync.settings.url
           key = ""
         }
+        .buttonStyle(RowButtonStyle())
       }
     } header: {
       Text("Your server")
@@ -111,8 +113,8 @@ struct SyncSettingsView: View {
         if let address = try? ServerAddress.normalize(url), ServerAddress.isUnencrypted(address) {
           Label("Plain http sends your notes and the key unencrypted. Use https, or a VPN like Tailscale.", systemImage: "lock.open.fill").foregroundStyle(.orange)
         }
-        if isEditing { Text("With another server, the vaults here have to be linked again. No notes are deleted.") }
-        Text("The same address and key as in the desktop app, under Settings → Sync. The key is kept in this phone’s keychain.")
+        if isEditing { Footnote("With another server, the vaults here have to be linked again. No notes are deleted.") }
+        Footnote("The same address and key as in the desktop app, under Settings → Sync. The key is kept in this phone’s keychain.")
       }
     }
     .listRowBackground(look.surface)
@@ -131,6 +133,7 @@ struct SyncSettingsView: View {
         key = ""
         isEditing = true
       }
+      .buttonStyle(RowButtonStyle())
     } footer: {
       if let problem = sync.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
     }
@@ -192,17 +195,18 @@ struct SyncSettingsView: View {
             Spacer()
             Button("Sync Now", systemImage: "arrow.clockwise") { sync.syncNow(vault.id) }
               .labelStyle(.iconOnly)
-              .buttonStyle(.borderless)
+              .buttonStyle(.plain)
+              .foregroundStyle(look.accent)
               .disabled(status.state == .syncing)
           }
           .accessibilityIdentifier("sync-status")
           if !status.conflicts.isEmpty {
-            Button("Sort Out \(status.conflicts.count == 1 ? "a Conflict" : "\(status.conflicts.count) Conflicts")", systemImage: "arrow.triangle.branch") { app.sheet = .conflicts }
+            Button("Sort Out \(status.conflicts.count == 1 ? "a Conflict" : "\(status.conflicts.count) Conflicts")", systemImage: "arrow.triangle.branch") { app.sheet = .conflicts }.buttonStyle(RowButtonStyle())
           }
-          if status.held != nil { Button("Look at the Deletes on Hold", systemImage: "trash.slash") { app.sheet = .heldDeletes } }
+          if status.held != nil { Button("Look at the Deletes on Hold", systemImage: "trash.slash") { app.sheet = .heldDeletes }.buttonStyle(RowButtonStyle()) }
         }
-        LabeledContent("Syncs with", value: remote.name)
-        Button("Stop Syncing This Vault", role: .destructive) { Task { await sync.unlink(vault.id) } }
+        LabeledContent("Syncs with") { Text(remote.name).foregroundStyle(look.muted) }
+        Button("Stop Syncing This Vault", role: .destructive) { Task { await sync.unlink(vault.id) } }.buttonStyle(RowButtonStyle())
       } else {
         Button {
           app.attempt { [app] in
@@ -213,19 +217,20 @@ struct SyncSettingsView: View {
         } label: {
           Label("Put “\(vault.name)” on the Server", systemImage: "icloud.and.arrow.up")
         }
+        .buttonStyle(RowButtonStyle())
         .accessibilityIdentifier("upload-vault")
         if !unlinked.isEmpty {
           Menu {
             ForEach(unlinked, id: \.id) { remote in Button(remote.name) { Task { await sync.link(vault.id, to: remote) } } }
           } label: {
-            Label("Join It with a Vault of the Server", systemImage: "arrow.triangle.merge")
+            Label("Join It with a Vault of the Server", systemImage: "arrow.triangle.merge").foregroundStyle(look.accent)
           }
         }
       }
     } header: {
       Text("“\(vault.name)”")
     } footer: {
-      if sync.settings.links[vault.id] == nil { Text("Joining puts the notes of both together. It deletes nothing.") }
+      if sync.settings.links[vault.id] == nil { Footnote("Joining puts the notes of both together. It deletes nothing.") }
     }
     .listRowBackground(look.surface)
   }

@@ -84,6 +84,10 @@ jobs:
           xcrun simctl boot "$id"
           # The keys on screen, not a hardware keyboard.
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl bootstatus "$id"
+          xcrun simctl ui "$id" appearance dark
+          # No introduction to sliding over the keys, over the keys.
+          xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 
       - name: Build
         working-directory: ios/App
@@ -108,8 +112,27 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
-            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath result.xcresult 2>&1 \
+            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath result.xcresult \
+            -skip-testing:QuicknoteUITests/QuicknoteUITests/testMotion 2>&1 \
             | tee test.log | grep -E "Test Case|error:|Executed|\*\* TEST"
+
+      # The transitions, frame by frame.
+      - name: Film the transitions
+        if: always()
+        working-directory: ios/App
+        run: |
+          xcrun simctl io "$SIMULATOR" recordVideo --codec h264 --force motion.mov > film.log 2>&1 &
+          film=$!
+          until grep -q "Recording started" film.log; do sleep 0.1; done
+          started=$(node -p 'Date.now() / 1000')
+          xcodebuild test-without-building -project Quicknote.xcodeproj -scheme Quicknote \
+            -destination "id=$SIMULATOR" -derivedDataPath build \
+            -only-testing:QuicknoteUITests/QuicknoteUITests/testMotion > motion.log 2>&1 || grep -E "error:" motion.log
+          kill -INT $film; wait $film || true
+          mkdir -p ../../shots
+          grep -oE "MARK .*" motion.log | sort -u | while read -r _ name at; do
+            swift ../scripts/frames.swift motion.mov "$(node -p "$at - $started")" "../../shots/Motion, $name.png"
+          done
 
       - name: Collect the screenshots
         if: always()

@@ -4,36 +4,23 @@ import SwiftUI
 /// What the search field found, the best first.
 struct SearchResults: View {
   let query: String
-  let notes: [Note]
+  /// None while it's still looking.
+  let results: [NoteSearch.Result]?
   @Environment(AppModel.self) private var app
-  @Environment(\.look) private var look
-  @State private var results: [NoteSearch.Result]?
 
   var body: some View {
-    Group {
-      if let results {
-        if results.isEmpty {
-          ContentUnavailableView.search(text: query).bareRow(top: 40)
-        } else {
-          SectionTitle("\(results.count) \(results.count == 1 ? "result" : "results")")
-          ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
-            if let note = app.store?.note(result.id) {
-              ResultRow(note: note, result: result, place: RowPlace(index, of: results.count))
-            }
+    if let results {
+      if results.isEmpty {
+        ContentUnavailableView.search(text: query).bareRow(top: 40)
+      } else {
+        SectionTitle("\(results.count) \(results.count == 1 ? "result" : "results")")
+        ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
+          if let note = app.store?.note(result.id) {
+            ResultRow(note: note, result: result, place: RowPlace(index, of: results.count))
           }
         }
       }
     }
-    .task(id: SearchKey(query: query, version: app.store?.version ?? 0)) {
-      guard let searcher = app.store?.searcher else { return }
-      let found = await searcher.search(notes, for: query)
-      if !Task.isCancelled { withAnimation(look.soft) { results = found } }
-    }
-  }
-
-  private struct SearchKey: Equatable {
-    var query: String
-    var version: Int
   }
 }
 
@@ -63,7 +50,7 @@ private struct ResultRow: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .buttonStyle(CardRowStyle(place: place))
-    .zoomSource(source, in: zoom, corner: look.cardCorner, color: look.surface)
+    .zoomSource(source, in: zoom)
     .contextMenu { NoteMenu(note: note) }
     .bareRow()
   }

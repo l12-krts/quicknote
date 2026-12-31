@@ -112,7 +112,7 @@ enum DemoVault {
 
         ```qn-graph
         sin(x)
-        sin(x) + sin(2x)/2
+        sin(x) + sin(2*x)/2
         ```
 
         ```qn-spoiler What is the period of sin(2x)?

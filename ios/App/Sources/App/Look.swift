@@ -90,7 +90,7 @@ struct Look: Equatable {
 
   // MARK: Fonts
 
-  func font(_ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
+  func font(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
     .system(style, design: interfaceFont.design, weight: weight)
   }
 

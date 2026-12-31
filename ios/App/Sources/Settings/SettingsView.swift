@@ -77,7 +77,7 @@ struct SettingsView: View {
       .settingsStyle(look)
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark", role: .close) { dismiss() }.accessibilityIdentifier("settings-done") } }
+      .toolbar { done }
       .navigationDestination(for: SettingsPage.self) { page in
         Group {
           switch page {
@@ -96,11 +96,18 @@ struct SettingsView: View {
         .settingsStyle(look)
         .navigationTitle(page.label)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { done }
       }
     }
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     .prompts(inSheet: true)
+  }
+
+  private var done: some ToolbarContent {
+    ToolbarItem(placement: .confirmationAction) {
+      Button("Done", systemImage: "checkmark", role: .close) { dismiss() }.accessibilityIdentifier("settings-done")
+    }
   }
 
   private func section(_ title: String?, _ pages: [SettingsPage]) -> some View {
@@ -125,6 +132,30 @@ struct SettingsView: View {
     }
     .listRowBackground(look.surface)
   }
+}
+
+/// A button that is a row of its own.
+struct RowButtonStyle: ButtonStyle {
+  @Environment(\.look) private var look
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .foregroundStyle(!isEnabled ? look.muted : configuration.role == .destructive ? look.danger : look.accent)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(.rect)
+      .opacity(configuration.isPressed ? 0.5 : 1)
+  }
+}
+
+/// The small print under a group of settings.
+struct Footnote: View {
+  let text: String
+  @Environment(\.look) private var look
+
+  init(_ text: String) { self.text = text }
+
+  var body: some View { Text(text).foregroundStyle(look.muted) }
 }
 
 extension View {
@@ -201,9 +232,10 @@ private struct ThemeSettings: View {
         Button("Make Your Own Theme", systemImage: "paintbrush") {
           edit(Choice(id: "", theme: look.theme, name: "My theme"), isCopy: true)
         }
-        Button("Open a Theme File", systemImage: "square.and.arrow.down") { isImporting = true }
+        .buttonStyle(RowButtonStyle())
+        Button("Open a Theme File", systemImage: "square.and.arrow.down") { isImporting = true }.buttonStyle(RowButtonStyle())
       } footer: {
-        Text("Theme files are the desktop app’s: JSON, or Markdown with the JSON in it.")
+        Footnote("Theme files are the desktop app’s: JSON, or Markdown with the JSON in it.")
       }
       .listRowBackground(look.surface)
     }
@@ -407,7 +439,7 @@ private struct TextSettings: View {
       } header: {
         Text("Lists, bars and menus")
       } footer: {
-        Text("Sizes also follow the text size in the phone’s own settings.")
+        Footnote("Sizes also follow the text size in the phone’s own settings.")
       }
       .listRowBackground(look.surface)
     }
@@ -437,7 +469,7 @@ private struct ShapeSettings: View {
         ValueSlider(title: "Spacing", value: percent(\.density), range: 80...130, step: 5, shown: "\(shape.density)%")
         ValueSlider(title: "Lines", value: percent(\.lines), range: 0...250, step: 25, shown: shape.lines == 0 ? "None" : "\(shape.lines)%")
         ValueSlider(title: "Shadows", value: percent(\.shadows), range: 0...200, step: 25, shown: shape.shadows == 0 ? "None" : "\(shape.shadows)%")
-        Button("Reset") { withAnimation(look.spring) { app.preferences.shape = .standard } }.disabled(shape == .standard)
+        Button("Reset") { withAnimation(look.spring) { app.preferences.shape = .standard } }.buttonStyle(RowButtonStyle()).disabled(shape == .standard)
       }
       .listRowBackground(look.surface)
       Section {
@@ -446,7 +478,7 @@ private struct ShapeSettings: View {
       } header: {
         Text("Motion and touch")
       } footer: {
-        Text("Notes open with a zoom out of their row. With less motion they fade in.")
+        Footnote("Notes open with a zoom out of their row. With less motion they fade in.")
       }
       .listRowBackground(look.surface)
     }
@@ -542,7 +574,7 @@ struct ActionPicker<Action: ActionLabel, Extra: View>: View {
       } header: {
         Text("Shown")
       } footer: {
-        Text(footer)
+        Footnote(footer)
       }
       .listRowBackground(look.surface)
       if !left.isEmpty {
@@ -619,6 +651,7 @@ private struct BarSettings: View {
             app.preferences.formatBar = standard.formatBar
           }
         }
+        .buttonStyle(RowButtonStyle())
       }
       .listRowBackground(look.surface)
     }
@@ -660,7 +693,7 @@ private struct EditorSettings: View {
       } header: {
         Text("Show Markdown marks")
       } footer: {
-        Text("Marks are the ** and # that format the text. Notes stay Markdown files either way.")
+        Footnote("Marks are the ** and # that format the text. Notes stay Markdown files either way.")
       }
       .listRowBackground(look.surface)
       Section {
@@ -674,7 +707,7 @@ private struct EditorSettings: View {
       Section {
         Toggle("Load web pages right away", isOn: $app.preferences.loadsEmbeds)
       } footer: {
-        Text("Off, a page or a video in a note loads when you tap it, so its site doesn’t hear from your phone before.")
+        Footnote("Off, a page or a video in a note loads when you tap it, so its site doesn’t hear from your phone before.")
       }
       .listRowBackground(look.surface)
       Section {
@@ -683,7 +716,7 @@ private struct EditorSettings: View {
         }
         Toggle("New notes go in the open folder", isOn: $app.preferences.newNotesInFolder)
       } footer: {
-        Text("Quick capture and the calendar write in the day’s note, like \(app.preferences.dailyFolder)/\(AppModel.day()).")
+        Footnote("Quick capture and the calendar write in the day’s note, like \(app.preferences.dailyFolder)/\(AppModel.day()).")
       }
       .listRowBackground(look.surface)
     }
@@ -722,9 +755,9 @@ private struct VaultSettings: View {
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = vault }
           }
         }
-        Button("New Vault", systemImage: "plus") { app.prompt = .newVault }
+        Button("New Vault", systemImage: "plus") { app.prompt = .newVault }.buttonStyle(RowButtonStyle())
       } footer: {
-        Text("Each vault is a folder of Markdown files. You can see them in the Files app, under On My iPhone → Quicknote.")
+        Footnote("Each vault is a folder of Markdown files. You can see them in the Files app, under On My iPhone → Quicknote.")
       }
       .listRowBackground(look.surface)
     }

@@ -15,8 +15,8 @@ final class QuicknoteUITests: XCTestCase {
     if (testRun?.failureCount ?? 0) > 0 { shoot("Failed, \(name)") }
   }
 
-  private func launch(_ appearance: XCUIDevice.Appearance = .dark) {
-    XCUIDevice.shared.appearance = appearance
+  private func launch() {
+    XCUIDevice.shared.appearance = .dark
     XCUIDevice.shared.orientation = .portrait
     app.launch()
     XCTAssert(note("Everything at once").waitForExistence(timeout: 30))
@@ -168,6 +168,26 @@ final class QuicknoteUITests: XCTestCase {
     wait(note("Hut dinner"))
     settle()
     shoot("23 Search")
+  }
+
+  /// Recorded by the build, which makes pictures of the moments marked here.
+  func testMotion() {
+    launch()
+    settle(1.5)
+    func mark(_ name: String) { print("MARK \(name) \(Date().timeIntervalSince1970)") }
+    let row = note("Weekend in the hills")
+    mark("open")
+    row.tap()
+    wait(text)
+    settle(1.5)
+    mark("back")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    wait(element("settings"))
+    settle(1.5)
+    mark("compose")
+    element("newNote").tap()
+    wait(element("note-title"))
+    settle(1.5)
   }
 
   /// The whole way to a real server and back, when there is one.

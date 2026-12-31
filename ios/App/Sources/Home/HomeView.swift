@@ -7,17 +7,17 @@ struct HomeView: View {
   @Environment(\.look) private var look
   @Environment(\.zoomSpace) private var zoom
   @State private var search = ""
+  @State private var results: [NoteSearch.Result]?
   @State private var isTitleHidden = false
 
   private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
   var body: some View {
     List {
-      HomeHeader()
-        .bareRow(top: 2, bottom: 0)
+      if !isSearching { HomeHeader().bareRow(top: 2, bottom: 0) }
       if let store = app.store, store.isLoaded {
         if isSearching {
-          SearchResults(query: search, notes: store.list)
+          SearchResults(query: search, results: results)
         } else {
           if let status = app.status, status.needsAttention { AttentionRow(status: status).bareRow(top: 16) }
           ForEach(app.preferences.home) { section in
@@ -73,12 +73,26 @@ struct HomeView: View {
         }
       }
     }
+    .task(id: SearchKey(query: isSearching ? search : "", vault: app.store?.id, version: app.store?.version)) {
+      guard isSearching, let store = app.store else {
+        results = nil
+        return
+      }
+      let found = await store.searcher.search(store.list, for: search)
+      if !Task.isCancelled { withAnimation(look.soft) { results = found } }
+    }
     .task(id: app.store?.version) {
       // The links, tags and tasks follow a little behind the notes.
       try? await Task.sleep(for: .milliseconds(150))
       if !Task.isCancelled { await app.store?.updateIndex() }
     }
   }
+}
+
+private struct SearchKey: Equatable {
+  var query: String
+  var vault: String?
+  var version: Int?
 }
 
 struct HomeActionButton: View {
@@ -235,12 +249,22 @@ struct SyncBadge: View {
   @Environment(\.look) private var look
 
   var body: some View {
-    Image(systemName: icon)
-      .foregroundStyle(color)
-      .symbolEffect(.rotate, options: .repeat(.continuous), isActive: tone == .busy && !look.reducesMotion)
-      .contentTransition(.symbolEffect(.replace))
-      .font(.caption.weight(.semibold))
-      .accessibilityHidden(true)
+    ZStack {
+      // Two images, or the one that comes after would still be turning.
+      if tone == .busy {
+        Image(systemName: icon)
+          .symbolEffect(.rotate, options: .repeat(.continuous), isActive: !look.reducesMotion)
+          .transition(.opacity)
+      } else {
+        Image(systemName: icon)
+          .contentTransition(.symbolEffect(.replace))
+          .transition(.opacity)
+      }
+    }
+    .foregroundStyle(color)
+    .font(.caption.weight(.semibold))
+    .animation(.easeOut(duration: 0.2), value: tone)
+    .accessibilityHidden(true)
   }
 
   private var icon: String {

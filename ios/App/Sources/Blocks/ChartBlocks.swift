@@ -126,6 +126,8 @@ struct GraphBlock: View {
         .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in axis } }
         .chartPlotStyle { $0.clipped() }
         .frame(height: 190)
+        let unread = GraphExpression.lines(in: content).filter { GraphExpression($0) == nil }
+        if !unread.isEmpty { Text("Can’t draw \(unread.joined(separator: ", "))").font(.footnote).foregroundStyle(look.danger) }
       }
       .padding(14)
       .background(look.card, in: .rect(cornerRadius: look.corner(16), style: .continuous))

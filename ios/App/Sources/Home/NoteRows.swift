@@ -72,7 +72,7 @@ struct NoteRow: View {
       NoteRowLabel(note: note, list: list)
     }
     .buttonStyle(CardRowStyle(place: place))
-    .zoomSource(source, in: zoom, corner: look.cardCorner, color: look.surface)
+    .zoomSource(source, in: zoom)
     .contextMenu {
       NoteMenu(note: note)
     } preview: {
@@ -180,7 +180,7 @@ struct NoteCard: View {
         .frame(height: 148)
         .clipShape(.rect(cornerRadius: look.corner(18), style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: look.corner(18), style: .continuous).strokeBorder(look.line, lineWidth: look.lineWidth) }
-        .zoomSource(source, in: zoom, corner: look.corner(18), color: look.surface)
+        .zoomSource(source, in: zoom)
         VStack(spacing: 2) {
           HStack(spacing: 4) {
             if note.isPinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(look.accent) }
