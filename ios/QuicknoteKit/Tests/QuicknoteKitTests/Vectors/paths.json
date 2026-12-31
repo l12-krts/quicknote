@@ -1,0 +1,592 @@
+{
+ "segments": [
+  {
+   "name": "Plan",
+   "safe": "Plan",
+   "path": "Folder/Sub/Plan.md"
+  },
+  {
+   "name": "a/b\\c",
+   "safe": "a-b-c",
+   "path": "Folder/Sub/a-b-c.md"
+  },
+  {
+   "name": "what? <now>: \"yes\" | *",
+   "safe": "what now yes",
+   "path": "Folder/Sub/what now yes.md"
+  },
+  {
+   "name": "  spaces  ",
+   "safe": "spaces",
+   "path": "Folder/Sub/spaces.md"
+  },
+  {
+   "name": "...dots...",
+   "safe": "dots",
+   "path": "Folder/Sub/dots.md"
+  },
+  {
+   "name": "CON",
+   "safe": "CON_",
+   "path": "Folder/Sub/CON_.md"
+  },
+  {
+   "name": "con.txt",
+   "safe": "con_.txt",
+   "path": "Folder/Sub/con_.txt.md"
+  },
+  {
+   "name": "nul",
+   "safe": "nul_",
+   "path": "Folder/Sub/nul_.md"
+  },
+  {
+   "name": "Com1 notes",
+   "safe": "Com1 notes",
+   "path": "Folder/Sub/Com1 notes.md"
+  },
+  {
+   "name": "",
+   "safe": "Untitled",
+   "path": "Folder/Sub/Untitled.md"
+  },
+  {
+   "name": ".",
+   "safe": "Untitled",
+   "path": "Folder/Sub/Untitled.md"
+  },
+  {
+   "name": "..",
+   "safe": "Untitled",
+   "path": "Folder/Sub/Untitled.md"
+  },
+  {
+   "name": ".hidden",
+   "safe": "hidden",
+   "path": "Folder/Sub/hidden.md"
+  },
+  {
+   "name": "tab\there",
+   "safe": "tabhere",
+   "path": "Folder/Sub/tabhere.md"
+  },
+  {
+   "name": "Grüße",
+   "safe": "Grüße",
+   "path": "Folder/Sub/Grüße.md"
+  },
+  {
+   "name": "Grüße",
+   "safe": "Grüße",
+   "path": "Folder/Sub/Grüße.md"
+  },
+  {
+   "name": "ÇA",
+   "safe": "ÇA",
+   "path": "Folder/Sub/ÇA.md"
+  },
+  {
+   "name": "ΟΔΟΣ",
+   "safe": "ΟΔΟΣ",
+   "path": "Folder/Sub/ΟΔΟΣ.md"
+  },
+  {
+   "name": "İstanbul",
+   "safe": "İstanbul",
+   "path": "Folder/Sub/İstanbul.md"
+  },
+  {
+   "name": "ＦＵＬＬ",
+   "safe": "ＦＵＬＬ",
+   "path": "Folder/Sub/ＦＵＬＬ.md"
+  },
+  {
+   "name": "日本",
+   "safe": "日本",
+   "path": "Folder/Sub/日本.md"
+  },
+  {
+   "name": "🎉 party",
+   "safe": "🎉 party",
+   "path": "Folder/Sub/🎉 party.md"
+  },
+  {
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "safe": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "path": "Folder/Sub/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.md"
+  },
+  {
+   "name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé end",
+   "safe": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "path": "Folder/Sub/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé.md"
+  },
+  {
+   "name": "trailing.",
+   "safe": "trailing",
+   "path": "Folder/Sub/trailing.md"
+  },
+  {
+   "name": "trailing ",
+   "safe": "trailing",
+   "path": "Folder/Sub/trailing.md"
+  },
+  {
+   "name": "a\u0000b",
+   "safe": "ab",
+   "path": "Folder/Sub/ab.md"
+  },
+  {
+   "name": "line\nbreak",
+   "safe": "linebreak",
+   "path": "Folder/Sub/linebreak.md"
+  },
+  {
+   "name": "LPT9.md",
+   "safe": "LPT9_.md",
+   "path": "Folder/Sub/LPT9_.md.md"
+  },
+  {
+   "name": "Straße",
+   "safe": "Straße",
+   "path": "Folder/Sub/Straße.md"
+  }
+ ],
+ "keys": [
+  {
+   "path": "Plan",
+   "key": "plan"
+  },
+  {
+   "path": "a/b\\c",
+   "key": "a/b\\c"
+  },
+  {
+   "path": "what? <now>: \"yes\" | *",
+   "key": "what? <now>: \"yes\" | *"
+  },
+  {
+   "path": "  spaces  ",
+   "key": "  spaces  "
+  },
+  {
+   "path": "...dots...",
+   "key": "...dots..."
+  },
+  {
+   "path": "CON",
+   "key": "con"
+  },
+  {
+   "path": "con.txt",
+   "key": "con.txt"
+  },
+  {
+   "path": "nul",
+   "key": "nul"
+  },
+  {
+   "path": "Com1 notes",
+   "key": "com1 notes"
+  },
+  {
+   "path": "",
+   "key": ""
+  },
+  {
+   "path": ".",
+   "key": "."
+  },
+  {
+   "path": "..",
+   "key": ".."
+  },
+  {
+   "path": ".hidden",
+   "key": ".hidden"
+  },
+  {
+   "path": "tab\there",
+   "key": "tab\there"
+  },
+  {
+   "path": "Grüße",
+   "key": "grüße"
+  },
+  {
+   "path": "Grüße",
+   "key": "grüße"
+  },
+  {
+   "path": "ÇA",
+   "key": "ça"
+  },
+  {
+   "path": "ΟΔΟΣ",
+   "key": "οδος"
+  },
+  {
+   "path": "İstanbul",
+   "key": "i̇stanbul"
+  },
+  {
+   "path": "ＦＵＬＬ",
+   "key": "ｆｕｌｌ"
+  },
+  {
+   "path": "日本",
+   "key": "日本"
+  },
+  {
+   "path": "🎉 party",
+   "key": "🎉 party"
+  },
+  {
+   "path": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "path": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé end",
+   "key": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé end"
+  },
+  {
+   "path": "trailing.",
+   "key": "trailing."
+  },
+  {
+   "path": "trailing ",
+   "key": "trailing "
+  },
+  {
+   "path": "a\u0000b",
+   "key": "a\u0000b"
+  },
+  {
+   "path": "line\nbreak",
+   "key": "line\nbreak"
+  },
+  {
+   "path": "LPT9.md",
+   "key": "lpt9.md"
+  },
+  {
+   "path": "Straße",
+   "key": "straße"
+  },
+  {
+   "path": "a.md",
+   "key": "a.md"
+  },
+  {
+   "path": "A/B/C.md",
+   "key": "a/b/c.md"
+  },
+  {
+   "path": "a//b.md",
+   "key": "a//b.md"
+  },
+  {
+   "path": "/a.md",
+   "key": "/a.md"
+  },
+  {
+   "path": "a/../b.md",
+   "key": "a/../b.md"
+  },
+  {
+   "path": "a/./b.md",
+   "key": "a/./b.md"
+  },
+  {
+   "path": ".trash/1/a.md",
+   "key": ".trash/1/a.md"
+  },
+  {
+   "path": ".obsidian/x",
+   "key": ".obsidian/x"
+  },
+  {
+   "path": "node_modules/x.js",
+   "key": "node_modules/x.js"
+  },
+  {
+   "path": "a/.b/c.md",
+   "key": "a/.b/c.md"
+  },
+  {
+   "path": "x.qn-tmp",
+   "key": "x.qn-tmp"
+  },
+  {
+   "path": "con/a.md",
+   "key": "con/a.md"
+  },
+  {
+   "path": "a/nul.md",
+   "key": "a/nul.md"
+  },
+  {
+   "path": "a/b .md",
+   "key": "a/b .md"
+  },
+  {
+   "path": "a/b./c.md",
+   "key": "a/b./c.md"
+  },
+  {
+   "path": "a:b.md",
+   "key": "a:b.md"
+  },
+  {
+   "path": "attachments/pic.PNG",
+   "key": "attachments/pic.png"
+  },
+  {
+   "path": "notes.TXT",
+   "key": "notes.txt"
+  },
+  {
+   "path": "x.json",
+   "key": "x.json"
+  },
+  {
+   "path": "x.markdown",
+   "key": "x.markdown"
+  },
+  {
+   "path": "Thumbs.db",
+   "key": "thumbs.db"
+  },
+  {
+   "path": ".DS_Store",
+   "key": ".ds_store"
+  },
+  {
+   "path": "desktop.ini",
+   "key": "desktop.ini"
+  },
+  {
+   "path": "a\\b.md",
+   "key": "a\\b.md"
+  },
+  {
+   "path": "ÄÖ/é.md",
+   "key": "äö/é.md"
+  },
+  {
+   "path": "long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/a.md",
+   "key": "long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/a.md"
+  },
+  {
+   "path": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.md",
+   "key": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.md"
+  }
+ ],
+ "sync": [
+  {
+   "path": "a.md",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "A/B/C.md",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a//b.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "/a.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a/../b.md",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": true
+  },
+  {
+   "path": "a/./b.md",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": true
+  },
+  {
+   "path": ".trash/1/a.md",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": true
+  },
+  {
+   "path": ".obsidian/x",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": "node_modules/x.js",
+   "isProblem": false,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": "a/.b/c.md",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": true
+  },
+  {
+   "path": "x.qn-tmp",
+   "isProblem": false,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": "con/a.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a/nul.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a/b .md",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a/b./c.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "a:b.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "attachments/pic.PNG",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": false
+  },
+  {
+   "path": "notes.TXT",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "x.json",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": false
+  },
+  {
+   "path": "x.markdown",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "Thumbs.db",
+   "isProblem": false,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": ".DS_Store",
+   "isProblem": true,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": "desktop.ini",
+   "isProblem": false,
+   "isExcluded": true,
+   "isMergeable": false
+  },
+  {
+   "path": "a\\b.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "ÄÖ/é.md",
+   "isProblem": false,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/a.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  },
+  {
+   "path": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.md",
+   "isProblem": true,
+   "isExcluded": false,
+   "isMergeable": true
+  }
+ ],
+ "unique": [
+  {
+   "folder": "attachments",
+   "name": "pic.png",
+   "taken": [],
+   "path": "attachments/pic.png"
+  },
+  {
+   "folder": "attachments",
+   "name": "pic.png",
+   "taken": [
+    "attachments/pic.png",
+    "attachments/pic 1.png"
+   ],
+   "path": "attachments/pic 2.png"
+  }
+ ],
+ "destinations": [
+  {
+   "path": "attachments/pic.png",
+   "destination": "attachments/pic.png",
+   "back": "attachments/pic.png"
+  },
+  {
+   "path": "attachments/my pic (1).png",
+   "destination": "<attachments/my pic (1).png>",
+   "back": "attachments/my pic (1).png"
+  },
+  {
+   "path": "a/b<c>.png",
+   "destination": "<a/b%3Cc%3E.png>",
+   "back": "a/b%3Cc%3E.png"
+  },
+  {
+   "path": "ünï code.pdf",
+   "destination": "<ünï code.pdf>",
+   "back": "ünï code.pdf"
+  },
+  {
+   "path": "per%20cent.png",
+   "destination": "per%20cent.png",
+   "back": "per%20cent.png"
+  }
+ ]
+}

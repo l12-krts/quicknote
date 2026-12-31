@@ -1,0 +1,783 @@
+{
+ "parsed": [
+  {
+   "raw": "<!-- quicknote: {} -->\n",
+   "id": null,
+   "pinned": false,
+   "content": "",
+   "again": "<!-- quicknote: {} -->\n"
+  },
+  {
+   "raw": "<!-- quicknote: {} -->\nHello",
+   "id": null,
+   "pinned": false,
+   "content": "Hello",
+   "again": "<!-- quicknote: {} -->\nHello"
+  },
+  {
+   "raw": "<!-- quicknote: {} -->\n\n\nTwo blank lines first\n",
+   "id": null,
+   "pinned": false,
+   "content": "\n\nTwo blank lines first\n",
+   "again": "<!-- quicknote: {} -->\n\n\nTwo blank lines first\n"
+  },
+  {
+   "raw": "<!-- quicknote: {} -->\nWindows\r\nlines\rand old Mac",
+   "id": null,
+   "pinned": false,
+   "content": "Windows\nlines\nand old Mac",
+   "again": "<!-- quicknote: {} -->\nWindows\nlines\nand old Mac"
+  },
+  {
+   "raw": "<!-- quicknote: {} -->\n<!-- quicknote: inside -->",
+   "id": null,
+   "pinned": false,
+   "content": "<!-- quicknote: inside -->",
+   "again": "<!-- quicknote: {} -->\n<!-- quicknote: inside -->"
+  },
+  {
+   "raw": "<!-- quicknote: {} -->\n﻿bom",
+   "id": null,
+   "pinned": false,
+   "content": "﻿bom",
+   "again": "<!-- quicknote: {} -->\n﻿bom"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\nHello",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "Hello",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\nHello"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n\n\nTwo blank lines first\n",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "\n\nTwo blank lines first\n",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n\n\nTwo blank lines first\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\nWindows\r\nlines\rand old Mac",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "Windows\nlines\nand old Mac",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\nWindows\nlines\nand old Mac"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n<!-- quicknote: inside -->",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "<!-- quicknote: inside -->",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n<!-- quicknote: inside -->"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n﻿bom",
+   "id": "n-abc",
+   "pinned": false,
+   "content": "﻿bom",
+   "again": "<!-- quicknote: {\"id\":\"n-abc\",\"createdAt\":\"2026-01-02T03:04:05.678Z\",\"updatedAt\":\"2026-02-02T03:04:05.678Z\"} -->\n﻿bom"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\nHello",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "Hello",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\nHello"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n\n\nTwo blank lines first\n",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "\n\nTwo blank lines first\n",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n\n\nTwo blank lines first\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\nWindows\r\nlines\rand old Mac",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "Windows\nlines\nand old Mac",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\nWindows\nlines\nand old Mac"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n<!-- quicknote: inside -->",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "<!-- quicknote: inside -->",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n<!-- quicknote: inside -->"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n﻿bom",
+   "id": "quote \" back \\ tab \t line \n end \u0001 é 日 🎉 --> <!--",
+   "pinned": true,
+   "content": "﻿bom",
+   "again": "<!-- quicknote: {\"id\":\"quote \\\" back \\\\ tab \\t line \\n end \\u0001 é 日 🎉 --\\u003e <!--\",\"createdAt\":\"2026-01-02\",\"pinned\":true} -->\n﻿bom"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n",
+   "id": "n-x",
+   "pinned": false,
+   "content": "",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\nHello",
+   "id": "n-x",
+   "pinned": false,
+   "content": "Hello",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\nHello"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n\n\nTwo blank lines first\n",
+   "id": "n-x",
+   "pinned": false,
+   "content": "\n\nTwo blank lines first\n",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n\n\nTwo blank lines first\n"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\nWindows\r\nlines\rand old Mac",
+   "id": "n-x",
+   "pinned": false,
+   "content": "Windows\nlines\nand old Mac",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\nWindows\nlines\nand old Mac"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n<!-- quicknote: inside -->",
+   "id": "n-x",
+   "pinned": false,
+   "content": "<!-- quicknote: inside -->",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n<!-- quicknote: inside -->"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n﻿bom",
+   "id": "n-x",
+   "pinned": false,
+   "content": "﻿bom",
+   "again": "<!-- quicknote: {\"id\":\"n-x\",\"updatedAt\":\"not a date\"} -->\n﻿bom"
+  },
+  {
+   "raw": "No header",
+   "id": null,
+   "pinned": false,
+   "content": "No header",
+   "again": "<!-- quicknote: {} -->\nNo header"
+  },
+  {
+   "raw": "﻿No header, a mark",
+   "id": null,
+   "pinned": false,
+   "content": "No header, a mark",
+   "again": "<!-- quicknote: {} -->\nNo header, a mark"
+  },
+  {
+   "raw": "<!-- quicknote: {broken -->\nBody",
+   "id": null,
+   "pinned": false,
+   "content": "Body",
+   "again": "<!-- quicknote: {} -->\nBody"
+  },
+  {
+   "raw": "<!--quicknote:{\"id\":\"tight\"}-->\nBody",
+   "id": "tight",
+   "pinned": false,
+   "content": "Body",
+   "again": "<!-- quicknote: {\"id\":\"tight\"} -->\nBody"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"a\"} -->   \nBody",
+   "id": "a",
+   "pinned": false,
+   "content": "Body",
+   "again": "<!-- quicknote: {\"id\":\"a\"} -->\nBody"
+  },
+  {
+   "raw": "<!-- quicknote: {\"id\":\"a\"} --> Body on the line",
+   "id": "a",
+   "pinned": false,
+   "content": "Body on the line",
+   "again": "<!-- quicknote: {\"id\":\"a\"} -->\nBody on the line"
+  },
+  {
+   "raw": "<!-- other -->\nBody",
+   "id": null,
+   "pinned": false,
+   "content": "<!-- other -->\nBody",
+   "again": "<!-- quicknote: {} -->\n<!-- other -->\nBody"
+  }
+ ],
+ "merged": [
+  {
+   "base": "",
+   "ours": "日本語の文章です。今日は晴れ。 🎉\none two three four five\nEmoji 👩‍👩‍👧 and é\n```",
+   "theirs": "日本語の文章です。今日は晴れ。\none two three four five\nEmoji 👩‍👩‍👧 and é\n```",
+   "clean": false,
+   "text": "<<<<<<< This device\n日本語の文章です。今日は晴れ。 🎉\n=======\n日本語の文章です。今日は晴れ。\n>>>>>>> Other device\none two three four five\nEmoji 👩‍👩‍👧 and é\n```"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n| a | b |\n# Plans\n# Plans\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n| a | b |\n# Plans\n# Plans Straße\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n| a | b |\n# Plans\n# Plans\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| a | b |\n# Plans\n# Plans Straße\nThe quick brown fox jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"pinned\":true} -->\n```\n# Plans\n```\n```",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n```\n# Plans\nnew",
+   "theirs": "<!-- quicknote: {\"pinned\":true} -->\n```\n| - | - |\n晴 Plans\n```\n```",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n```\n| - | - |\n晴 Plans\nnew"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\nThe quick brown fox jumps over the lazy dog.\n    indented\ntail  ",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\nThe quick brown fox jumps over the lazy dog.\n    indented\ntail  "
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\none two three four five\n    indented\ntail  \nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\none two three four five\n    indented\ntail  \nEmoji 👩‍👩‍👧 晴 words é",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\none two and then three four five\n    indented\nStraße  \nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\none two and then three four five\n    indented\nStraße  \nEmoji 👩‍👩‍👧 晴 words é"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\"} -->\nEmoji 👩‍👩‍👧 and é\n| a | b |\none two three four five\n\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。",
+   "ours": "Emoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n| a | b |\n\n日本語の文章です。今日は晴れ。 \n日本語の文章です。今日は晴れ。",
+   "theirs": "Emoji 👩‍👩‍👧 and é\n| a | b |\none two three four five\n\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。",
+   "clean": true,
+   "text": "Emoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n| a | b |\n\n日本語の文章です。今日は晴れ。 \n日本語の文章です。今日は晴れ。"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\n\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\nStraße \nEin Satz mit Umlauten: Grüße!",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n\n\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\n```",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n\nStraße \nEin Satz mit Umlauten: Grüße!\n```"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n\n\n| - | - |\n- [ ] call Ana\n",
+   "ours": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n\n# Plans\n\n| - | - |\nEmoji 👩‍👩‍👧 and é\n- [ ] call - item Ana\n",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n\n| - | - |\n- [ ] call Ana\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n# Plans\n\n| - | - |\nEmoji 👩‍👩‍👧 and é\n- [ ] call - item Ana\n"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\ntail  \n# Plans\n    indented\n日本語の文章です。今日は晴れ。\n# Plans\n    indented\ntail  \nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n# Plans\n    indented\n日本語の文章です。今日は晴れ。\n    indented\ntail  ",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\ntail  \n# Plans\n    indented\n日本語の文章です。今日は晴れ。\n# Plans\n    indented\ntail  \nThe quick brown fox jumps over the lazy dog.\n=======\n# Plans\n    indented\n日本語の文章です。今日は晴れ。\n    indented\ntail  \n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n\n    indented\nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"pinned\":true} -->\n\n- [ ] call Ana\n    indented 🎉\nEmoji 👩‍👩‍👧 and é",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n\n    indented\nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n\n- [ ] call Ana\n    indented 🎉\nEmoji 👩‍👩‍👧 and é"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\none two three four five\n| a | b |\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+   "ours": "one two three four five\n| a | b |\n quick brown fox jumps over the lazy dog.\n| - | - |",
+   "theirs": "one two three four five\n| a | b |\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+   "clean": true,
+   "text": "one two three four five\n| a | b |\n quick brown fox jumps over the lazy dog.\n| - | - |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n    indented",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- item - [x] pay rent\n    indented",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"pinned\":true} -->\n    indented",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- item - [x] pay rent\n    indented"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\none two three four five\n- [x] pay rent",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\none two three four five\n- [x] Straße - item pay rent\nEmoji 👩‍👩‍👧 and é",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n- [x] pay rent",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- [x] Straße - item pay rent\nEmoji 👩‍👩‍👧 and é"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\none two three four five\n\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n```\none two three four five\n\n\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\none two three four five\n\nThe quick brown fox jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n```\none two three four five\n\n\nThe quick brown fox jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n\n and then\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n晴 ",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\n\n and then\nThe quick brown fox jumps over the lazy dog.\n=======\n晴 \n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n- [ ] call Ana\n```\n| a | b |\n# Plans",
+   "ours": "- [ ] call Ana\n```\n| a | b |\n# Plans\n日本語の文章です。今日は晴れ。",
+   "theirs": "- [ ] call Ana\n```\n| a | b |\n# Plans",
+   "clean": true,
+   "text": "- [ ] call Ana\n```\n| a | b |\n# Plans\n日本語の文章です。今日は晴れ。"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\n# Plans\n    indented\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n    indented\n# Plans\n    indented\nThe quick brown fox jumps over the lazy dog.\nThe words quick brown fox jumps over the lazy dog.",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\n# Plans\n    indented\nThe quick brown fox jumps over the lazy dog.\n<<<<<<< This device\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\n=======\nThe words quick brown fox jumps over the lazy dog.\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n# Plans\n- [ ] call Ana\n- [ ] call Ana\n",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n# Plans\n- [ ] call Ana\n- [ ] call Ana\n",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n# Plans\n- [ ] call Ana\n- [ ] call Ana\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n# Plans\n- [ ] call Ana\n- [ ] call Ana\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\n    indented\n- [x] pay rent",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\n- [x] pay rent",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\nThe quick brown fox jumps over the Straße lazy dog.\ntail words ",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the Straße lazy dog.\ntail words "
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\"} -->\n| a | b |\n\n- [x] pay rent",
+   "ours": "```\n| a | b |\n\n| - | - |\n- [x] pay rent",
+   "theirs": "| a | b |\n\n- [x] pay rent",
+   "clean": false,
+   "text": "<<<<<<< This device\n```\n=======\n>>>>>>> Other device\n| a | b |\n\n| - | - |\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"pinned\":true} -->\n",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\n",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n# Plans\n日本語の文章です。今日は晴れ。\none two three four five\n\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n# Plans\none two three four five\n\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\"} -->\n晴 words Plans\n日本語の文章です。今日は晴れ。\none two three four five\n\nThe quick brown fox jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n晴 words Plans\none two three four five\n\nThe quick brown fox jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent\n# Plans\n```",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent\n晴 Plans",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n- [x] pay rent\n# Plans\n```",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- [x] pay rent\n晴 Plans"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\nThe quick brown fox jumps over the x dog.\none two three four five\nEmoji 👩‍👩‍👧 and é\none two three four five",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\none two three four five\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and Straße é\nnew one two three four five",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n<<<<<<< This device\nThe quick brown fox jumps over the x dog.\none two three four five\nEmoji 👩‍👩‍👧 and é\none two three four five\n=======\nThe quick brown fox jumps over the lazy dog.\none two three four five\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and Straße é\nnew one two three four five\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\ntail  \nThe quick brown fox jumps over the lazy dog.\n# Plans",
+   "ours": "日本語の文章です。今日は晴れ。\ntail  \nThe quick brown fox jumps over the lazy dog. x\n# Plans",
+   "theirs": "日本語の文章です。今日は晴れ。\ntail  \nThe quick brown fox jumps over the lazy dog.\n# Plans",
+   "clean": true,
+   "text": "日本語の文章です。今日は晴れ。\ntail  \nThe quick brown fox jumps over the lazy dog. x\n# Plans"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\nEmoji 👩‍👩‍👧 and é\ntail  \n日本語の文章です。今日は晴れ。\n```\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\ntail  \n日本語の文章です。今日は晴れ。\n```\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n 👩‍👩‍👧 and é\ntail  \n日本語の文章です。今日は晴れ。\n```",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\n=======\n 👩‍👩‍👧 and é\n>>>>>>> Other device\ntail  \n日本語の文章です。今日は晴れ。\n```"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n| - | - |\n| - | - |\n    indented\n# Plans\n- [ ] call Ana\n| a | b |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n| - | - |\none two three four five\n| - | - |\n    indented\n# Plans\n- [ ] call Ana words\n| a | b |",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| - | - |\n| - | - |\n    indented\n# Plans\n- [ ] call Ana\n| a | b |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n| - | - |\none two three four five\n| - | - |\n    indented\n# Plans\n- [ ] call Ana words\n| a | b |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é Straße",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é Straße"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| - | - |",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| - | - |",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n| - | - |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n| - | - |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\n日本語の文章です。今日は晴れ。\n# Plans\n- [ ] call Ana",
+   "ours": "\none two three four five\n日本語の文章です。今日は晴れ。\n# Plans\n- [ ] call Ana",
+   "theirs": "\n日本語の文章です。今日は晴れ。\n# Plans\n- [ ] call Ana",
+   "clean": true,
+   "text": "\none two three four five\n日本語の文章です。今日は晴れ。\n# Plans\n- [ ] call Ana"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\nEmoji 👩‍👩‍👧 and é\n\none two three four five\n\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\ntail  \n```\n    indented\nEmoji 👩‍👩‍👧 and é\n\none two three four five\n\n- [ ] call Ana",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\nEmoji 👩‍👩‍👧 and é\n\none two three four five\n\n- [ ] call Ana",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\ntail  \n```\n    indented\nEmoji 👩‍👩‍👧 and é\n\none two three four five\n\n- [ ] call Ana"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n\n    indented",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n```\n and then\n- [ ] call Ana\n",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\n\n    indented\n=======\n```\n and then\n- [ ] call Ana\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\nEmoji 👩‍👩‍👧 and é\n```\ntail  ",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nEmoji 👩‍👩‍👧 and é\n```\n```\ntail  ",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nEmoji 👩‍👩‍👧 and é\n```\ntail  ",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nEmoji 👩‍👩‍👧 and é\n```\n```\ntail  "
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\n| a | b |\n x",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| a | b |\n x"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n| a | b |\n```\n- [x] pay rent\n| - | - |\n- [x] pay rent",
+   "ours": "日本語の文章です。今日は晴れ。 \n| a | b |\n```\n- [x] pay rent - item\n| - | - |\n- [x] pay rent",
+   "theirs": "| a | b |\n```\n- [x] pay rent\n| - | - |\n- [x] pay rent",
+   "clean": false,
+   "text": "<<<<<<< This device\n日本語の文章です。今日は晴れ。 \n=======\n>>>>>>> Other device\n| a | b |\n```\n- [x] pay rent - item\n| - | - |\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n- [x] pay rent",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n- [ ] call Ana",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n- [ ] call Ana",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n- [ ] call Ana"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\n- [x]  rent\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。 晴\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\n- [x]  rent\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。 晴\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!\n| - | - |"
+  },
+  {
+   "base": "",
+   "ours": "    indented",
+   "theirs": "    indented\n- [x] pay rent",
+   "clean": false,
+   "text": "<<<<<<< This device\n    indented\n=======\n    indented\n- [x] pay rent\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"nonsense\"} -->\n- [ ] call Ana\ntail  \n    indented\nEmoji 👩‍👩‍👧 and é\n\ntail  ",
+   "ours": "<!-- quicknote: {\"updatedAt\":\"nonsense\"} -->\n- [ ] call Ana\ntail  \n    indented\nEmoji 👩‍👩‍👧 and é\n\ntail  ",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana\ntail  \n    indented\nEmoji 👩‍👩‍👧 and é\n\ntail  ",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana\ntail  \n    indented\nEmoji 👩‍👩‍👧 and é\n\ntail  "
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n```\n| a | b |\n- [ ] call Ana\n| a | b |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\nStraße\n- [ ] call Ana\n| a | b |",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n```\n| a | b |\n- [ ] call Ana\n    indented\n| a | b |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\nStraße\n- [ ] call Ana\n    indented\n| a | b |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n",
+   "ours": "<!-- quicknote: {\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n\n| - | - |",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"pinned\":true} -->\n\n| - | - |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\ntail  \n# Plans\n# Plans",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n# Plans",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\ntail  \n# Plans\n# Plans\none two three four five",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n# Plans\none two three four five"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n- [ ] call Ana\ntail  \none two three four five\n# Plans\n    indented",
+   "ours": "- [ ] call Ana\ntail  \none two three four  five\n# Plans\n    indented",
+   "theirs": "- [ ] call Ana\ntail  \none two three four five\n# Plans\n    indented",
+   "clean": true,
+   "text": "- [ ] call Ana\ntail  \none two three four  five\n# Plans\n    indented"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"pinned\":true} -->\n# Plans\n- [ ] call Ana",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n- [ ] call Ana 🎉 x",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"pinned\":true} -->\n# Plans\n- [ ] call Ana 🎉 x"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n\n# Plans\n\n```\n# Plans\n# Plans",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n\n# Plans\n\n```\n# Plans\n# Plans",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n# Plans\n\n```\n# Plans\n# Plans",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n\n# Plans\n\n```\n# Plans\n# Plans"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\nEin Satz mit Umlauten: Grüße!\n# Plans\n| a x b |\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n# Plans",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\n# Plans\n| x | b |\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n# Plans\n",
+   "clean": false,
+   "text": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n<<<<<<< This device\nEin Satz mit Umlauten: Grüße!\n# Plans\n| a x b |\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n# Plans\n=======\n# Plans\n| x | b |\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n# Plans\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"pinned\":true} -->\n- [ ] call Ana",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "The quick brown fox jumps over the lazy dog.",
+   "clean": false,
+   "text": "<<<<<<< This device\n\n=======\n>>>>>>> Other device\nThe quick brown fox jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented\n- [x] pay rent",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n    indented\n- [x] pay rent",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented\n- [x] pay rent",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n    indented\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\none two three four five\n| - | - |\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\nx two and then three four five\n| - | 晴 |\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\none two three four five\n| - | - |\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\nx two and then three four five\n| - | 晴 |\n# Plans\nThe quick brown fox jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"pinned\":true} -->\n```",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nand then",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\"} -->\n```",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nand then"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\ntail  \none two three four five",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\ntail  \none two three four five",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\ntail  \none two three four five",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\ntail  \none two three four five"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n| - | - |\n| a | b |\n\n```\n| - | - |\none two three four five",
+   "ours": "| - | - |\n| a | b |\n\n```\n- [ ] call Ana\n| - | - |\none two three four five",
+   "theirs": "| - | - |\n| a | b |\n\n```\n| - | - |\none two three four five",
+   "clean": true,
+   "text": "| - | - |\n| a | b |\n\n```\n- [ ] call Ana\n| - | - |\none two three four five"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\n| - | - |\n| - | - |\n- [ ] call Ana\n```\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+   "theirs": "<!-- quicknote: {\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n| - | - |\n| - | - |\n```\ntail  \nEin Satz mit Umlauten: Grüße!",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\n    indented\n| - | - |\n| - | - |\n- [ ] call Ana\n```\nEin Satz mit Umlauten: Grüße!\n=======\n| - | - |\n| - | - |\n```\ntail  \n>>>>>>> Other device\nEin Satz mit Umlauten: Grüße!"
+  },
+  {
+   "base": "<!-- quicknote: {\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented\n    indented",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n    indented\n    indented",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented\n    indented",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n    indented\n    indented"
+  },
+  {
+   "base": "<!-- quicknote: {\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana ",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"nonsense\"} -->\n    indented\n- [ ] call Ana\n# Plans",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n    indented\n- [ ] call Ana \n# Plans"
+  },
+  {
+   "base": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"nonsense\"} -->\n    indented\n| - | - |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n    indented\nEin Satz mit Umlauten: Grüße!\n| - | - |\n| Straße | b |",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\n| - | - |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n    indented\nEin Satz mit Umlauten: Grüße!\n| - | - |\n| Straße | b |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。",
+   "ours": "日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。",
+   "theirs": "日本語の文章です。今日は晴れ。",
+   "clean": false,
+   "text": "<<<<<<< This device\n日本語の文章です。今日は晴れ。\n=======\n>>>>>>> Other device\n日本語の文章です。今日は晴れ。"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"nonsense\"} -->\n    indented\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n    indented\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps Straße over the lazy dog.\n",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n    indented\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n    indented\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps Straße over the lazy dog.\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\n| a | b |\nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n| a | b |\nEmoji 👩‍👩‍👧 and é",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n| - item | b |\nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n| - item | b |\nEmoji 👩‍👩‍👧 and é"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n| - | - |\none two three four five\n\n# Plans\none two three four five",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\"} -->\n| - | - |\n日本語の文章です。今日は晴れ。\none two three four five\n\n# Plans\none two three four words",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n| - | - |\none two three four five\n\n# Plans\none two three four five",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n| - | - |\n日本語の文章です。今日は晴れ。\none two three four five\n\n# Plans\none two three four words"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\nx 晴   indented\nEin Satz mit Umlauten: Grüße!",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"nonsense\"} -->\n    indented\nEmoji 👩‍👩‍👧 and é\nEin Satz x mit Umlauten: Grüße!",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n<<<<<<< This device\nx 晴   indented\nEin Satz mit Umlauten: Grüße!\n=======\n    indented\nEmoji 👩‍👩‍👧 and é\nEin Satz x mit Umlauten: Grüße!\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {} -->\n    indented\n- [x] pay rent\n    indented\ntail  \nEmoji 👩‍👩‍👧 and é\n| a | b |",
+   "ours": "    indented\n- [x] pay rent\n    indented\ntail   \n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |",
+   "theirs": "    indented\n- [x] pay rent\n    indented\ntail  \nEmoji 👩‍👩‍👧 and é\n| a | b |",
+   "clean": true,
+   "text": "    indented\n- [x] pay rent\n    indented\ntail   \n    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n    indented\n\n- [ ] call Ana\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n| - | - |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nStraße     indented\n- [ ] call Ana\n晴 - [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n| - | - |",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n    indented\n\n- [  call Ana\n| - | - |",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\nStraße     indented\n<<<<<<< This device\n- [ ] call Ana\n晴 - [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n=======\n- [  call Ana\n>>>>>>> Other device\n| - | - |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"pinned\":true} -->\n```",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\nStraße",
+   "theirs": "<!-- quicknote: {\"pinned\":true} -->\n```",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\",\"pinned\":true} -->\nStraße"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n- [x] pay - item rent x",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n- [x] pay rent\nx",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n- [x] pay - item rent x\nx"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n- [x] pay rent\n日本語の文章です。今日は晴れ。",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n- [x] pay rent",
+   "theirs": "<!-- quicknote: {\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- [x] pay rent\n日本語の文章です。今日は晴れ。",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- [x] pay rent"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five",
+   "ours": "The quick brown fox jumps - item over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five",
+   "theirs": "The quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five",
+   "clean": false,
+   "text": "<<<<<<< This device\nThe quick brown fox jumps - item over the lazy dog.\n=======\nThe quick brown fox jumps over the lazy dog.\n>>>>>>> Other device\nEin Satz mit Umlauten: Grüße!\none two three four five"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"} -->\n# Plans\n```\n- [x] pay rent\n# Plans\n| - | - |",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\n# Plans\n\n```\n- [x] pay rent\n# Plans\n| - | - |",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n# Plans\n```\n- [x] pay rent\n# Plans\n| - | - |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n# Plans\n\n```\n- [x] pay rent\n# Plans\n| - | - |"
+  },
+  {
+   "base": "",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\"} -->\n- - item ] call Ana",
+   "theirs": "<!-- quicknote: {\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana",
+   "clean": false,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n<<<<<<< This device\n- - item ] call Ana\n=======\n- [ ] call Ana\n>>>>>>> Other device\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"pinned\":true} -->\n\n\nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"updatedAt\":\"nonsense\"} -->\n\nEmoji 👩‍👩‍👧 and é",
+   "theirs": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\n\nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\"} -->\n\nEmoji 👩‍👩‍👧 and é"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n- [ ] call Ana",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"pinned\":true} -->\n- [ ] call Ana",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-2\",\"createdAt\":\"nonsense\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n# Plans\n\n| a | b |\n",
+   "ours": "# Plans\n\n",
+   "theirs": "# Plans\n\n| a | b |\n",
+   "clean": true,
+   "text": "# Plans\n\n"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\"} -->\n| a | b |\nEin Satz mit Umlauten: Grüße!",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n| a | b |",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"nonsense\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n| a | b |",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n| a | b |"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and x",
+   "theirs": "<!-- quicknote: {\"updatedAt\":\"2026-01-01T00:00:00.000Z\"} -->\n日本語の文章です。今日は晴れ。\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\none two three four five\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and x"
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\"} -->\n| a | b |\n\n# Plans\n\n    indented\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n| a | b |\n\n# Plans\none two three four five\n\n    indented\nThe quick brown fox jumps over the lazy dog.",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"nonsense\",\"pinned\":true} -->\n\n# Plans\n晴\n    indented\nThe quick brown fox words jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"pinned\":true} -->\n\n# Plans\none two three four five\n晴\n    indented\nThe quick brown fox words jumps over the lazy dog."
+  },
+  {
+   "base": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n# Plans\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.",
+   "ours": "<!-- quicknote: {\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n# Plans\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\none two three four five",
+   "theirs": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T12:00:00.000Z\",\"updatedAt\":\"2026-05-01T10:00:00.000Z\",\"pinned\":true} -->\n# Plans\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.",
+   "clean": true,
+   "text": "<!-- quicknote: {\"id\":\"n-1\",\"createdAt\":\"2026-05-01T10:00:00.000Z\",\"updatedAt\":\"2026-05-01T12:00:00.000Z\"} -->\n# Plans\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\none two three four five"
+  }
+ ]
+}

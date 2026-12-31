@@ -1,0 +1,3893 @@
+[
+ {
+  "base": "",
+  "ours": " 晴",
+  "theirs": " 晴",
+  "clean": true,
+  "text": " 晴",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " 晴"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n| a | b |\n- [ ] call Ana\n# Plans",
+  "ours": "- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n| Straße | b |\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\n# Plans\n# Plans",
+  "theirs": "- [ ] call Ana\nEmoji 👩‍👩‍👧 and  é\n| a | b |\n- [ ] call Ana\n# Plans",
+  "clean": true,
+  "text": "- [ ] call Ana\nEmoji 👩‍👩‍👧 and  é\n| Straße | b |\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\n# Plans\n# Plans",
+  "changes": [
+   {
+    "from": 38,
+    "to": 45,
+    "insert": "Straße | b |\nThe quick brown fox jumps over the lazy dog."
+   },
+   {
+    "from": 61,
+    "to": 61,
+    "insert": "# Plans\n"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n| a | b |\ntail  \none two three four five\n    indented",
+  "ours": "The quick brown fox jumps over the lazy dog.\none two three four five\n\n| a | b |\ntail  \none two three four five",
+  "theirs": "one two three four five\n| a | b |\n\ntail  Straße\none two three four five\n    indented",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\none two three four five\n\n| a | b |\n\ntail  Straße\none two three four five",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "The quick brown fox jumps over the lazy dog.\n"
+   },
+   {
+    "from": 24,
+    "to": 24,
+    "insert": "\n"
+   },
+   {
+    "from": 64,
+    "to": 77,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\n# Plans\none two three four five\nThe quick brown fox jumps over the lazy dog.\n\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é\n```",
+  "ours": "- [x] pay rent\n# Plans\none two three four five\nThe quick brown fox jumps over the lazy dog.\n\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é x\n```\n日本語の文章です。今日は晴れ。",
+  "theirs": "- [x] pay rent\n# Plans\none two three four five\nThe quick brown fox jumps  the lazy dog.\n\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n```",
+  "clean": true,
+  "text": "- [x] pay rent\n# Plans\none two three four five\nThe quick brown fox jumps  the lazy dog.\n\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é x\n日本語の文章です。今日は晴れ。\n```\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 136,
+    "to": 140,
+    "insert": " x\n```\n日本語の文章です。今日は晴れ。"
+   }
+  ]
+ },
+ {
+  "base": "```\nEin Satz mit Umlauten: Grüße!\none two three four five\n| - | - |\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent",
+  "ours": "tail  \n```\nEin Satz mit Umlauten: Grüße!\none two three four five\n| - | - |\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent",
+  "theirs": "```\nEin Satz mit Umlauten: Grüße!\none two three four five\n| - | - |\none two three four five \nEmoji 👩‍👩‍👧 and words\n- [x] pay rent",
+  "clean": true,
+  "text": "tail  \n```\nEin Satz mit Umlauten: Grüße!\none two three four five\n| - | - |\none two three four five \nEmoji 👩‍👩‍👧 and words\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\n```\n```\n| - | - |\none two three four five",
+  "ours": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.\n- 晴 [ ] call Ana\n``` 🎉\n``` Straße\n| - | - |\none two three four five",
+  "theirs": "    indented\n日本語の文章です。今日は晴れ。\n# Plans\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\n```\n```\n| - | - |\none two three four five",
+  "clean": true,
+  "text": "    indented\n日本語の文章です。今日は晴れ。\n# Plans\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.\n- 晴 [ ] call Ana\n``` 🎉\n``` Straße\n| - | - |\none two three four five",
+  "changes": [
+   {
+    "from": 92,
+    "to": 112,
+    "insert": "晴 [ ] call Ana\n``` 🎉\n``` Straße"
+   }
+  ]
+ },
+ {
+  "base": "\n# Plans\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。\n| a | b |\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| a | b |",
+  "ours": "\n# Plans\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。\n| a | b |\nand then The quick brown fox Straße over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| a  | b |",
+  "theirs": "\n# Plans\nEin Satz mit Umlauten: Grüße!\n| a | b |\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| a | b |",
+  "clean": true,
+  "text": "\n# Plans\nEin Satz mit Umlauten: Grüße!\n| a | b |\nand then The quick brown fox Straße over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| a  | b |",
+  "changes": [
+   {
+    "from": 65,
+    "to": 65,
+    "insert": "and then The quick brown fox Straße over the lazy dog.\n"
+   },
+   {
+    "from": 110,
+    "to": 155,
+    "insert": ""
+   },
+   {
+    "from": 169,
+    "to": 169,
+    "insert": " "
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\ntail  \nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n    indented",
+  "ours": "Ein Satz mit Umlauten: Grüße!\ntail  \nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n    indented",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\ntail  \nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n    indented",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\ntail  \nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n    indented",
+  "changes": [
+   {
+    "from": 88,
+    "to": 133,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "    indented\nEmoji 👩‍👩‍👧 and é\none two three four five\n# Plans\n| a | b |\nThe quick brown fox jumps over the lazy dog.\none two three four five",
+  "ours": "    Straße\n| a | b |\nEmoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\nThe quick brown fox jumps over the lazy dog.\none two three four five",
+  "theirs": "    indented\nEmoji 👩‍👩‍👧 and é\none two - item four five\n# Plans\n| a | Straße |\nThe quick brown fox jumps over the lazy dog.\none two three four five ",
+  "clean": true,
+  "text": "    Straße\n| a | b |\nEmoji 👩‍👩‍👧 and é\none two - item four five\n| a | Straße |\nThe quick brown fox jumps over the lazy dog.\none two three four five ",
+  "changes": [
+   {
+    "from": 4,
+    "to": 12,
+    "insert": "Straße\n| a | b |"
+   },
+   {
+    "from": 58,
+    "to": 66,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n# Plans\n| a | b |\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n    indented\ntail  ",
+  "ours": "# Plans\n| a | b |\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n    indented\ntail  ",
+  "theirs": "日本語の文章です。今日は晴れ。\n# Plans\nEin Satz mit Umlauten: Grüße! \nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n    indented\ntail  ",
+  "clean": true,
+  "text": "# Plans\nEin Satz mit Umlauten: Grüße! \nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n    indented\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 16,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "  new",
+  "theirs": "",
+  "clean": true,
+  "text": "  new",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "  new"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n\nEin Satz mit Umlauten: Grüße!\ntail  \n\n\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+  "ours": "\ntail  \n\nStraße\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+  "theirs": "| a | b |\n\nEin Satz mit Umlauten: Grüße!\n\ntail  \n\n\nThe quick brown fox jumps over the lazy dog.\nx Plans\n| - | - |",
+  "clean": true,
+  "text": "\n\ntail  \n\nStraße\nThe quick brown fox jumps over the lazy dog.\nx Plans\n| - | - |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 10,
+    "insert": ""
+   },
+   {
+    "from": 11,
+    "to": 41,
+    "insert": ""
+   },
+   {
+    "from": 49,
+    "to": 49,
+    "insert": "Straße"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n| - | - |\n# Plans\n| - | - |",
+  "ours": "| a | b |\n- [ ] call Ana\n    indented\n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n| - | - |\n# Plans\n| - | - |",
+  "theirs": "| a | b | x\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n| - | - |\n# Plans\n| - | - |",
+  "clean": true,
+  "text": "| a | b | x\n- [ ] call Ana\n    indented\n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n| - | - |\n# Plans\n| - | - |",
+  "changes": [
+   {
+    "from": 25,
+    "to": 25,
+    "insert": "    indented\n"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n日本語の文章です。今日は晴れ。\n\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n",
+  "ours": "# Plans\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n    indented\n\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n",
+  "theirs": "# Plans\n日本語の文章です。今日は晴れ。\n\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n - Straße",
+  "clean": true,
+  "text": "# Plans\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n    indented\n\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n - Straße",
+  "changes": [
+   {
+    "from": 24,
+    "to": 24,
+    "insert": "- [x] pay rent\n    indented\n"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n- [x] pay rent\n- [ ] call Ana\n日本語の文章です。今日は晴れ。",
+  "ours": "one two three four five\n- [x] pay rent\n| - | - |\n- [ ] call Ana",
+  "theirs": "one two three four five\n- [x] pay rent\n| - | - |\n- [ ] call Ana",
+  "clean": true,
+  "text": "one two three four five\n- [x] pay rent\n| - | - |\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 39,
+    "to": 69,
+    "insert": "| - | - |\n- [ ] call Ana"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n```\n\nEmoji 👩‍👩‍👧 and é",
+  "ours": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n```\n \nEmoji 👩‍👩‍👧 and  é",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n```\n",
+  "clean": false,
+  "text": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n```\n<<<<<<< This device\n \nEmoji 👩‍👩‍👧 and  é\n=======\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 79,
+    "to": 98,
+    "insert": " \nEmoji 👩‍👩‍👧 and "
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n- [ ] call Ana\n```",
+  "ours": "日本語の文章です。今日は晴れ。 new\n-  ] call Ana\nwords ```",
+  "theirs": "日本語の文章です。今日は晴れ。\n- [ ] call Ana\nx ```",
+  "clean": false,
+  "text": "<<<<<<< This device\n日本語の文章です。今日は晴れ。 new\n-  ] call Ana\nwords ```\n=======\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\nx ```\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 15,
+    "to": 31,
+    "insert": " new\n-  ] call Ana\nwords "
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "ours": "Emoji 👩‍👩‍👧 and é\nEin Satz mit x - item",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n- [ ] call Ana\nEin Satz mit x - item\n    indented",
+  "changes": [
+   {
+    "from": 34,
+    "to": 50,
+    "insert": "x - item"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |",
+  "ours": "",
+  "theirs": "# Plans",
+  "clean": false,
+  "text": "<<<<<<< This device\n=======\n# Plans\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 9,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n\n| a | b |",
+  "ours": "| a | b |\n\n| a | b |",
+  "theirs": "| a | b |\n - item",
+  "clean": true,
+  "text": "| a | b |\n - item",
+  "changes": []
+ },
+ {
+  "base": "",
+  "ours": "\n| - | - |\n",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n",
+  "clean": false,
+  "text": "<<<<<<< This device\n\n| - | - |\n=======\nThe quick brown fox jumps over the lazy dog.\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "\n| - | - |\n"
+   }
+  ]
+ },
+ {
+  "base": "    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n\n# Plans\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "ours": "    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n# Plans\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n# Plans\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "    indented\nEmoji 👩‍👩‍👧 and é\n| a | b |\n```\n# Plans\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 48,
+    "to": 49,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "```\n| - | - |\ntail  \n| a | b |\n| a | b |\n- [x] pay rent\n- [x] pay rent\n| - | - |",
+  "ours": "```\n| - | - |\ntail  \n| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n| - | - |",
+  "theirs": "new ```\n| - | - |\ntail  \n| a | b |\n| a | b |\n- [x] pay rent\n- [x] pay rent\n| - | - |",
+  "clean": true,
+  "text": "new ```\n| - | - |\ntail  \n| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n| - | - |",
+  "changes": [
+   {
+    "from": 41,
+    "to": 41,
+    "insert": "Ein Satz mit Umlauten: Grüße!\n"
+   },
+   {
+    "from": 56,
+    "to": 56,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n| a | b |\n| - | - |\n| - | - |",
+  "ours": "# Plans\n| a | b 晴 |\n| - | - |\n| - | - | 🎉",
+  "theirs": "# Plans\n| a | b |\n| - | - - item |\n| - | - |",
+  "clean": true,
+  "text": "# Plans\n| a | b 晴 |\n| - | - - item |\n| - | - | 🎉",
+  "changes": [
+   {
+    "from": 16,
+    "to": 16,
+    "insert": "晴 "
+   },
+   {
+    "from": 37,
+    "to": 37,
+    "insert": " 🎉"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n| a | b |\none two three four five\n```\n\n| - | - |\n    indented",
+  "ours": "one two three four five\n| a | b |\none two three four five\n``` 晴\n\n| - | - |\n    indented",
+  "theirs": "one two three four five\n| a | b |\none two 晴 four five\n```\n\n| - | - |\n    indented words\none two three four five",
+  "clean": true,
+  "text": "one two three four five\n| a | b |\none two 晴 four five\n``` 晴\n\n| - | - |\n    indented words\none two three four five",
+  "changes": [
+   {
+    "from": 61,
+    "to": 61,
+    "insert": " 晴"
+   }
+  ]
+ },
+ {
+  "base": "\n```\n- [x] pay rent\none two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n- [ ] call Ana\n# Plans",
+  "ours": " and then\n```\n- [x] pay rent\none two three four five\nThe quick brown fox jumps over the lazy dog.\ntail  \n```\n- [ ] call Ana\n# Plans",
+  "theirs": "\n```\n- [x] pay rent\none two three four five\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n```\n# Plans\n- [ ] call Ana\n# Plans",
+  "clean": true,
+  "text": " and then\n```\n- [x] pay rent\none two three four five\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\ntail  \n```\n# Plans\n- [ ] call Ana\n# Plans",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " and then"
+   },
+   {
+    "from": 89,
+    "to": 89,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\ntail  \none two three four five\none two three four five\n日本語の文章です。今日は晴れ。",
+  "ours": "tail  \none two three four five\none two three four five Straße\n日本語の文章です。今日は晴れ。",
+  "theirs": "| a | b |\ntail  \none two three four five - item\none two three four five\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "tail  \none two three four five - item\none two three four five Straße\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 0,
+    "to": 10,
+    "insert": ""
+   },
+   {
+    "from": 64,
+    "to": 64,
+    "insert": " Straße"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n    indented\n```\nEin Satz mit Umlauten: Grüße!\n\n- [ ] call Ana\n```\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n    🎉 indented\n```\nEin Satz mit Umlauten: Grüße!\n Straße\n- [ ] call Ana\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n    🎉 indented\n```\nEin Satz mit Umlauten: Grüße!\n Straße\n- [ ] call Ana\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n    🎉 indented\n```\nEin Satz mit Umlauten: Grüße!\n Straße\n- [ ] call Ana\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 34,
+    "to": 34,
+    "insert": "🎉 "
+   },
+   {
+    "from": 77,
+    "to": 77,
+    "insert": " Straße"
+   },
+   {
+    "from": 93,
+    "to": 97,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "```\n\n\n- [ ] call Ana\n    indented\n```",
+  "ours": "\n- [ ] call Ana\n    indented",
+  "theirs": "\n\n- [ ] call Ana\n    indented\n```",
+  "clean": true,
+  "text": "\n- [ ] call Ana\n    indented",
+  "changes": [
+   {
+    "from": 0,
+    "to": 4,
+    "insert": ""
+   },
+   {
+    "from": 5,
+    "to": 6,
+    "insert": ""
+   },
+   {
+    "from": 33,
+    "to": 37,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " new",
+  "theirs": "",
+  "clean": true,
+  "text": " new",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " new"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n\n- [ ] call Ana",
+  "theirs": "",
+  "clean": true,
+  "text": "\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 30,
+    "to": 30,
+    "insert": "\n- [ ] call Ana"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\ntail  \n```\n\n    indented\ntail  ",
+  "ours": "Emoji 👩‍👩‍👧 and é\ntail  \nand then ```\n\n    indented\ntail  ",
+  "theirs": "tail  \n```\n new\n    indented\ntail  ",
+  "clean": false,
+  "text": "<<<<<<< This device\nEmoji 👩‍👩‍👧 and é\n=======\n>>>>>>> Other device\ntail  \nand then ```\n new\n    indented\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 15,
+    "insert": "Emoji 👩‍👩‍👧 and é"
+   },
+   {
+    "from": 23,
+    "to": 23,
+    "insert": "and then "
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n| a | b |\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n",
+  "ours": "日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n| a | b |\n- [ ] call Ana\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n",
+  "theirs": "words 日本語の文章です。今日は晴れ。\n| a | b |\n| - 晴 - |\nThe quick brown fox jumps over the lazy dog.\n",
+  "clean": true,
+  "text": "words 日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n| a | b |\n- [ ] call Ana\n| - 晴 - |\nThe quick brown fox jumps over the lazy dog.\n",
+  "changes": [
+   {
+    "from": 16,
+    "to": 16,
+    "insert": "日本語の文章です。今日は晴れ。\n"
+   },
+   {
+    "from": 26,
+    "to": 26,
+    "insert": "- [ ] call Ana\n"
+   }
+  ]
+ },
+ {
+  "base": "```\n\nEmoji 👩‍👩‍👧 and é",
+  "ours": "x ```\n\n\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "```\n    indented\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "x ```\n\n    indented\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 0,
+    "to": 3,
+    "insert": "x ```\n"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n日本語の文章です。今日は晴れ。\none two three four five",
+  "ours": "| - | - |\n日本語の文章です。今日は晴れ。\none two three four 晴",
+  "theirs": "| - | - |\n日本語の文章です。今日は晴れ。\none two three four 晴",
+  "clean": true,
+  "text": "| - | - |\n日本語の文章です。今日は晴れ。\none two three four 晴",
+  "changes": [
+   {
+    "from": 45,
+    "to": 49,
+    "insert": "晴"
+   }
+  ]
+ },
+ {
+  "base": "```",
+  "ours": "",
+  "theirs": "```",
+  "clean": true,
+  "text": "",
+  "changes": [
+   {
+    "from": 0,
+    "to": 3,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n\n# Plans\n| a | b |",
+  "ours": "Emoji 👩‍👩‍👧 and é\n\nnew Plans\n| a | b |",
+  "theirs": "\n# 🎉\n| a | b |",
+  "clean": false,
+  "text": "\n<<<<<<< This device\nnew Plans\n=======\n# 🎉\n>>>>>>> Other device\n| a | b |",
+  "changes": [
+   {
+    "from": 22,
+    "to": 23,
+    "insert": "new"
+   }
+  ]
+ },
+ {
+  "base": "\n# Plans\nEmoji 👩‍👩‍👧 and é\n| a | b |",
+  "ours": "晴 x\n# Plans\nEmoji 👩‍👩‍👧 and é\n| a | b |",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\n# Plans\n晴 Emoji x 👩‍👩‍👧 and é\n| a | b |",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n晴 x\n# Plans\n晴 Emoji x 👩‍👩‍👧 and é\n| a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "晴 x"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é",
+  "ours": "tail  \nEmoji - item and é",
+  "theirs": "Emoji 👩‍👩‍👧 and x é",
+  "clean": true,
+  "text": "tail  \nEmoji - item and x é",
+  "changes": [
+   {
+    "from": 0,
+    "to": 14,
+    "insert": "tail  \nEmoji - item"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "    indented\n# Plans\nEmoji 👩‍👩‍👧 and é\n\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "    indented\n# Plans\nEmoji 👩‍👩‍👧 and é words\n - item\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "    indented\n# Plans\nEmoji 👩‍👩‍👧 and é\n\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "    indented\n# Plans\nEmoji 👩‍👩‍👧 and é words\n - item\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 41,
+    "to": 42,
+    "insert": " words\n - item"
+   }
+  ]
+ },
+ {
+  "base": "tail  \n日本語の文章です。今日は晴れ。\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\none two three four five\n\n日本語の文章です。今日は晴れ。",
+  "ours": "tail  \n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\none two three four five\n\n日本語の文章です。今日は晴れ。",
+  "theirs": "tail  \n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\none two three four five\n\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "tail  \n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\none two three four five\n\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 7,
+    "to": 23,
+    "insert": ""
+   },
+   {
+    "from": 68,
+    "to": 68,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n# Plans\none two three four five\n| - | - |\n- [ ] call Ana",
+  "ours": "# Plans\n# Plans 🎉\none two three four five\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "theirs": "# Plans\n# Plans\none two three four five\n| x | - |\n- [ ] call Ana",
+  "clean": true,
+  "text": "# Plans\n# Plans 🎉\none two three four five\n| x | - |\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 15,
+    "to": 15,
+    "insert": " 🎉"
+   },
+   {
+    "from": 50,
+    "to": 50,
+    "insert": "The quick brown fox jumps over the lazy dog.\n"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n    indented\n    indented",
+  "ours": "Emoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n    indented\n    indented\nThe quick and then brown fox jumps over the lazy dog.",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n    indented\n    indented",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n    indented\n    indented\nThe quick and then brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 21,
+    "to": 21,
+    "insert": "日本語の文章です。今日は晴れ。\n"
+   },
+   {
+    "from": 46,
+    "to": 46,
+    "insert": "\nThe quick and then brown fox jumps over the lazy dog."
+   }
+  ]
+ },
+ {
+  "base": "```\n| a | b |\n| a | b |\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n```",
+  "ours": "```\n| a | b |\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n```",
+  "theirs": "```\n| words a | b |\n| a | words |\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n```",
+  "clean": false,
+  "text": "```\n<<<<<<< This device\n| a | b |\n=======\n| words a | b |\n| a | words |\n>>>>>>> Other device\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n```",
+  "changes": [
+   {
+    "from": 14,
+    "to": 24,
+    "insert": ""
+   },
+   {
+    "from": 39,
+    "to": 39,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "```\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n| a | b |\n",
+  "ours": "```\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。 - item\n| a | b |\n",
+  "theirs": "``` \nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n| a | b |\n",
+  "clean": true,
+  "text": "``` \nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。 - item\n| a | b |\n",
+  "changes": [
+   {
+    "from": 109,
+    "to": 109,
+    "insert": " - item"
+   }
+  ]
+ },
+ {
+  "base": "tail  \n    indented",
+  "ours": "Ein Satz mit Umlauten: Grüße!\ntail  ",
+  "theirs": "tail  ",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 19,
+    "insert": "Ein Satz mit Umlauten: Grüße!\ntail  "
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n\n```\ntail  \n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "ours": "日本語の文章です。今日は晴れ。\n\n```\ntail  \n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "new\n\n```\n    indented\ntail  \n- [x] pay rent 🎉\nThe quick brown fox jumps over the lazy dog.\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "new\n\n```\n    indented\ntail  \n- [x] pay rent 🎉\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 88,
+    "to": 89,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\n# Plans\n\n\n| - | - |",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é Straße\n- [ ] call Ana\n\n\n\n| - | - |",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é Straße\n- [ ] call Ana\n\n\n\n| - | - |",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é Straße\n- [ ] call Ana\n\n\n\n| - | - |",
+  "changes": [
+   {
+    "from": 80,
+    "to": 80,
+    "insert": " Straße"
+   },
+   {
+    "from": 96,
+    "to": 103,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "words",
+  "theirs": "",
+  "clean": true,
+  "text": "words",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "words"
+   }
+  ]
+ },
+ {
+  "base": "    indented\none two three four five",
+  "ours": "    indented\ntail  \none words two three four five",
+  "theirs": "   晴  indented\none two three four five",
+  "clean": true,
+  "text": "   晴  indented\ntail  \none words two three four five",
+  "changes": [
+   {
+    "from": 13,
+    "to": 16,
+    "insert": "tail  \none words"
+   }
+  ]
+ },
+ {
+  "base": "```\nEmoji 👩‍👩‍👧 and é\n    indented",
+  "ours": "```\nEmoji 👩‍👩‍👧 and é\nand x    indented",
+  "theirs": "```\none two three four five\nEmoji 👩‍👩‍👧 and é\n# Plans\n    indented",
+  "clean": true,
+  "text": "```\none two three four five\nEmoji 👩‍👩‍👧 and é\n# Plans\nand x    indented",
+  "changes": [
+   {
+    "from": 25,
+    "to": 25,
+    "insert": "and x"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n\n- [ ] call Ana\n# Plans",
+  "ours": "| a | b |\n| 🎉 a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n\n- [ ] call Ana\n# Plans",
+  "theirs": "| a | b |\n| - | - |\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n# Plans",
+  "clean": true,
+  "text": "| a | b |\n| - | - |\n| 🎉 a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n# Plans",
+  "changes": [
+   {
+    "from": 12,
+    "to": 12,
+    "insert": "🎉 "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!",
+  "ours": "The quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "The quick brown fox jumps over words lazy dog.\nx \nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "The quick brown fox jumps over words lazy dog.\nx \nEin Satz mit Umlauten: Grüße!",
+  "changes": []
+ },
+ {
+  "base": "- [ ] call Ana",
+  "ours": "\n- [ ] new call Ana",
+  "theirs": "Ein Satz - item mit Umlauten: Grüße!\n- [ ] call Ana",
+  "clean": true,
+  "text": "Ein Satz - item mit Umlauten: Grüße!\n\n- [ ] new call Ana",
+  "changes": [
+   {
+    "from": 0,
+    "to": 5,
+    "insert": "\n- [ ] new"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。",
+  "ours": "The quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。",
+  "changes": []
+ },
+ {
+  "base": "one two three four five\nEin Satz mit Umlauten: Grüße!\n\n- [ ] call Ana\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "ours": "one two three four five\nEin Satz mit Umlauten: Grüße! words\n\n- [ ] call Ana\n| a | b |\nEmoji 👩‍👩‍👧 and é\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n x\n- [ ] call Ana\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße! words\n x\n- [ ] call Ana\n| a | b |\nEmoji 👩‍👩‍👧 and é\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 53,
+    "to": 53,
+    "insert": " words"
+   },
+   {
+    "from": 70,
+    "to": 70,
+    "insert": "| a | b |\nEmoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\nEmoji 👩‍👩‍👧 and é\n# Plans\n",
+  "ours": "# Plans\nEmoji 👩‍👩‍👧 and é\n# Plans\n- [x] pay rent\n| - | - |",
+  "theirs": "# Plans\nEmoji 👩‍👩‍👧 and é\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "# Plans\nEmoji 👩‍👩‍👧 and é\n\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!- [x] pay rent\n| - | - |",
+  "changes": [
+   {
+    "from": 37,
+    "to": 37,
+    "insert": "- [x] pay rent\n| - | - |"
+   }
+  ]
+ },
+ {
+  "base": "\n\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n| - | - |\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\n```",
+  "ours": "\n\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n| - | - |\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\n```",
+  "theirs": "\n x\nEmoji  and é 🎉\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n| - | - |\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\n```",
+  "clean": true,
+  "text": "\n x\nEmoji  and é 🎉\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n| - | - |\n日本語の文章です。今日は晴れ。\n- [ ] call Ana\n```",
+  "changes": [
+   {
+    "from": 23,
+    "to": 23,
+    "insert": "- [ ] call Ana\n"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " - item",
+  "theirs": "| a | b |\n and then new",
+  "clean": false,
+  "text": "<<<<<<< This device\n - item\n=======\n| a | b |\n and then new\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " - item"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\nThe quick brown fox jumps over the lazy dog.\ntail  \n- [ ] call Ana\n\n\n# Plans",
+  "ours": "| - | - |\n| - | - |\nThe quick brown fox jumps over the lazy dog.\nand then  \n- and then ] call Ana\n\n\n# Plans",
+  "theirs": "| - | - |\nThe quick brown fox jumps over the lazy dog.\ntail  \n- [ ] call Ana\n\n\n- item Plans",
+  "clean": true,
+  "text": "| - | - |\n| - | - |\nThe quick brown fox jumps over the lazy dog.\nand then  \n- and then ] call Ana\n\n\n- item Plans",
+  "changes": [
+   {
+    "from": 10,
+    "to": 10,
+    "insert": "| - | - |\n"
+   },
+   {
+    "from": 55,
+    "to": 65,
+    "insert": "and then  \n- and then"
+   }
+  ]
+ },
+ {
+  "base": "\n- [ ] call Ana\n- [x] pay rent\n- [ ] call Ana",
+  "ours": "\n- [ ] call Ana\n-  🎉 pay rent\n- [ ] call Ana",
+  "theirs": "\n- [ ] call Ana\n- [x] pay rent\n    indented\n- [ ] call Ana",
+  "clean": true,
+  "text": "\n- [ ] call Ana\n-  🎉 pay rent\n    indented\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 18,
+    "to": 21,
+    "insert": " 🎉"
+   }
+  ]
+ },
+ {
+  "base": "\nThe quick brown fox jumps over the lazy dog.\n| - | - |\none two three four five",
+  "ours": "\nThe quick brown fox jumps over the lazy dog.\n| - | - |\none two 🎉 four five",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.\n| - | - |\none two 🎉 four five",
+  "clean": true,
+  "text": "\nThe quick brown fox jumps over the lazy dog.\n| - | - |\none two 🎉 four five",
+  "changes": [
+   {
+    "from": 64,
+    "to": 69,
+    "insert": "🎉"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "Emoji 👩‍👩‍👧 and é\ntail  \nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "Emoji 👩‍👩‍👧 and é Straße\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\ntail  \nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é Straße\nEmoji 👩‍👩‍👧 and é\ntail  \nEmoji 👩‍👩‍👧 and é\ntail  \nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 21,
+    "to": 21,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana",
+  "ours": "one two three four five\n- [ ] call Ana",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\none two three four five\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "one two three four five\n"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\ntail  \n- [ ] call Ana\n\n```\n",
+  "ours": "Emoji 👩‍👩‍👧 and é\ntail  \n- [ ] call Ana\n\n🎉\n",
+  "theirs": "Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\ntail  \n- [ ] call Ana\n\n``` x - item\n",
+  "clean": false,
+  "text": "Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\ntail  \n- [ ] call Ana\n\n<<<<<<< This device\n🎉\n=======\n``` x - item\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 44,
+    "to": 47,
+    "insert": "🎉"
+   }
+  ]
+ },
+ {
+  "base": "# Plans",
+  "ours": "# Plans",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "Ein Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n晴 Plans\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "one two three four five\n\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "one two three four five\nEmoji 👩‍👩‍👧 and é\n晴 Plans\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 30,
+    "to": 31,
+    "insert": ""
+   },
+   {
+    "from": 52,
+    "to": 53,
+    "insert": "晴"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\none two three four five",
+  "ours": "- [x] pay rent\none two three four five",
+  "theirs": "- [x] pay rent",
+  "clean": true,
+  "text": "- [x] pay rent",
+  "changes": []
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "one two three four five\ntail  \nEin Satz mit Umlauten: Grüße!",
+  "ours": "one two three four five\ntail  \nEin x mit Umlauten: Grüße!",
+  "theirs": "one two three four five\nand then tail  \nEin 晴 mit Umlauten: Grüße!",
+  "clean": false,
+  "text": "one two three four five\n<<<<<<< This device\ntail  \nEin x mit Umlauten: Grüße!\n=======\nand then tail  \nEin 晴 mit Umlauten: Grüße!\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 35,
+    "to": 39,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n# Plans\n```\n    indented\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "one two 晴 three four five\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n# Plans\n```\n    indented\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEmoji 👩‍👩‍👧 and é\n# Plans\n```\n    indented\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "one two 晴 three four five\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEmoji 👩‍👩‍👧 and é\n# Plans\n```\n    indented\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 8,
+    "to": 8,
+    "insert": "晴 "
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n| a | b |\n- [ ] call Ana",
+  "ours": "# Plans\nwords\n日本語の文章です。今日は晴れ。\n- [ ] call Ana",
+  "theirs": "# Plans\n日本語の文章です。今日は晴れ。\nx\nThe quick brown fox jumps over the lazy dog.\n| a | b |\n- [ ] call Ana",
+  "clean": false,
+  "text": "# Plans\nwords\n日本語の文章です。今日は晴れ。\n<<<<<<< This device\n=======\nx\nThe quick brown fox jumps over the lazy dog.\n| a | b |\n>>>>>>> Other device\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 8,
+    "to": 8,
+    "insert": "words\n"
+   },
+   {
+    "from": 24,
+    "to": 95,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+  "ours": "| - | - | Straße",
+  "theirs": "The quick brown words jumps over  lazy dog.\n| - | - |",
+  "clean": false,
+  "text": "<<<<<<< This device\n| - | - | Straße\n=======\nThe quick brown words jumps over  lazy dog.\n| - | - |\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 2,
+    "to": 64,
+    "insert": "- | - | Straße"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n    indented\n- [ ] call Ana\n\nEin Satz mit Umlauten: Grüße!\ntail  \none two three four five\n\n- [ ] call Ana",
+  "ours": "Emoji 👩‍👩‍👧 and é\n    indented\n\n\nEin Satz mit Umlauten: Grüße!\n```\ntail  \none two three four five\n\n- [ ] call Ana",
+  "theirs": "Emoji - item 👩‍👩‍👧 and é \n    indented\n- [ ] call Ana\n\nEin Satz mit Umlauten: Grüße!\ntail  \none two three four five\n",
+  "clean": true,
+  "text": "Emoji - item 👩‍👩‍👧 and é \n    indented\n\n\nEin Satz mit Umlauten: Grüße!\n```\ntail  \none two three four five\n",
+  "changes": [
+   {
+    "from": 34,
+    "to": 49,
+    "insert": ""
+   },
+   {
+    "from": 50,
+    "to": 50,
+    "insert": "\n"
+   },
+   {
+    "from": 80,
+    "to": 80,
+    "insert": "```\n"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |",
+  "ours": "\n| a | b |\ntail  ",
+  "theirs": "| a | b |\none two x three four five",
+  "clean": true,
+  "text": "\n| a | b |\none two x three four five\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 9,
+    "insert": "\n| a | b |\ntail  "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\none two three four five",
+  "ours": "The quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n\none two three four five",
+  "theirs": "The quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n\none two three four five",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n\none two three four five",
+  "changes": [
+   {
+    "from": 66,
+    "to": 66,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent",
+  "ours": "\n- - item pay rent\n",
+  "theirs": "one two three four five\n- [x] pay rent",
+  "clean": true,
+  "text": "one two three four five\n\n- - item pay rent\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 14,
+    "insert": "\n- - item pay rent\n"
+   }
+  ]
+ },
+ {
+  "base": "```",
+  "ours": "🎉 ```\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n```",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n🎉 ```\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "changes": [
+   {
+    "from": 0,
+    "to": 3,
+    "insert": "🎉 ```\nEin Satz mit Umlauten: Grüße!\none two three four five"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "x ",
+  "theirs": "",
+  "clean": true,
+  "text": "x ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "x "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |",
+  "ours": "tail  \n| - | - |",
+  "theirs": "| - | - | 晴\ntail  ",
+  "clean": true,
+  "text": "tail  \n| - | - | 晴\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "tail  \nEin Satz mit Umlauten: Grüße!\n\ntail  \n日本語の文章です。今日は晴れ。\n| - | - |\n# Plans\n",
+  "ours": "tail  and then \nEin Satz mit Umlauten: Grüße!\n\ntail  \n日本語の文章です。今日は晴れ。  🎉\n| - | - |\n# Plans\n",
+  "theirs": "tail  \nEin Satz mit Umlauten: Grüße!\n\ntail new \n日本語の文章です。今日は晴れ。\n| - | - |\n# Plans\n",
+  "clean": true,
+  "text": "tail  and then \nEin Satz mit Umlauten: Grüße!\n\ntail new \n日本語の文章です。今日は晴れ。  🎉\n| - | - |\n# Plans\n",
+  "changes": [
+   {
+    "from": 6,
+    "to": 6,
+    "insert": "and then "
+   },
+   {
+    "from": 60,
+    "to": 60,
+    "insert": "  🎉"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "new [ ] call Ana\nand then ",
+  "theirs": "",
+  "clean": true,
+  "text": "new [ ] call Ana\nand then ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "new [ ] call Ana\nand then "
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\none two three four five\n- [ ] call Ana\n| - | - |\n| - | - |\n- [ ] call Ana\n    indented\n    indented",
+  "ours": "one two three four five\none two three four five\n- [ ] call Ana\n| - | - |\n| - | - |\n- [ ] 🎉 call Ana\n    indented\n    indented",
+  "theirs": "one two three four five\none two three four five\n- [ ] call Ana\n| - | - |\n| - | - |\n- [ ] 🎉 call Ana\n    indented\n    indented",
+  "clean": true,
+  "text": "one two three four five\none two three four five\n- [ ] call Ana\n| - | - |\n| - | - |\n- [ ] 🎉 call Ana\n    indented\n    indented",
+  "changes": [
+   {
+    "from": 89,
+    "to": 89,
+    "insert": "🎉 "
+   }
+  ]
+ },
+ {
+  "base": "\n- [x] pay rent\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "ours": "    indented\n\n- [x] pay rent\n日本語の文章です。今日は晴れ。\n\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "\none two three four five\n    indented\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "    indented\n\none two three four five\n    indented\n日本語の文章です。今日は晴れ。\n\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "    indented\n"
+   },
+   {
+    "from": 32,
+    "to": 32,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\n```\ntail  \n\n```",
+  "ours": "- [x] pay rent\nnew ```\ntail  \n\n```",
+  "theirs": "- [x] pay rent\n```\ntail  \n```",
+  "clean": true,
+  "text": "- [x] pay rent\nnew ```\ntail  \n```",
+  "changes": [
+   {
+    "from": 15,
+    "to": 15,
+    "insert": "new "
+   }
+  ]
+ },
+ {
+  "base": "\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\ntail  \ntail  ",
+  "ours": "The quick brown 🎉 jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\ntail  ",
+  "theirs": "The quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\ntail  \n```\n- [x] pay rent\ntail  ",
+  "clean": true,
+  "text": "The quick brown 🎉 jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent\n```\n- [x] pay rent\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 20,
+    "insert": "The quick brown 🎉"
+   },
+   {
+    "from": 91,
+    "to": 98,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "```\n# Plans\n    indented\n```\n",
+  "ours": "🎉 words\n    indented\n```\n",
+  "theirs": "```\n# Plans\n   晴  indented\n```\n",
+  "clean": true,
+  "text": "🎉 words\n   晴  indented\n```\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 10,
+    "insert": "🎉 word"
+   }
+  ]
+ },
+ {
+  "base": "\ntail  \n# Plans\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| a | b |",
+  "ours": "# Plans\n\ntail  \nThe quick brown fox jumps over the lazy dog.\nEin x mit Umlauten: Grüße!\n- [ ] call Ana\n| a | b |",
+  "theirs": "\ntail  \n# Plans\nThe quick brown fox jumps over the lazy dog.\nwords Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| a | b |",
+  "clean": true,
+  "text": "# Plans\n\ntail  \nThe quick brown fox jumps over the lazy dog.\nwords x mit Umlauten: Grüße!\n- [ ] call Ana\n| a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "# Plans\n"
+   },
+   {
+    "from": 8,
+    "to": 16,
+    "insert": ""
+   },
+   {
+    "from": 65,
+    "to": 69,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "- [x] pay rent\n\n",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n晴",
+  "clean": false,
+  "text": "<<<<<<< This device\n- [x] pay rent\n\n=======\nEmoji 👩‍👩‍👧 and é\n晴\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "- [x] pay rent\n\n"
+   }
+  ]
+ },
+ {
+  "base": "\n- [x] pay rent",
+  "ours": "\n🎉 🎉 [x] pay rent",
+  "theirs": "\n🎉 🎉 [x] pay rent",
+  "clean": true,
+  "text": "\n🎉 🎉 [x] pay rent",
+  "changes": [
+   {
+    "from": 1,
+    "to": 2,
+    "insert": "🎉 🎉"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n\n```\n# Plans\n| - | - |",
+  "ours": "Emoji 👩‍👩‍👧 and é\n\n```\n Plans\n| - | - |",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n\n```\n日本語の文章です。今日は晴れ。\n Plans\n| - | - |",
+  "clean": false,
+  "text": "Emoji 👩‍👩‍👧 and é\n\n```\n<<<<<<< This device\n=======\n日本語の文章です。今日は晴れ。\n>>>>>>> Other device\n Plans\n| - | - |",
+  "changes": [
+   {
+    "from": 26,
+    "to": 27,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n| - | - |\n- [x] pay rent\n# Plans\n",
+  "ours": "# Plans\nand then | - | - |\n- [x] pay rent\n# Plans\n```\n",
+  "theirs": "# \n# Plans\n",
+  "clean": false,
+  "text": "<<<<<<< This device\n# Plans\nand then | - | - |\n- [x] pay rent\n=======\n# \n>>>>>>> Other device\n# Plans\n```\n",
+  "changes": [
+   {
+    "from": 8,
+    "to": 8,
+    "insert": "and then "
+   },
+   {
+    "from": 41,
+    "to": 41,
+    "insert": "```\n"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n| - | - |\n- [x] pay rent\n# Plans",
+  "ours": "Emoji 👩‍👩‍👧 and é\n| - | - |\n- [x] pay  rent\n# Plans",
+  "theirs": "日本語の文章です。今日は晴れ。\nEmoji Straße and é\n| - | - |\n- [x] pay rent Straße\ntail  \n# Plans",
+  "clean": true,
+  "text": "Emoji Straße and é\n| - | - |\n- [x] pay  rent Straße\ntail  \n# Plans",
+  "changes": [
+   {
+    "from": 0,
+    "to": 16,
+    "insert": ""
+   },
+   {
+    "from": 57,
+    "to": 57,
+    "insert": " "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n```",
+  "ours": "| - | - |\n- [ ] call Ana\n```",
+  "theirs": "``` Straße\n| - | - |\n```",
+  "clean": true,
+  "text": "``` Straße\n| - | - |\n- [ ] call Ana\n```",
+  "changes": [
+   {
+    "from": 10,
+    "to": 10,
+    "insert": "- [ ] call Ana\n"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "one two three four five\n🎉 Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "one two three four five\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n    晴",
+  "clean": true,
+  "text": "one two three four five\n🎉 Ein Satz mit Umlauten: Grüße!\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n    晴",
+  "changes": [
+   {
+    "from": 24,
+    "to": 24,
+    "insert": "🎉 "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n| - | - |\n- [x] pay rent\n- [x] pay rent",
+  "ours": "| - | - |\n- [x] pay rent",
+  "theirs": "| - | - |\n| - | - |\n- [x] pay new rent\n- [x] pay rent",
+  "clean": false,
+  "text": "| - | - |\n<<<<<<< This device\n=======\n| - | - |\n- [x] pay new rent\n>>>>>>> Other device\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 10,
+    "to": 35,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "tail  \nEmoji 👩‍👩‍👧 and é\n| - | - |",
+  "ours": "tail  \nEmoji 👩‍👩‍👧 and é\n| - | - - item x Straße",
+  "theirs": "tail  \nEmoji 👩‍👩‍👧 and é\n| - | - - item x Straße",
+  "clean": true,
+  "text": "tail  \nEmoji 👩‍👩‍👧 and é\n| - | - - item x Straße",
+  "changes": [
+   {
+    "from": 36,
+    "to": 37,
+    "insert": "- item x Straße"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\none two three four five\n# Plans\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é",
+  "ours": "# Plans\nand then Plans\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "# Plans\none two three four five\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n# Plans\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é",
+  "clean": false,
+  "text": "# Plans\n<<<<<<< This device\nand then Plans\n=======\none two three four five\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n# Plans\n>>>>>>> Other device\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 8,
+    "to": 33,
+    "insert": "and then"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " Straße",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.",
+  "clean": false,
+  "text": "<<<<<<< This device\n Straße\n=======\n\nThe quick brown fox jumps over the lazy dog.\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " Straße"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\n- [x] pay rent\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "ours": "The quick brown fox jumps over the lazy dog.\n\n- [x] pay rent\n- [x] pay rent\nEmoji 👩‍👩‍👧 new é\nEmoji 👩‍👩‍👧 and é 晴\n\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\n- and then [x] pay rent\n- [x] pay rent\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n\nEin Satz 晴 mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n\n- and then [x] pay rent\n- [x] pay rent\nEmoji 👩‍👩‍👧 new é\nEmoji 👩‍👩‍👧 and é 晴\n\nEin Satz 晴 mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 91,
+    "to": 117,
+    "insert": "new é\nEmoji 👩‍👩‍👧 and é 晴"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\nEmoji 👩‍👩‍👧 and é",
+  "ours": "Ein Satz mit Umlauten: - item\nThe quick brown fox jumps over the lazy dog.\n\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n The quick brown fox jumps over the lazy dog.\n# Plans\n\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: - item\n The quick brown fox jumps over the lazy dog.\n# Plans\n\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 23,
+    "to": 29,
+    "insert": "- item"
+   }
+  ]
+ },
+ {
+  "base": "    indented\ntail  \n| - | - |\n| a | b |\ntail  \n\n# Plans",
+  "ours": "    indented\n    indented\ntail  \n| - | - |\n| a | b |\ntail  \n 晴\nand then # Plans",
+  "theirs": "    indented\n| - | - |\n| a | b |\ntail  \n\n# Plans new",
+  "clean": true,
+  "text": "    indented\n    indented\n| - | - |\n| a | b |\ntail  \n 晴\nand then # Plans new",
+  "changes": [
+   {
+    "from": 13,
+    "to": 13,
+    "insert": "    indented\n"
+   },
+   {
+    "from": 47,
+    "to": 48,
+    "insert": " 晴\nand then "
+   }
+  ]
+ },
+ {
+  "base": "```\n\n日本語の文章です。今日は晴れ。\n",
+  "ours": "```\n\n日本語の文章です。今日は晴れ。\ntail  \n",
+  "theirs": "```\n\n日本語の文章です。今日は晴れ。\nand then ",
+  "clean": true,
+  "text": "```\n\n日本語の文章です。今日は晴れ。\nand then \ntail  ",
+  "changes": [
+   {
+    "from": 21,
+    "to": 21,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "```\nand then ",
+  "theirs": "```\nand then ",
+  "clean": true,
+  "text": "```\nand then ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "```\nand then "
+   }
+  ]
+ },
+ {
+  "base": "```\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five\n    indented\n    indented",
+  "ours": "    indented\n```\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five\n    indented\n    indented",
+  "theirs": "```\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five\n\n    indented\n    indented",
+  "clean": true,
+  "text": "    indented\n```\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five\n\n    indented\n    indented",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "    indented\n"
+   }
+  ]
+ },
+ {
+  "base": "    indented",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": [
+   {
+    "from": 0,
+    "to": 12,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| a | b |",
+  "ours": "| - | - |\n| a | b |",
+  "theirs": "🎉 a | b |",
+  "clean": true,
+  "text": "| - | - |\n🎉 a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "| - | - |\n"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n- [x] pay rent\n\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é",
+  "ours": "The quick brown fox jumps over the lazy dog.\n- [x] words pay rent\n\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n- [ and then ] call Ana\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n- [x] pay rent\n\n- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n- [x] words pay rent\n\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n- [ and then ] call Ana\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 51,
+    "to": 51,
+    "insert": "words "
+   },
+   {
+    "from": 76,
+    "to": 76,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   },
+   {
+    "from": 110,
+    "to": 110,
+    "insert": "and then "
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "The quick brown fox jumps over the lazy  dog.",
+  "theirs": "",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy  dog.",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "The quick brown fox jumps over the lazy  dog."
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n    indented",
+  "ours": "The quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 104,
+    "to": 117,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\none two three four five\n日本語の文章です。今日は晴れ。\none two three four five",
+  "ours": "Ein Satz mit Umlauten: Grüße!\none two three four five\n日本語の文章です。今日は晴れ。\none two three four five",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\none two three four five\n日本語の文章です。今日は晴れ。\none two three four five",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\none two three four five\n日本語の文章です。今日は晴れ。\none two three four five",
+  "changes": [
+   {
+    "from": 0,
+    "to": 16,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n| a | b |\n\nEmoji 👩‍👩‍👧 and é\none two three four five\n\n",
+  "ours": "Emoji 👩‍👩‍👧 and é\n| a | b |\nEmoji 👩‍👩‍👧 and é\n\n",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n| a | b |\n\nEmoji 👩‍👩‍👧 and é\none two three four five\n\n\none two three four five\n- [ ] call Ana",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n| a | b |\nEmoji 👩‍👩‍👧 and é\n\n\none two three four five\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 31,
+    "to": 32,
+    "insert": ""
+   },
+   {
+    "from": 53,
+    "to": 77,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "```",
+  "ours": "one two three four five\n\n```",
+  "theirs": "x ```",
+  "clean": true,
+  "text": "one two three four five\n\nx ```",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "one two three four five\n\n"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n# Plans\n- [ ] call Ana\ntail  ",
+  "ours": "- item | - | - |\nEmoji 👩‍👩‍👧 and é\n# Plans\n- [ ] call Ana\ntail  \n| a | b |",
+  "theirs": "| - | - |\n# Plans\n- [ ] call Ana\ntail - item  - item",
+  "clean": true,
+  "text": "- item | - | - |\nEmoji 👩‍👩‍👧 and é\n# Plans\n- [ ] call Ana\ntail - item  - item\n| a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 9,
+    "insert": "- item | - | - |\nEmoji 👩‍👩‍👧 and é"
+   },
+   {
+    "from": 39,
+    "to": 39,
+    "insert": "\n| a | b |"
+   }
+  ]
+ },
+ {
+  "base": "\n日本語の文章です。今日は晴れ。\n# Plans\n\n```\none two three four five\n```\n```\none two three four five",
+  "ours": "| a | new b |\n\n日本語の文章です。今日は晴れ。\n# Plans\n\n```\none two three four five\n```\n```\none two three four five",
+  "theirs": "\n日本語の文章です。今日は晴れ。\n# Plans\n\n```\none two three four five\n```\n```\none two three four five",
+  "clean": true,
+  "text": "| a | new b |\n\n日本語の文章です。今日は晴れ。\n# Plans\n\n```\none two three four five\n```\n```\none two three four five",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "| a | new b |\n"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n# Plans\n- [ ] call Ana\n| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "ours": "# Plans\n- [ ] call words Ana\n| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "theirs": "one two three four five\n# Plans\n- [ ]  Ana\n| a | b |\n| a | b |\nEin Satz and then mit Umlauten: Grüße!\n    indented",
+  "clean": true,
+  "text": "# Plans\n- [ ]  words Ana\n| a | b |\n| a | b |\nEin Satz and then mit Umlauten: Grüße!\n    indented",
+  "changes": [
+   {
+    "from": 0,
+    "to": 24,
+    "insert": ""
+   },
+   {
+    "from": 43,
+    "to": 43,
+    "insert": "words "
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " 🎉",
+  "theirs": "",
+  "clean": true,
+  "text": " 🎉",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " 🎉"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n| - | - |\n| a | b |\n- [x] pay rent\n| - | - |",
+  "ours": "- [x] pay rent\nThe quick brown fox jumps over the lazy dog. Straße\n| - | - - item\n| a | b |\n- [x] pay rent\n| - | - |",
+  "theirs": "- [x] pay rent\nThe quick brown fox jumps over the lazy dog. Straße\n| - | - - item\n| a | b |\n- [x] pay rent\n| - | - |",
+  "clean": true,
+  "text": "- [x] pay rent\nThe quick brown fox jumps over the lazy dog. Straße\n| - | - - item\n| a | b |\n- [x] pay rent\n| - | - |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 54,
+    "insert": "- [x] pay rent\nThe quick brown fox jumps over the lazy dog. Straße\n| - | - - item"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "x ",
+  "theirs": "🎉 ",
+  "clean": false,
+  "text": "<<<<<<< This device\nx \n=======\n🎉 \n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "x "
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。",
+  "ours": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n```",
+  "theirs": "🎉",
+  "clean": true,
+  "text": "🎉\nEmoji 👩‍👩‍👧 and é\n```",
+  "changes": [
+   {
+    "from": 15,
+    "to": 15,
+    "insert": "\nEmoji 👩‍👩‍👧 and é\n```"
+   }
+  ]
+ },
+ {
+  "base": "    indented\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\none two three four five\nEmoji 👩‍👩‍👧 and é\n# Plans",
+  "ours": "    indented\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nand then one two three four five\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "    indented\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\none two three four five\nEmoji 👩‍👩‍👧 and é\n# Plans",
+  "clean": true,
+  "text": "    indented\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\nand then one two three four five\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 49,
+    "to": 101,
+    "insert": "and then one two three four five\nEmoji 👩‍👩‍👧 and é"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n| a | b |\n\n日本語の文章です。今日は晴れ。",
+  "ours": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n| a | b |\n\n日本語の文章です。今日は晴れ。",
+  "theirs": "one two three four five\nThe quick brown fox jumps over the lazy dog.\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n| a | b |\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n| a | b |\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 69,
+    "to": 90,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent",
+  "ours": "\n- [x] pay rent",
+  "theirs": "- [x] pay rent\n- [ ] call Ana",
+  "clean": true,
+  "text": "\n- [x] pay rent\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n```\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "ours": "The quick brown fox jumps over the lazy dog.\n```\nEmoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n```",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n```",
+  "changes": []
+ },
+ {
+  "base": "```\ntail  \nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n\n| a | b |",
+  "ours": "```\ntail   Straße\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| - | - |\nThe quick brown fox jumps over the lazy dog.\nand then \n| a | b |",
+  "theirs": "```\ntail   Straße\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| - | - |\nThe quick brown fox jumps over the lazy dog.\nand then \n| a | b |",
+  "clean": true,
+  "text": "```\ntail   Straße\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n| - | - |\nThe quick brown fox jumps over the lazy dog.\nand then \n| a | b |",
+  "changes": [
+   {
+    "from": 10,
+    "to": 10,
+    "insert": " Straße"
+   },
+   {
+    "from": 111,
+    "to": 111,
+    "insert": "and then "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\none two three four five\nThe quick brown fox jumps over the lazy dog.\n\n| a | b |\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [ ] call Ana",
+  "ours": "| - | - |\none two three four five\nThe quick brown fox jumps over the lazy dog.\nStraße \n| a | b |\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\ntail  \n- [ ] call Ana",
+  "theirs": "| - | - |\nThe quick brown fox jumps over the lazy dog.\n\n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\n- [ ] call Ana",
+  "clean": true,
+  "text": "| - | - |\nThe quick brown fox jumps over the lazy dog.\nStraße \n| a | b |\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\ntail  \n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 79,
+    "to": 79,
+    "insert": "Straße "
+   },
+   {
+    "from": 135,
+    "to": 135,
+    "insert": "tail  \n"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [x] pay rent\n\n| a | b |\nEmoji 👩‍👩‍👧 and é",
+  "ours": "Emoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [x] pay rent\n| and then a | b |\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [x] pay rent\n and then\n| a | b |\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [x] pay rent\n and then| and then a | b |\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 21,
+    "to": 21,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   },
+   {
+    "from": 52,
+    "to": 54,
+    "insert": "| and then"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n| a | b |\n```",
+  "ours": "Ein Satz mit new Umlauten: Straße\n| a | b |\n```",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n| a | Straße |\n```",
+  "clean": true,
+  "text": "Ein Satz mit new Umlauten: Straße\n| a | Straße |\n```",
+  "changes": [
+   {
+    "from": 13,
+    "to": 29,
+    "insert": "new Umlauten: Straße"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "晴\n",
+  "theirs": "Emoji 👩‍👩‍👧 and é",
+  "clean": false,
+  "text": "<<<<<<< This device\n晴\n=======\nEmoji 👩‍👩‍👧 and é\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "晴\n"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n| a | b |\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "| - | - |\n| a | b |\n日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 🎉 and é\n# Plans\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "| - | - |\n| a | b |\n日本語の文章です。今日は晴れ。\n# Plans\nThe quick brown fox jumps over the lazy dog.\n    indented",
+  "clean": false,
+  "text": "| - | - |\n| a | b |\n日本語の文章です。今日は晴れ。\n<<<<<<< This device\nEmoji 👩‍👩‍👧 🎉 and é\n=======\n>>>>>>> Other device\n# Plans\nThe quick brown fox jumps over the lazy dog.\n    indented",
+  "changes": [
+   {
+    "from": 51,
+    "to": 51,
+    "insert": "🎉 "
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n| a | b |\n- [ ] call Ana",
+  "ours": "Emoji 👩‍👩‍👧 and é x\n| - | - |\nThe quick brown fox jumps over the lazy dog.\n| a | and then b |\n- [ ] call Ana\n- [x] pay rent",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n| - | - | 晴\nThe quick brown fox jumps over the lazy dog.\n| a | b |\n- [ ] call Ana",
+  "clean": false,
+  "text": "<<<<<<< This device\nEmoji 👩‍👩‍👧 and é x\n| - | - |\n=======\nThe quick brown fox jumps over the lazy dog.\n| - | - | 晴\n>>>>>>> Other device\nThe quick brown fox jumps over the lazy dog.\n| a | and then b |\n- [ ] call Ana\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 20,
+    "to": 20,
+    "insert": " x"
+   },
+   {
+    "from": 82,
+    "to": 100,
+    "insert": "and then b |\n- [ ] call Ana\n- [x] pay rent"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented\n\nEin Satz mit Umlauten: Grüße!",
+  "ours": "| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    new indented\n Straße\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    new indented\n Straße\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "| a | b |\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    new indented\n Straße\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 54,
+    "to": 63,
+    "insert": "new indented\n Straße"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\n日本語の文章です。今日は晴れ。\n- [x] pay rent",
+  "ours": "The quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\nand then\n- [x] pay rent",
+  "theirs": "The quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.",
+  "clean": false,
+  "text": "The quick brown fox jumps over the lazy dog.\n<<<<<<< This device\nThe quick brown fox jumps over the lazy dog.\nand then\n- [x] pay rent\n=======\nThe quick brown fox jumps over the lazy dog.\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 90,
+    "to": 105,
+    "insert": "and then"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n| - | - |\n| a | b |\n| a | b |\n```\n- [x] pay rent\ntail  ",
+  "ours": "| a | b |\n| a | b |\n| a | b |\n- [x] pay 🎉 rent\ntail  ",
+  "theirs": "| a | b |\nEin Satz mit Umlauten: Grüße!\n| - | - |\n| a | b |\n| a | b |\n- [x] pay rent\ntail  ",
+  "clean": true,
+  "text": "| a | b |\nEin Satz mit Umlauten: Grüße!\n| a | b |\n| a | b |\n- [x] pay 🎉 rent\ntail  ",
+  "changes": [
+   {
+    "from": 10,
+    "to": 20,
+    "insert": ""
+   },
+   {
+    "from": 40,
+    "to": 53,
+    "insert": "- [x] pay 🎉"
+   }
+  ]
+ },
+ {
+  "base": "```\n- [ ] call Ana\n- [ ] call Ana\n# Plans\n    indented\n    indented\n```\nEin Satz mit Umlauten: Grüße!",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n```\n- [ ] call Ana\n- [ ] call Ana\n    indented\n    indented\n```\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "```\n- [ ] call Ana\n- [ ] call Ana 晴\n# Plans\n    indented\n    indented\n```\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n```\n- [ ] call Ana\n- [ ] call Ana 晴\n    indented\n    indented\n```\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "Ein Satz mit Umlauten: Grüße!\n"
+   },
+   {
+    "from": 34,
+    "to": 42,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "    indented\ntail  \nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "ours": "    indented\ntail  \nEin Satz mit Umlauten: Grüße!\nThe quick brown - item fox jumps over the lazy dog.\n- [ ] call Ana",
+  "theirs": "    indented\none two three four five\ntail  \nEin Satz mit Umlauten: Grüße!\n- [ ] call  Ana",
+  "clean": false,
+  "text": "    indented\none two three four five\ntail  \nEin Satz mit Umlauten: Grüße!\n<<<<<<< This device\nThe quick brown - item fox jumps over the lazy dog.\n- [ ] call Ana\n=======\n- [ ] call  Ana\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 66,
+    "to": 66,
+    "insert": "- item "
+   }
+  ]
+ },
+ {
+  "base": "tail  \n- [ ] call Ana\n\nEmoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n```\n\n",
+  "ours": "tail  \n- [ ] call Ana\nx \nEmoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n```\n\n",
+  "theirs": "tail  \n- [ ] call Ana\n\nEmoji 👩‍👩‍👧 and 🎉 é\none two three four five\n| a | new b |\n```\n\n",
+  "clean": true,
+  "text": "tail  \n- [ ] call Ana\nx \nEmoji 👩‍👩‍👧 and 🎉 é\none two three four five\n| a | new b |\n```\n\n",
+  "changes": [
+   {
+    "from": 22,
+    "to": 22,
+    "insert": "x "
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n```\ntail  \n# Plans\n",
+  "ours": "```\ntail  \n# x\n",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n# Plans\n",
+  "clean": true,
+  "text": "# x\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 21,
+    "insert": ""
+   },
+   {
+    "from": 34,
+    "to": 39,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " 晴",
+  "theirs": " 晴",
+  "clean": true,
+  "text": " 晴",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " 晴"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n| - | - |\n",
+  "ours": "The quick brown fox x over the lazy dog.\n| - | - |\n",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n| - | - |\nx 🎉",
+  "clean": true,
+  "text": "The quick brown fox x over the lazy dog.\n| - | - |\nx 🎉",
+  "changes": [
+   {
+    "from": 20,
+    "to": 25,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n# Plans",
+  "ours": "\n晴\n# Plans",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n# Plans",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n\n晴\n# Plans",
+  "changes": [
+   {
+    "from": 0,
+    "to": 15,
+    "insert": "\n晴"
+   }
+  ]
+ },
+ {
+  "base": "\n日本語の文章です。今日は晴れ。\n```\n| - | - |\n- [ ] call Ana\n- [x] pay rent\n| a | b |\none two three four five",
+  "ours": "\n日本語の文章です。今日は晴れ。\n``` Straße\n| - | - |\n- [ ] call Ana\n- [x] pay rent\n| a | b 🎉\none two three four five",
+  "theirs": "x\n日本語の文章です。今日は晴れ。\n```\n| - | - |\n| a | b |\none two three four five",
+  "clean": true,
+  "text": "x\n日本語の文章です。今日は晴れ。\n``` Straße\n| - | - |\n| a | b 🎉\none two three four five",
+  "changes": [
+   {
+    "from": 20,
+    "to": 20,
+    "insert": " Straße"
+   },
+   {
+    "from": 69,
+    "to": 70,
+    "insert": "🎉"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n\n```\none two three four five\none two three four five\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "ours": "| a | b |\n\n- item ```\none two three four five\none two three four five\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "theirs": "one two three four five\n\n```\none two three four five\none two three four five\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "clean": true,
+  "text": "one two three four five\n\n- item ```\none two three four five\none two three four five\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "changes": [
+   {
+    "from": 11,
+    "to": 11,
+    "insert": "- item "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n    indented\n\n| a | b |\n| a | b |",
+  "ours": "| - | - | new\n    indented\n\n| a | b |",
+  "theirs": "| - | - |\n    indented\n\n| a | b |\n| a | b |\n| - | - |",
+  "clean": true,
+  "text": "| - | - | new\n    indented\n\n| a | b |\n| - | - |",
+  "changes": [
+   {
+    "from": 9,
+    "to": 9,
+    "insert": " new"
+   },
+   {
+    "from": 24,
+    "to": 34,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n| a | b |",
+  "ours": "one two three four five\n| a | b |",
+  "theirs": "one two three four words five - item\n| a | b x",
+  "clean": true,
+  "text": "one two three four words five - item\n| a | b x",
+  "changes": []
+ },
+ {
+  "base": "    indented\n\n\n\n| - | - |\n| - | - |\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "tail  \nEmoji 👩‍👩‍👧 and é\n    indented\n\n\n\n| - | - |\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "tail  \nEmoji 👩‍👩‍👧 and é\n    indented\n\n\n\n| - | - |\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "tail  \nEmoji 👩‍👩‍👧 and é\n    indented\n\n\n\n| - | - |\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "tail  \nEmoji 👩‍👩‍👧 and é\n"
+   },
+   {
+    "from": 16,
+    "to": 26,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "    indented\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n```\nThe quick brown fox jumps over the lazy dog.\n    indented\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "ours": "    indented\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n```\n\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n    indented\nThe quick brown fox jumps over the lazy dog.\n- [ ] call Ana",
+  "theirs": "    indented\nEin Satz mit Umlauten: Grüße!\nEmoji new and é\n```\nThe quick brown fox jumps over the lazy dog.\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "    indented\nEin Satz mit Umlauten: Grüße!\nEmoji new and é\n```\n\n- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n    indented\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 68,
+    "to": 68,
+    "insert": "\n- [ ] call Ana\n"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana",
+  "ours": "Ein Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n- [ ] 🎉 Ana",
+  "clean": false,
+  "text": "Ein Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n\n- [x] pay rent\nEin Satz mit Umlauten: Grüße!\n<<<<<<< This device\nEmoji 👩‍👩‍👧 and é\n=======\n- [ ] 🎉 Ana\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 30,
+    "to": 30,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   },
+   {
+    "from": 76,
+    "to": 90,
+    "insert": "Emoji 👩‍👩‍👧 and é"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n- [x] pay rent\n\ntail  \nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [ ] call Ana",
+  "ours": "日本語の文章です。今日は晴れ。\n\n  \nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\n- [ ] call Ana",
+  "theirs": "日本語の文章です。今日は晴れ。\n- [x] pay rent\n\ntail  \nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\ntail  \n- [ ] call Ana",
+  "clean": true,
+  "text": "日本語の文章です。今日は晴れ。\n\n  \nEmoji 👩‍👩‍👧 and é\n# Plans\n# Plans\ntail  \n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 16,
+    "to": 31,
+    "insert": ""
+   },
+   {
+    "from": 32,
+    "to": 36,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "    indented",
+  "ours": "",
+  "theirs": "    indented\n and then    indented\n# Plans",
+  "clean": false,
+  "text": "<<<<<<< This device\n=======\n    indented\n and then    indented\n# Plans\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 12,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n| a | b |\none two three four five\none two three four five",
+  "ours": "one two three 晴 four five\n| a | b words |\none two three four and then\none two three four five",
+  "theirs": "| a | b |\none two three four five\n    indented\none two three four five\n# Plans",
+  "clean": false,
+  "text": "<<<<<<< This device\none two three 晴 four five\n| a | b words |\none two three four and then\n=======\n| a | b |\none two three four five\n>>>>>>> Other device\n    indented\none two three four five\n# Plans",
+  "changes": [
+   {
+    "from": 14,
+    "to": 57,
+    "insert": "晴 four five\n| a | b words |\none two three four and then"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\none two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\none two three four five\n日本語の文章です。今日は晴れ。\n    indented\nEmoji 👩‍👩‍👧 and é",
+  "ours": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\none two three four five\n日本語の文章です。今日は晴れ。\n new    indented\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\none two three four five\n日本語の文章です。今日は晴れ。\n new    indented\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "one two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\none two three four five\n日本語の文章です。今日は晴れ。\n new    indented\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 24,
+    "to": 48,
+    "insert": ""
+   },
+   {
+    "from": 146,
+    "to": 146,
+    "insert": "new "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.",
+  "ours": "The quick brown fox - item over - item the lazy dog.",
+  "theirs": "The quick brown fox jumps  the lazy dog.",
+  "clean": true,
+  "text": "The quick brown fox - item  - item the lazy dog.",
+  "changes": [
+   {
+    "from": 20,
+    "to": 30,
+    "insert": "- item over - item"
+   }
+  ]
+ },
+ {
+  "base": "\n# Plans\n| - | - |\n| - | - |\n- [x] pay rent\n```\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "\n# Plans\n| - | - |\n| - | - |\n- [x] pay rent\n``` new\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "\n# Plans\n| - | - |\n| - | - |\n- [x] pay rent\n```\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "\n# Plans\n| - | - |\n| - | - |\n- [x] pay rent\n``` new\nThe quick brown fox jumps over the lazy dog.",
+  "changes": [
+   {
+    "from": 47,
+    "to": 47,
+    "insert": " new"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\n# Plans\n| a | b |\n- [x] pay rent\n\nEin Satz mit Umlauten: Grüße!",
+  "ours": "- [x] pay rent\n# Plans\n| a | b |\n- [x] pay rent\n\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "- [x] pay rent\n- item Plans\n| a | b |\n- [x] pay rent\n\n晴 Ein Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "- [x] pay rent\n- item Plans\n| a | b |\n- [x] pay rent\n\nEin Satz mit Umlauten: Grüße!\n晴 Ein Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 49,
+    "to": 49,
+    "insert": "Ein Satz mit Umlauten: Grüße!\n"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n- [ ] call Ana\none two three four five\n日本語の文章です。今日は晴れ。\n```\n- [ ] call Ana\n```",
+  "ours": "- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n- [ ] call Ana\none two three four five\n日本語の文章です。今日は晴れ。\n```\n- [ ] call Ana\n``` words",
+  "theirs": "-  [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n- [ ] call Ana\n\none two three four five\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\n```\n- [ ] call Ana\n```",
+  "clean": true,
+  "text": "-  [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n- [ ] call Ana\n\none two three four five\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\n```\n- [ ] call Ana\n``` words",
+  "changes": [
+   {
+    "from": 147,
+    "to": 147,
+    "insert": " words"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!",
+  "ours": "Ein Satz mit Umlauten: Grüße!",
+  "theirs": "Ein Straße new Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "Ein Straße new Satz mit Umlauten: Grüße!",
+  "changes": []
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "\n- [ ] call Ana\n    indented\n",
+  "ours": "tail   🎉\n晴\n- [ ] call Ana\n    indented\n",
+  "theirs": "tail   🎉\n晴\n- [ ] call Ana\n    indented\n",
+  "clean": true,
+  "text": "tail   🎉\n晴\n- [ ] call Ana\n    indented\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "tail   🎉\n晴"
+   }
+  ]
+ },
+ {
+  "base": "\n| - | - |\n",
+  "ours": "\n",
+  "theirs": "\n| - | - | \n- item ",
+  "clean": false,
+  "text": "\n<<<<<<< This device\n=======\n| - | - | \n- item \n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 1,
+    "to": 11,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n- [x] pay rent",
+  "ours": "one two three four five\n- [x] pay - item\none two three four five - item",
+  "theirs": "one two three four five \nand then [x] new pay rent",
+  "clean": true,
+  "text": "one two three four five \nand then [x] new pay - item\none two three four five - item",
+  "changes": [
+   {
+    "from": 34,
+    "to": 38,
+    "insert": "- item\none two three four five - item"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n# Plans\n| a | b |\ntail  \n- [x] pay rent\n\n| a | b |\n| a | b |\n    indented",
+  "ours": "Emoji 👩‍👩‍👧 and é\n# Plans\n| a | b |\ntail  \n- [x] pay rent\n\n| a | b |\n| a | b |\n    new",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n# Plans\n| a | b |\ntail  \n    indented\n\n| a | b |\n| a | b |\n    indented",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n# Plans\n| a | b |\ntail  \n    indented\n\n| a | b |\n| a | b |\n    new",
+  "changes": [
+   {
+    "from": 86,
+    "to": 94,
+    "insert": "new"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n# Plans",
+  "ours": "| - | - |",
+  "theirs": "| - | - |\n| - | - |\n# Plans",
+  "clean": true,
+  "text": "| - | - |\n| - | - |",
+  "changes": [
+   {
+    "from": 9,
+    "to": 17,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n- [x] pay rent\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n# Plans\n| - | - |",
+  "ours": "one two three four five\n- [x] x rent\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n# Plans\n| - | - |",
+  "theirs": "- [x] pay rent\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n晴 Plans\n| - | - |",
+  "clean": true,
+  "text": "- [x] x rent\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n晴 Plans\n| - | - |",
+  "changes": [
+   {
+    "from": 30,
+    "to": 33,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\n| a | b |\n# Plans\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n# Plans",
+  "ours": "- [ ] call Ana\n| a | b |\n# Plans\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\none two three four five\n# Plans",
+  "theirs": "- [ ] call Ana\n| a | b |\n# Plans\nThe quick brown 🎉 jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "- [ ] call Ana\n| a | b |\n# Plans\nThe quick brown 🎉 jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\none two three four five",
+  "changes": [
+   {
+    "from": 78,
+    "to": 78,
+    "insert": "| - | - |\n"
+   },
+   {
+    "from": 153,
+    "to": 153,
+    "insert": "one two three four five\n"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\nEin Satz mit Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n```\ntail  \n- [x] pay rent",
+  "ours": "- [ ] call Ana\nEin Satz 晴 Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n```\ntail  \n- [x] pay rent",
+  "theirs": "- [ ] call Ana\nEin Satz 晴 Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n```\ntail  \n- [x] pay rent",
+  "clean": true,
+  "text": "- [ ] call Ana\nEin Satz 晴 Umlauten: Grüße!\n- [ ] call Ana\nEmoji 👩‍👩‍👧 and é\n```\ntail  \n- [x] pay rent",
+  "changes": [
+   {
+    "from": 24,
+    "to": 27,
+    "insert": "晴"
+   }
+  ]
+ },
+ {
+  "base": "\none two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n```\n",
+  "ours": "\nnew one two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n``` Straße\n",
+  "theirs": "\none two three four five - item\none two three four five\n🎉\n```\n",
+  "clean": false,
+  "text": "\n<<<<<<< This device\nnew one two three four five\n=======\none two three four five - item\n>>>>>>> Other device\none two three four five\n<<<<<<< This device\n日本語の文章です。今日は晴れ。\n=======\n🎉\n>>>>>>> Other device\n``` Straße\n",
+  "changes": [
+   {
+    "from": 1,
+    "to": 1,
+    "insert": "new one two three four five\n"
+   },
+   {
+    "from": 25,
+    "to": 49,
+    "insert": ""
+   },
+   {
+    "from": 68,
+    "to": 68,
+    "insert": " Straße"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": " ",
+  "clean": true,
+  "text": " ",
+  "changes": []
+ },
+ {
+  "base": "| - | - |\ntail  \nThe quick brown fox jumps over the lazy dog.",
+  "ours": "| - | - |\ntail  Straße \nThe quick brown fox jumps over the lazy dog.",
+  "theirs": "| - | - |\n| a | b |\ntail  ",
+  "clean": true,
+  "text": "| - | - |\n| a | b |\ntail  Straße ",
+  "changes": [
+   {
+    "from": 16,
+    "to": 16,
+    "insert": "Straße "
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n\n```\nEin Satz mit Umlauten: Grüße!\n| a | b |",
+  "ours": "\n```\nEin Satz mit 晴 Grüße!\n| a | b |",
+  "theirs": "\n```\nEin Satz mit Umlauten: Grüße!\n| a | b |",
+  "clean": true,
+  "text": "\n```\nEin Satz mit 晴 Grüße!\n| a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 24,
+    "insert": ""
+   },
+   {
+    "from": 42,
+    "to": 51,
+    "insert": "晴"
+   }
+  ]
+ },
+ {
+  "base": "```\n| - | - |\n# Plans\n- [x] pay rent\none two three four five\n\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\n```",
+  "ours": "```\n| - | - |\n# Plans\n- [x] pay rent\none two three four five\n\nnew Emoji 👩‍👩‍👧 and é\n- [ ] call Ana\n```",
+  "theirs": "- item ```\n| - | - |\n# Plans\n- [x] pay rent\none two three four five\n\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\n```",
+  "clean": true,
+  "text": "- item ```\n| - | - |\n# Plans\n- [x] pay rent\none two three four five\n\nnew Emoji 👩‍👩‍👧 and é\n- [ ] call Ana\n```",
+  "changes": [
+   {
+    "from": 62,
+    "to": 62,
+    "insert": "new "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!\ntail  \nEmoji 👩‍👩‍👧 and é",
+  "ours": "The quick brown 晴 fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.\n\ntail  \nEmoji 👩‍👩‍👧 and é and then",
+  "clean": false,
+  "text": "\nThe quick brown 晴 fox jumps over the lazy dog.\n\n<<<<<<< This device\nEin Satz mit Umlauten: Grüße!\n=======\ntail  \nEmoji 👩‍👩‍👧 and é and then\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 16,
+    "to": 16,
+    "insert": "晴 "
+   },
+   {
+    "from": 75,
+    "to": 103,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "tail  \n\n- [ ] call Ana\n",
+  "ours": "tail new  \n\n- [ ] call - item\n",
+  "theirs": "tail new  \n\n- [ ] call - item\n",
+  "clean": true,
+  "text": "tail new  \n\n- [ ] call - item\n",
+  "changes": [
+   {
+    "from": 5,
+    "to": 5,
+    "insert": "new "
+   },
+   {
+    "from": 19,
+    "to": 22,
+    "insert": "- item"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n\n\n| a | b |\n",
+  "ours": "one two three x four five\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n- [x] pay rent\n\n\n| a | b |\n",
+  "theirs": "one two three four five\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n\n\n    indented\n| a | b |\n",
+  "clean": true,
+  "text": "one two three x four five\n日本語の文章です。今日は晴れ。\n- [x] pay rent\n- [x] pay rent\n\n\n    indented\n| a | b |\n",
+  "changes": [
+   {
+    "from": 14,
+    "to": 14,
+    "insert": "x "
+   },
+   {
+    "from": 70,
+    "to": 115,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n\n- [ ] call Ana\n# Plans\ntail  ",
+  "ours": "| a | b |\n- [ ] call Ana\nx Plans",
+  "theirs": "Straße a | b |\n\n- [ ] new Ana\n# Plans\ntail  ",
+  "clean": true,
+  "text": "Straße a | b |\n- [ ] new Ana\nx Plans",
+  "changes": [
+   {
+    "from": 10,
+    "to": 11,
+    "insert": ""
+   },
+   {
+    "from": 26,
+    "to": 40,
+    "insert": "x Plans"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n# Plans\n日本語の文章です。今日は晴れ。\n```\n\n| - | - |\n```\ntail  \ntail  ",
+  "ours": "# Plans\n# Plans\n日本語の文章です。今日は晴れ。\n```\n- [x] pay rent\n\n| - | - |\ntail  \ntail  ",
+  "theirs": "# Plans\n# Plans\n日本語の文章です。今日は晴れ。\n```\nx \n| - | - |\n```\ntail  \ntail  ",
+  "clean": true,
+  "text": "# Plans\n# Plans\n日本語の文章です。今日は晴れ。\n```\n- [x] pay rent\nx \n| - | - |\ntail  \ntail  ",
+  "changes": [
+   {
+    "from": 36,
+    "to": 36,
+    "insert": "- [x] pay rent\n"
+   },
+   {
+    "from": 47,
+    "to": 51,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n| a | b |\n\n| a | b |\n- [x] pay rent\n```\n    indented",
+  "ours": "Emoji 👩‍👩‍👧 and é\n\n| a | b |\n- [x] pay rent\n```\n    indented",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n| a | b |\n\n| a | b |\n- [x] pay rent\n```\nwords     indented",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n\n| a | b |\n- [x] pay rent\n```\nwords     indented",
+  "changes": [
+   {
+    "from": 21,
+    "to": 31,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "\nThe quick brown fox jumps over the lazy dog.\n```\n```\nEin Satz mit Umlauten: Grüße!\n# Plans\n- [x] pay rent",
+  "ours": " \nThe quick brown fox jumps over the lazy dog.\n```\n```\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.\n```\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!\n# Plans\n- [x] pay rent",
+  "clean": true,
+  "text": " \nThe quick brown fox jumps over the lazy dog.\n```\nEin Satz mit Umlauten: Grüße!\n```\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " "
+   },
+   {
+    "from": 83,
+    "to": 106,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\n\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "ours": "- [ ] call Ana\n\nThe quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "theirs": "- [ ] call Ana\n\nThe quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "clean": true,
+  "text": "- [ ] call Ana\n\nThe quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!\none two three four five",
+  "changes": [
+   {
+    "from": 61,
+    "to": 61,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\n| - | - |",
+  "ours": "Emoji 👩‍👩‍👧 and é\n| - Straße | - |",
+  "theirs": "\nEmoji 👩‍👩‍👧 and é\n| - | - |",
+  "clean": true,
+  "text": "\nEmoji 👩‍👩‍👧 and é\n| - Straße | - |",
+  "changes": [
+   {
+    "from": 25,
+    "to": 25,
+    "insert": "Straße "
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\n```",
+  "ours": "- [ ] 🎉 call Ana\n| - | - |\n``` new",
+  "theirs": "- [ ] call Ana\n```",
+  "clean": true,
+  "text": "- [ ] 🎉 call Ana\n| - | - |\n``` new",
+  "changes": [
+   {
+    "from": 6,
+    "to": 18,
+    "insert": "🎉 call Ana\n| - | - |\n``` new"
+   }
+  ]
+ },
+ {
+  "base": "\n",
+  "ours": " \n",
+  "theirs": "\n- [x] pay rent\n Straße",
+  "clean": true,
+  "text": " \n- [x] pay rent\n Straße",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " "
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n\nThe quick brown fox jumps over the lazy dog.\n\n```",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n\nThe quick brown fox jumps over the lazy dog.\n\n    indented\n```",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n晴\nThe quick brown fox jumps over the lazy dog.\nand then\n``` words",
+  "clean": false,
+  "text": "Ein Satz mit Umlauten: Grüße!\n晴\nThe quick brown fox jumps over the lazy dog.\n<<<<<<< This device\n\n    indented\n```\n=======\nand then\n``` words\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 77,
+    "to": 77,
+    "insert": "    indented\n"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana",
+  "ours": "- [x] pay rent\nStraße Emoji 👩‍👩‍👧 and é\n- [ ] call Ana",
+  "theirs": "- x pay rent\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana",
+  "clean": true,
+  "text": "- x pay rent\nStraße Emoji 👩‍👩‍👧 and é\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 15,
+    "to": 15,
+    "insert": "Straße "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.",
+  "ours": "The quick brown fox x over the lazy dog.",
+  "theirs": "The quick brown fox jumps over the lazy 晴",
+  "clean": true,
+  "text": "The quick brown fox x over the lazy 晴",
+  "changes": [
+   {
+    "from": 20,
+    "to": 25,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n日本語の文章です。今日は晴れ。\n```\n- [ ] call Ana\n| a | b |",
+  "ours": "one two three four five\n日本語の文章です。今日は晴れ。\n```\n- 🎉 ] call Ana\n| a | b |",
+  "theirs": "one two three four five\n日本語の文章です。今日は晴れ。\n```\n- 🎉 ] call Ana\n| a | b |",
+  "clean": true,
+  "text": "one two three four five\n日本語の文章です。今日は晴れ。\n```\n- 🎉 ] call Ana\n| a | b |",
+  "changes": [
+   {
+    "from": 46,
+    "to": 47,
+    "insert": "🎉"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": " Straße",
+  "theirs": "x ",
+  "clean": false,
+  "text": "<<<<<<< This device\n Straße\n=======\nx \n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " Straße"
+   }
+  ]
+ },
+ {
+  "base": "\n| - | - |\nEin Satz mit Umlauten: Grüße!",
+  "ours": "\n| - | - |\nEmoji - item and é\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n\n| - | - |\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n\n| - | - |\nEmoji - item and é\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 11,
+    "to": 11,
+    "insert": "Emoji - item and é\n"
+   }
+  ]
+ },
+ {
+  "base": "\n\nEin Satz mit Umlauten: Grüße!\n# Plans\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent",
+  "ours": "\nx \nEin Satz mit Umlauten: Grüße!\n# Plans words\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent",
+  "theirs": "\n\nEin Satz mit Umlauten: Grüße!\n# Plans\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent",
+  "clean": true,
+  "text": "\nx \nEin Satz mit Umlauten: Grüße!\n# Plans words\n\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 1,
+    "to": 1,
+    "insert": "x "
+   },
+   {
+    "from": 39,
+    "to": 39,
+    "insert": " words"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n\none two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n```\n",
+  "ours": "Ein Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\none two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n```\n",
+  "theirs": "one two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n```\n",
+  "clean": false,
+  "text": "<<<<<<< This device\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\n=======\n>>>>>>> Other device\none two three four five\none two three four five\n日本語の文章です。今日は晴れ。\n```\n",
+  "changes": [
+   {
+    "from": 30,
+    "to": 30,
+    "insert": "The quick brown fox jumps over the lazy dog.\n"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n\n日本語の文章です。今日は晴れ。\none two three four five\n",
+  "ours": "\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n\n日本語の文章です。今日は晴れ。\none two three four five\n",
+  "theirs": "# Plans\n\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。\none two three four five\n🎉 ",
+  "clean": true,
+  "text": "\nEmoji 👩‍👩‍👧 and é\n- [x] pay rent\n\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。\none two three four five\n🎉 ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 8,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "| a | b |\nThe quick brown fox jumps over the lazy dog.\n| a | b |",
+  "theirs": "| a | b |",
+  "clean": true,
+  "text": "| a | b |\n| a | b |",
+  "changes": [
+   {
+    "from": 54,
+    "to": 54,
+    "insert": "\n| a | b |"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。",
+  "ours": "- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\nwords",
+  "theirs": "- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\nwords",
+  "clean": true,
+  "text": "- [x] pay rent\nEin Satz mit Umlauten: Grüße!\nThe quick brown fox jumps over the lazy dog.\n\nThe quick brown fox jumps over the lazy dog.\n| - | - |\nEin Satz mit Umlauten: Grüße!\nwords",
+  "changes": [
+   {
+    "from": 176,
+    "to": 191,
+    "insert": "words"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\n| - | - |\n日本語の文章です。今日は晴れ。\n```\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "ours": "- [ ] call Ana\nThe quick brown fox jumps over the lazy dog.\n```\n🎉 Plans\n| - | - |\n日本語の文章です。今日は晴れ。\n```\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "- [ ] call \nThe quick brown fox jumps over the lazy dog.\n```\n# Plans\n| - | - |\n日本語の文章です。今日は晴れ。\n``` words\nEin Satz mit Umlauten: Grüße!\n| - | - |",
+  "clean": true,
+  "text": "- [ ] call \nThe quick brown fox jumps over the lazy dog.\n```\n🎉 Plans\n| - | - |\n日本語の文章です。今日は晴れ。\n``` words\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 64,
+    "to": 65,
+    "insert": "🎉"
+   },
+   {
+    "from": 131,
+    "to": 141,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "\n# Plans\n\n- [x] pay rent",
+  "ours": " \n# Plans new\n\n- [x] pay new",
+  "theirs": " x\n# Plans\n- [x] pay rent",
+  "clean": false,
+  "text": " \n# Plans new\n x\n<<<<<<< This device\n- [x] pay new\n=======\n# Plans\n- [x] pay rent\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": " \n# Plans new\n"
+   },
+   {
+    "from": 1,
+    "to": 24,
+    "insert": "- [x] pay new"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n- [x] pay rent\n\n```",
+  "ours": "- [x] pay rent\nwords",
+  "theirs": "| - | - |\n# Plans\n- [x] pay rent 晴\n\n``` new",
+  "clean": false,
+  "text": "# Plans\n- [x] pay rent 晴\n<<<<<<< This device\nwords\n=======\n\n``` new\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 10,
+    "insert": ""
+   },
+   {
+    "from": 25,
+    "to": 29,
+    "insert": "words"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "\n",
+  "theirs": "",
+  "clean": true,
+  "text": "\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\nThe quick brown fox jumps over the lazy dog.\n- [x] pay rent\n\n- [x] pay rent\n| - | - |",
+  "ours": "- [x] pay rent\n- [x] pay rent\n new\n- [x] pay rent",
+  "theirs": "- [x] pay rent\nThe quick brown fox jumps over the lazy 🎉 dog.\n- [x] pay rent\n x\n| - | - |",
+  "clean": false,
+  "text": "- [x] pay rent\n<<<<<<< This device\n=======\nThe quick brown fox jumps over the lazy 🎉 dog.\n>>>>>>> Other device\n- [x] pay rent\n<<<<<<< This device\n new\n- [x] pay rent\n=======\n x\n| - | - |\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 15,
+    "to": 60,
+    "insert": ""
+   },
+   {
+    "from": 75,
+    "to": 100,
+    "insert": " new\n- [x] pay rent"
+   }
+  ]
+ },
+ {
+  "base": "\n日本語の文章です。今日は晴れ。\n    indented\n\n- [x] pay rent",
+  "ours": "\n日本語の文章です。今日は晴れ。\n    indented\n# Plans\n\n- [x] pay rent",
+  "theirs": "\n日本語の文章です。今日は晴れ。\n```\n\n- [x] pay rent",
+  "clean": true,
+  "text": "\n日本語の文章です。今日は晴れ。\n```\n# Plans\n\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 30,
+    "to": 30,
+    "insert": "# Plans\n"
+   }
+  ]
+ },
+ {
+  "base": "\n- [ ] call Ana\n| - | - |",
+  "ours": "\n- [ ] 晴 new call Ana\n| - | - |",
+  "theirs": "\n- [ ] 晴 new call Ana\n| - | - |",
+  "clean": true,
+  "text": "\n- [ ] 晴 new call Ana\n| - | - |",
+  "changes": [
+   {
+    "from": 7,
+    "to": 7,
+    "insert": "晴 new "
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é",
+  "ours": " Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n| a | b |",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n```",
+  "clean": true,
+  "text": " Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n| a | b |\n```",
+  "changes": [
+   {
+    "from": 0,
+    "to": 20,
+    "insert": " Emoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!\n| a | b |"
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n    indented\n- [x] pay rent\n- [x] pay rent\n| a | b |\n\n- [ ] call Ana",
+  "ours": "    Straße\n- [x] pay rent\n- [x] pay rent\n| a | b |\n\n- [ ] call Ana",
+  "theirs": "| - | - |\n    indented\n- [x] pay rent\n- item - [x] pay rent\n| a | b |\n\n- [ ] call Ana",
+  "clean": true,
+  "text": "    Straße\n- [x] pay rent\n- item - [x] pay rent\n| a | b |\n\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 0,
+    "to": 22,
+    "insert": "    Straße"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\n日本語の文章です。今日は晴れ。\n# Plans\n日本語の文章です。今日は晴れ。\n```\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented",
+  "ours": "| a | b |\n日本語の文章です。今日は晴れ。\n# Plans\n日本語の文章です。今日は晴れ。\n```\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented\n日本語の文章です。今日は晴れ。",
+  "theirs": "| a | b |\n日本語の文章です。今日は晴れ。\n# 🎉 Plans\nand then 日本語の文章です。今日は晴れ。\n```\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented",
+  "clean": true,
+  "text": "| a | b |\n日本語の文章です。今日は晴れ。\n# 🎉 Plans\nand then 日本語の文章です。今日は晴れ。\n```\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\n    indented\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 98,
+    "to": 98,
+    "insert": "\n日本語の文章です。今日は晴れ。"
+   }
+  ]
+ },
+ {
+  "base": "\n| a | b |\nEin Satz mit Umlauten: Grüße!\n| a | b |\ntail  \n| - | - |\n- [ ] call Ana",
+  "ours": "晴 \n| a | b |\nEin Satz mit Umlauten: Grüße!\n| a | b |\ntail  \n| - | - |\n- [ ] call Ana",
+  "theirs": "\n| a 🎉 | b |\nEin Satz mit Umlauten: Grüße!\n| a | b |\ntail words  \n| - | - |\n- [ ] call Ana",
+  "clean": true,
+  "text": "晴 \n| a 🎉 | b |\nEin Satz mit Umlauten: Grüße!\n| a | b |\ntail words  \n| - | - |\n- [ ] call Ana",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "晴 "
+   }
+  ]
+ },
+ {
+  "base": "    indented",
+  "ours": "    indented",
+  "theirs": "```\n    indented",
+  "clean": true,
+  "text": "```\n    indented",
+  "changes": []
+ },
+ {
+  "base": "\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented\n日本語の文章です。今日は晴れ。",
+  "ours": "- item\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented\n日本語の文章です。今日は晴れ。",
+  "theirs": "- [ ] call Ana\n日本語の文章です。今日は晴れ。\nEin Satz mit new Grüße!\nEin Satz mit - item Umlauten: Grüße!\n    indented\n日本語の文章です。今日は晴れ。",
+  "clean": false,
+  "text": "<<<<<<< This device\n- item\n=======\n>>>>>>> Other device\n- [ ] call Ana\n日本語の文章です。今日は晴れ。\nEin Satz mit new Grüße!\nEin Satz mit - item Umlauten: Grüße!\n    indented\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "- item"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+  "clean": true,
+  "text": "\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "\nThe quick brown fox jumps over the lazy dog.\ntail  "
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\none two three four five\n\n\nEin Satz mit Umlauten: Grüße!",
+  "ours": "日本語の文章です。今日は晴れ。\none two three four five\n\nEin Satz mit Umlauten: Grüße!\none x three four five",
+  "theirs": "日本語の文章です。今日は晴れ。\none two three four five\n\nnew\nEin Satz mit Umlauten: Grüße!",
+  "clean": false,
+  "text": "日本語の文章です。今日は晴れ。\none two three four five\n\n<<<<<<< This device\nEin Satz mit Umlauten: Grüße!\none x three four five\n=======\nnew\nEin Satz mit Umlauten: Grüße!\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 41,
+    "to": 71,
+    "insert": "Ein Satz mit Umlauten: Grüße!\none x three four five"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\nEmoji 👩‍👩‍👧 and é\ntail  ",
+  "ours": "| a | b | Straße\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\ntail  ",
+  "theirs": "| a | b |\n    indented\n晴 👩‍👩‍👧 and é\ntail  ",
+  "clean": true,
+  "text": "| a | b | Straße\n    indented\n晴 👩‍👩‍👧 and é\n- [ ] call Ana\ntail  ",
+  "changes": [
+   {
+    "from": 9,
+    "to": 9,
+    "insert": " Straße"
+   },
+   {
+    "from": 31,
+    "to": 31,
+    "insert": "- [ ] call Ana\n"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n\none two three four five\ntail  ",
+  "ours": "one two three four five words\nwords  Straße\none two three four five\ntail  ",
+  "theirs": "one two three four five\none two three and then four five\ntail  ",
+  "clean": true,
+  "text": "one two three four five words\nwords  Straßeone two three and then four five\ntail  ",
+  "changes": [
+   {
+    "from": 23,
+    "to": 24,
+    "insert": " words\nwords  Straße"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\nEin Satz mit Umlauten: Grüße!\n- [x] pay rent",
+  "ours": "The quick brown fox jumps over the lazy dog.\n\n- [x] pay rent",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\nEin  Satz mit Umlauten: Grüße!\n    indented",
+  "clean": false,
+  "text": "The quick brown fox jumps over the lazy dog.\n\n<<<<<<< This device\n- [x] pay rent\n=======\nEin  Satz mit Umlauten: Grüße!\n    indented\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 46,
+    "to": 76,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\n\ntail  \nEmoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n# Plans\n| a | b |\n```",
+  "ours": "| - | - |\ntail  \n日本語の文章です。今日は晴れ。\n# Plans\n| a | b |\n```",
+  "theirs": "| - | - |\n\ntail  \nEmoji 👩‍👩‍👧 and é\n日本語の文章です。今日は晴れ。\n# Plans\n| a | b ",
+  "clean": true,
+  "text": "| - | - |\ntail  \n日本語の文章です。今日は晴れ。\n# Plans\n| a | b ",
+  "changes": [
+   {
+    "from": 10,
+    "to": 11,
+    "insert": ""
+   },
+   {
+    "from": 18,
+    "to": 39,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "\n日本語の文章です。今日は晴れ。\n\nThe quick brown fox jumps over the lazy dog.\nThe quick brown fox jumps over the lazy dog.\ntail  \n",
+  "ours": "\n日本語の文章です。今日は晴れ。\n\nThe quick brown fox jumps over the lazy dog.\ntail  ",
+  "theirs": "\n日本語の文章です。今日は晴れ。\n\nThe quick brown fox jumps over the lazy words\nThe quick brown fox jumps over the lazy dog.\ntail  \n",
+  "clean": true,
+  "text": "\n日本語の文章です。今日は晴れ。\n\nThe quick brown fox jumps over the lazy words\ntail  ",
+  "changes": [
+   {
+    "from": 63,
+    "to": 115,
+    "insert": "tail  "
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n    indented\n# Plans",
+  "ours": "The quick brown fox jumps over the lazy dog.\n 晴    indented\n# Plans",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n 晴    indented\n# Plans",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n 晴    indented\n# Plans",
+  "changes": [
+   {
+    "from": 46,
+    "to": 46,
+    "insert": "晴 "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |",
+  "ours": "| - and then - |",
+  "theirs": "\n| - | - |",
+  "clean": true,
+  "text": "\n| - and then - |",
+  "changes": [
+   {
+    "from": 4,
+    "to": 5,
+    "insert": "and then"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n    indented\n\n",
+  "ours": "日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n\n",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\n",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n\n",
+  "changes": [
+   {
+    "from": 61,
+    "to": 74,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "Emoji 👩‍👩‍👧 and é\n",
+  "theirs": "",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\n- [x] pay rent\n\n\nEin Satz mit Umlauten: Grüße!\n```\n日本語の文章です。今日は晴れ。",
+  "ours": "The quick brown fox jumps over the lazy dog.\n\n\n\nEin Satz mit Umlauten: Grüße!\n```\n日本語の文章です。今日は晴れ。",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\n- [x] pay rent\n\n\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n```\n日本語の文章です。今日は晴れ。 - item",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n\n\n\nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é\n```\n日本語の文章です。今日は晴れ。 - item",
+  "changes": [
+   {
+    "from": 46,
+    "to": 61,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\n\nEmoji 👩‍👩‍👧 and é",
+  "ours": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\n\n\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "日本語の文章です。今日は晴れ。\nEmoji 👩‍👩‍👧 and é\nThe quick brown fox jumps over the lazy dog.\nEin Satz mit Umlauten: Grüße!\n\n\nEmoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 83,
+    "to": 83,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!",
+  "ours": "one two three four five\n- item Satz mit Umlauten: Grüße!",
+  "theirs": "",
+  "clean": false,
+  "text": "<<<<<<< This device\none two three four five\n- item Satz mit Umlauten: Grüße!\n=======\n>>>>>>> Other device\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 3,
+    "insert": "one two three four five\n- item"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "ours": "| a | b |\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "theirs": "| a | b |\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "clean": true,
+  "text": "| a | b |\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\nEin Satz mit Umlauten: Grüße!\n    indented",
+  "changes": [
+   {
+    "from": 0,
+    "to": 0,
+    "insert": "| a | b |\n"
+   }
+  ]
+ },
+ {
+  "base": "    indented\n\n- [ ] call Ana\ntail  \n\n```\n\n\n```",
+  "ours": "    indented\n晴  \n- [ ] call Ana\ntail  \n\n```\nEmoji 👩‍👩‍👧 and é\n\n\n```",
+  "theirs": "    indented\n\n- [ ] call Ana\ntail  \n\n```\n\n\n```",
+  "clean": true,
+  "text": "    indented\n晴  \n- [ ] call Ana\ntail  \n\n```\nEmoji 👩‍👩‍👧 and é\n\n\n```",
+  "changes": [
+   {
+    "from": 13,
+    "to": 13,
+    "insert": "晴  "
+   },
+   {
+    "from": 41,
+    "to": 41,
+    "insert": "Emoji 👩‍👩‍👧 and é\n"
+   }
+  ]
+ },
+ {
+  "base": "```\n- [ ] call Ana\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| - | - |\ntail  ",
+  "ours": "```\n- [ ] call Ana\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+  "theirs": "```\n```\n- [ ] call Ana\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented\nThe quick brown fox jumps over the lazy dog.\n| - | - |\n| - | - |\ntail  ",
+  "clean": true,
+  "text": "```\n```\n- [ ] call Ana\n| a | b |\nEin Satz mit Umlauten: Grüße!\n    indented\nThe quick brown fox jumps over the lazy dog.\n| - | - |",
+  "changes": [
+   {
+    "from": 126,
+    "to": 143,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n# Plans",
+  "ours": "The quick brown fox jumps over the lazy dog.\n# words",
+  "theirs": "# Plans",
+  "clean": true,
+  "text": "# words",
+  "changes": [
+   {
+    "from": 47,
+    "to": 51,
+    "insert": "word"
+   }
+  ]
+ },
+ {
+  "base": "tail  ",
+  "ours": "tail  ",
+  "theirs": "tail  ",
+  "clean": true,
+  "text": "tail  ",
+  "changes": []
+ },
+ {
+  "base": "tail  \nEin Satz mit Umlauten: Grüße!\n| a | b |",
+  "ours": "Ein Satz mit 晴 Grüße!\n| a | b |",
+  "theirs": "tail  \nEin 晴 Satz mit Umlauten: Grüße!\n| a | b |",
+  "clean": true,
+  "text": "Ein 晴 Satz mit 晴 Grüße!\n| a | b |",
+  "changes": [
+   {
+    "from": 0,
+    "to": 29,
+    "insert": "Ein Satz mit 晴"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "# Plans\n- [ ] call Ana\n- [ ] call Ana\n- [x] pay rent\n| a | b |\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "# Plans\n- 🎉 [ ] call Ana\n- [ ] - item call Ana\n- [x] pay rent\n| a | b |",
+  "theirs": "# Plans\n- 🎉 [ ] call Ana\n- [ ] - item call Ana\n- [x] pay rent\n| a | b |",
+  "clean": true,
+  "text": "# Plans\n- 🎉 [ ] call Ana\n- [ ] - item call Ana\n- [x] pay rent\n| a | b |",
+  "changes": [
+   {
+    "from": 10,
+    "to": 28,
+    "insert": "🎉 [ ] call Ana\n- [ ] - item"
+   },
+   {
+    "from": 62,
+    "to": 107,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "\ntail  \nThe quick brown fox jumps over the lazy dog.\ntail  \n\n```\none two three four five\n日本語の文章です。今日は晴れ。",
+  "ours": "\ntail  \none two three four five\nThe quick brown fox jumps over the lazy dog.\ntail  \n\n```\n| a | b |\none two three four five\n日本語の文章です。今日は晴れ。",
+  "theirs": "\nThe quick brown fox jumps over the lazy dog.\n```\none two three four five\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "\none two three four five\nThe quick brown fox jumps over the lazy dog.\n```\n| a | b |\none two three four five\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 8,
+    "to": 8,
+    "insert": "one two three four five\n"
+   },
+   {
+    "from": 65,
+    "to": 65,
+    "insert": "| a | b |\n"
+   }
+  ]
+ },
+ {
+  "base": "\n    indented",
+  "ours": "\n\n    indented",
+  "theirs": "\n# Plans",
+  "clean": true,
+  "text": "\n\n# Plans",
+  "changes": [
+   {
+    "from": 1,
+    "to": 1,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!",
+  "ours": "tail  \nEin Satz mit Umlauten: Straße Grüße!",
+  "theirs": "Ein - item mit Umlauten: Grüße!\n",
+  "clean": true,
+  "text": "tail  \nEin - item mit Umlauten: Straße Grüße!\n",
+  "changes": [
+   {
+    "from": 0,
+    "to": 22,
+    "insert": "tail  \nEin Satz mit Umlauten: Straße"
+   }
+  ]
+ },
+ {
+  "base": "# Plans\n```",
+  "ours": "日本語の文章です。今日は晴れ。\n# Plans 晴\n```",
+  "theirs": " Plans\n```",
+  "clean": true,
+  "text": "日本語の文章です。今日は晴れ。\n Plans 晴\n```",
+  "changes": [
+   {
+    "from": 0,
+    "to": 7,
+    "insert": "日本語の文章です。今日は晴れ。\n# Plans 晴"
+   }
+  ]
+ },
+ {
+  "base": "one two three four five\n- [ ] call Ana\n    indented\n\ntail  \n```",
+  "ours": "one two three four five\n- [ ] call Ana\n    indented\n- item words \ntail  \n```",
+  "theirs": "one two three four five\n- [ ] call Ana\n    indented\ntail  \n```",
+  "clean": false,
+  "text": "one two three four five\n- [ ] call Ana\n    indented\n<<<<<<< This device\n- item words \n=======\n>>>>>>> Other device\ntail  \n```",
+  "changes": [
+   {
+    "from": 52,
+    "to": 52,
+    "insert": "- item words "
+   }
+  ]
+ },
+ {
+  "base": "\n# Plans\n    indented\n- [x] pay rent\n# Plans\none two three four five\nEmoji 👩‍👩‍👧 and é",
+  "ours": "\n# Plans\nwords     indented\n- [x] pay rent\n# Plans\n# Plans\none two three four five\nEmoji 👩‍👩‍👧 and é",
+  "theirs": "\n# Plans\n    晴\n# Plans\none two three four five\nEmoji 👩‍👩‍👧 words and é",
+  "clean": false,
+  "text": "\n# Plans\n<<<<<<< This device\nwords     indented\n- [x] pay rent\n=======\n    晴\n>>>>>>> Other device\n# Plans\n# Plans\none two three four five\nEmoji 👩‍👩‍👧 words and é",
+  "changes": [
+   {
+    "from": 9,
+    "to": 9,
+    "insert": "words "
+   },
+   {
+    "from": 37,
+    "to": 37,
+    "insert": "# Plans\n"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\n| a | b |\n日本語の文章です。今日は晴れ。",
+  "ours": "- [ ] call Ana\n| a | b |\nx 日本語の文章です。今日は晴れ。",
+  "theirs": "- [ ] call Ana\n| a | b |\nx 日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "- [ ] call Ana\n| a | b |\nx 日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 25,
+    "to": 25,
+    "insert": "x "
+   }
+  ]
+ },
+ {
+  "base": "| - | - |\none two three four five\n日本語の文章です。今日は晴れ。\n| - | - |\n",
+  "ours": "| - | - |\none two three four five\n日本語の文章です。今日は晴れ。\n| - | - |\n x",
+  "theirs": "| - | - |\n日本語の文章です。今日は晴れ。\n| - | - |\n",
+  "clean": true,
+  "text": "| - | - |\n日本語の文章です。今日は晴れ。\n| - | - |\n x",
+  "changes": [
+   {
+    "from": 60,
+    "to": 60,
+    "insert": " x"
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "\n| - | - |",
+  "clean": true,
+  "text": "\n| - | - |",
+  "changes": []
+ },
+ {
+  "base": "    indented\ntail  \nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "ours": "    indented\ntail  \nEin Satz mit Umlauten: Grüße!\n- item Emoji 👩‍👩‍👧 and é",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n    indented\ntail  \nEin Satz mit Umlauten: Grüße!\nEmoji 👩‍👩‍👧 and é",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n    indented\ntail  \nEin Satz mit Umlauten: Grüße!\n- item Emoji 👩‍👩‍👧 and é",
+  "changes": [
+   {
+    "from": 50,
+    "to": 50,
+    "insert": "- item "
+   }
+  ]
+ },
+ {
+  "base": "\n| - | - |\n\n\n\n```\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。",
+  "ours": "\n| - and then - |\n\n\n\n``` new\nEin Satz mit Umlauten: Grüße!\n 日本語の文章です。今日は晴れ。",
+  "theirs": "\n| - | - words |\n\n\n```\nEin Satz mit Umlauten: Grüße!\n日本語の文章です。今日は晴れ。",
+  "clean": false,
+  "text": "\n<<<<<<< This device\n| - and then - |\n\n=======\n| - | - words |\n>>>>>>> Other device\n\n\n``` new\nEin Satz mit Umlauten: Grüße!\n 日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 5,
+    "to": 6,
+    "insert": "and then"
+   },
+   {
+    "from": 17,
+    "to": 17,
+    "insert": " new"
+   },
+   {
+    "from": 48,
+    "to": 48,
+    "insert": " "
+   }
+  ]
+ },
+ {
+  "base": "tail  \n| - | - |",
+  "ours": "x  \n| - | - |",
+  "theirs": "tail  ",
+  "clean": true,
+  "text": "x  ",
+  "changes": [
+   {
+    "from": 0,
+    "to": 4,
+    "insert": "x"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\n# Plans\ntail  ",
+  "ours": "- [x] 晴 rent\n# Plans\ntail  ",
+  "theirs": "| a | b |\n- [x] pay rent\n# Plans\ntail  ",
+  "clean": true,
+  "text": "| a | b |\n- [x] 晴 rent\n# Plans\ntail  ",
+  "changes": [
+   {
+    "from": 6,
+    "to": 9,
+    "insert": "晴"
+   }
+  ]
+ },
+ {
+  "base": "\n| a | b |\ntail  \n| - | - |",
+  "ours": "\n| a | b |\ntail   🎉\n| - | - |",
+  "theirs": "\n| a | b |\ntail   🎉\n| - | - |",
+  "clean": true,
+  "text": "\n| a | b |\ntail   🎉\n| - | - |",
+  "changes": [
+   {
+    "from": 17,
+    "to": 17,
+    "insert": " 🎉"
+   }
+  ]
+ },
+ {
+  "base": "\n- [ ] call Ana\n| a | b |",
+  "ours": "\n- [ - item ] call Ana\n| a | b | new words",
+  "theirs": "Straße \n- [ ] call Ana\n| a | b |",
+  "clean": true,
+  "text": "Straße \n- [ - item ] call Ana\n| a | b | new words",
+  "changes": [
+   {
+    "from": 5,
+    "to": 25,
+    "insert": "- item ] call Ana\n| a | b | new words"
+   }
+  ]
+ },
+ {
+  "base": "日本語の文章です。今日は晴れ。\n\nThe quick brown fox jumps over the lazy dog.",
+  "ours": "日本語の文章です。今日は晴れ。\n words\nThe quick brown fox jumps over the lazy dog. new",
+  "theirs": "日本語の文章です。今日は晴れ。\n\nThe quick brown new fox jumps over the lazy dog.",
+  "clean": true,
+  "text": "日本語の文章です。今日は晴れ。\n words\nThe quick brown new fox jumps over the lazy dog. new",
+  "changes": [
+   {
+    "from": 16,
+    "to": 61,
+    "insert": " words\nThe quick brown fox jumps over the lazy dog. new"
+   }
+  ]
+ },
+ {
+  "base": "- [ ] call Ana\n| a | b |\nEmoji 👩‍👩‍👧 and é\ntail  ",
+  "ours": "- [ ] call Ana\n| a | b |\n- [x] pay rent\ntail  \n- [x] pay rent",
+  "theirs": "- [ ] call Ana - item\n| a | b |\nEmoji 👩‍👩‍👧 and é\ntail  ",
+  "clean": true,
+  "text": "- [ ] call Ana - item\n| a | b |\n- [x] pay rent\ntail  \n- [x] pay rent",
+  "changes": [
+   {
+    "from": 25,
+    "to": 52,
+    "insert": "- [x] pay rent\ntail  \n- [x] pay rent"
+   }
+  ]
+ },
+ {
+  "base": "| a | b |\ntail  \n| - | - |\none two three four five\n    indented",
+  "ours": "| a | - item b |\ntail  \n| - | - |\none two three four five\n    indented",
+  "theirs": "| a | b |\ntail x \n| - | - |\none two three four five\n    indented\n| a | b |",
+  "clean": true,
+  "text": "| a | - item b |\ntail x \n| - | - |\none two three four five\n    indented\n| a | b |",
+  "changes": [
+   {
+    "from": 6,
+    "to": 6,
+    "insert": "- item "
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "",
+  "clean": true,
+  "text": "",
+  "changes": []
+ },
+ {
+  "base": "\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n# Plans",
+  "ours": "\n日本語の文章です。今日は晴れ。\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n# Plans",
+  "theirs": "\n日本語の文章です。今日は晴れ。\n    indented\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n\n# Plans",
+  "clean": true,
+  "text": "\n日本語の文章です。今日は晴れ。\n    indented\n日本語の文章です。今日は晴れ。\nThe quick brown fox jumps over the lazy dog.\n\n# Plans",
+  "changes": []
+ },
+ {
+  "base": "Ein Satz mit Umlauten: Grüße!\n- [x] pay rent\n    indented\ntail  \n日本語の文章です。今日は晴れ。\n\n# Plans\n日本語の文章です。今日は晴れ。",
+  "ours": "Ein Satz mit Umlauten: Grüße!\n    indented\ntail  \n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\n    indented\n# Plans\n日本語の文章です。今日は晴れ。",
+  "theirs": "Ein Satz mit Umlauten: Grüße!\n    indented\ntail  \n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\n    indented\n# Plans\n日本語の文章です。今日は晴れ。",
+  "clean": true,
+  "text": "Ein Satz mit Umlauten: Grüße!\n    indented\ntail  \n日本語の文章です。今日は晴れ。\n\n日本語の文章です。今日は晴れ。\n    indented\n# Plans\n日本語の文章です。今日は晴れ。",
+  "changes": [
+   {
+    "from": 30,
+    "to": 45,
+    "insert": ""
+   },
+   {
+    "from": 82,
+    "to": 82,
+    "insert": "日本語の文章です。今日は晴れ。\n    indented\n"
+   }
+  ]
+ },
+ {
+  "base": "\n| - | - |",
+  "ours": "\n| - | - |",
+  "theirs": "# Plans\n\n| - | - |",
+  "clean": true,
+  "text": "# Plans\n\n| - | - |",
+  "changes": []
+ },
+ {
+  "base": "    indented\none two three four five\n    indented\ntail  \nEin Satz mit Umlauten: Grüße!\n    indented\ntail  \n    indented",
+  "ours": "    indented\none two three four five\n    indented\ntail  \n\nEin Satz mit Umlauten: Grüße!\n    indented\ntail  \n    indented",
+  "theirs": "    indented\none two three four five\none two three four five\n    indented\ntail  \nEin Satz mit Umlauten: Grüße!\n    indented\ntail   晴\n    indented",
+  "clean": true,
+  "text": "    indented\none two three four five\none two three four five\n    indented\ntail  \n\nEin Satz mit Umlauten: Grüße!\n    indented\ntail   晴\n    indented",
+  "changes": [
+   {
+    "from": 57,
+    "to": 57,
+    "insert": "\n"
+   }
+  ]
+ },
+ {
+  "base": "- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n\n- [ ] call Ana\n| a | b |\n\n| - | - |\n| - | - |\n- [x] pay rent",
+  "ours": "- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\n| a | b |\n\n| - | - |\n| - | - |\n- [x] pay rent",
+  "theirs": "- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n\n- [ ] call Ana\n| a | b |\n| - | - |\n- [x] pay rent",
+  "clean": true,
+  "text": "- [x] pay rent\nEmoji 👩‍👩‍👧 and é\n- [ ] call Ana\n| a | b |\n| - | - |\n- [x] pay rent",
+  "changes": [
+   {
+    "from": 36,
+    "to": 37,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "Emoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n# Plans",
+  "ours": "Emoji 👩‍👩‍👧 and é\none two three four five\n| a | b |\n# Plans",
+  "theirs": "one two three four five\n# Plans",
+  "clean": true,
+  "text": "one two three four five\n# Plans",
+  "changes": []
+ },
+ {
+  "base": "\n# Plans\ntail  \n| a | b |\n    indented\n| a | b |\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented",
+  "ours": "# Plans\ntail  \n| a | b |\n    indented\n| a | b |\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented",
+  "theirs": "\n# Plans - item\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented",
+  "clean": true,
+  "text": "# Plans - item\n| a | b |\n    indented\nEmoji 👩‍👩‍👧 and é\none two three four five\n    indented",
+  "changes": [
+   {
+    "from": 0,
+    "to": 1,
+    "insert": ""
+   }
+  ]
+ },
+ {
+  "base": "",
+  "ours": "",
+  "theirs": "Emoji 👩‍👩‍👧 and é\n 晴",
+  "clean": true,
+  "text": "Emoji 👩‍👩‍👧 and é\n 晴",
+  "changes": []
+ },
+ {
+  "base": "The quick brown fox jumps over the lazy dog.\n\none two three four five\n\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "ours": "The quick brown fox jumps over the lazy dog.\n\none two three four five\nand then 🎉\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "theirs": "The quick brown fox jumps over the lazy dog.\n\none two three four five\nand then 🎉\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "clean": true,
+  "text": "The quick brown fox jumps over the lazy dog.\n\none two three four five\nand then 🎉\nEmoji 👩‍👩‍👧 and é\nEin Satz mit Umlauten: Grüße!",
+  "changes": [
+   {
+    "from": 70,
+    "to": 70,
+    "insert": "and then 🎉"
+   }
+  ]
+ }
+]

@@ -1,0 +1,174 @@
+{
+ "pies": [
+  {
+   "text": "Tea: 50\nCoffee: 30",
+   "slices": [
+    {
+     "label": "Tea",
+     "value": 50,
+     "percent": "63%",
+     "id": 0
+    },
+    {
+     "label": "Coffee",
+     "value": 30,
+     "percent": "38%",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "text": "Tea:1,5, Coffee:2",
+   "slices": [
+    {
+     "label": "Tea",
+     "value": 1.5,
+     "percent": "43%",
+     "id": 0
+    },
+    {
+     "label": "Coffee",
+     "value": 2,
+     "percent": "57%",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "text": "A:1;B:2;:3",
+   "slices": [
+    {
+     "label": "A",
+     "value": 1,
+     "percent": "17%",
+     "id": 0
+    },
+    {
+     "label": "B",
+     "value": 2,
+     "percent": "33%",
+     "id": 1
+    },
+    {
+     "label": "Slice 3",
+     "value": 3,
+     "percent": "50%",
+     "id": 2
+    }
+   ]
+  },
+  {
+   "text": "10, 20",
+   "slices": [
+    {
+     "label": "Slice 1",
+     "value": 10,
+     "percent": "33%",
+     "id": 0
+    },
+    {
+     "label": "Slice 2",
+     "value": 20,
+     "percent": "67%",
+     "id": 1
+    }
+   ]
+  },
+  {
+   "text": "Zero:0\nBad:x\nPart: 40%",
+   "slices": [
+    {
+     "label": "Part",
+     "value": 40,
+     "percent": "100%",
+     "id": 2
+    }
+   ]
+  },
+  {
+   "text": "",
+   "slices": []
+  },
+  {
+   "text": "Time 10:30: 5",
+   "slices": [
+    {
+     "label": "Time 10:30",
+     "value": 5,
+     "percent": "100%",
+     "id": 0
+    }
+   ]
+  }
+ ],
+ "graphs": [
+  {
+   "expression": "sin(x)",
+   "isDrawn": true
+  },
+  {
+   "expression": "y = x^2 / 10",
+   "isDrawn": true
+  },
+  {
+   "expression": "pow(x, 3) / 100",
+   "isDrawn": true
+  },
+  {
+   "expression": "max(sin(x), cos(x))",
+   "isDrawn": true
+  },
+  {
+   "expression": "sqrt(x)",
+   "isDrawn": true
+  },
+  {
+   "expression": "x x",
+   "isDrawn": false
+  },
+  {
+   "expression": "foo(x)",
+   "isDrawn": false
+  },
+  {
+   "expression": "2 * PI * x",
+   "isDrawn": true
+  },
+  {
+   "expression": "E^x",
+   "isDrawn": true
+  },
+  {
+   "expression": "abs(x) - 3",
+   "isDrawn": true
+  },
+  {
+   "expression": "1/x",
+   "isDrawn": true
+  },
+  {
+   "expression": "(x",
+   "isDrawn": false
+  },
+  {
+   "expression": "min(1, x, 2)",
+   "isDrawn": true
+  },
+  {
+   "expression": "2^3^2",
+   "isDrawn": true
+  },
+  {
+   "expression": "-x",
+   "isDrawn": true
+  },
+  {
+   "expression": "x^-1",
+   "isDrawn": true
+  },
+  {
+   "expression": ".5*x",
+   "isDrawn": true
+  }
+ ]
+}
