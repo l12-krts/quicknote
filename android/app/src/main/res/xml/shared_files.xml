@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+  <files-path name="vaults" path="vaults/" />
+  <cache-path name="demo" path="demo/" />
+  <cache-path name="photos" path="photos/" />
+  <cache-path name="themes" path="themes/" />
+</paths>

@@ -13,6 +13,7 @@
   <a href="#features">Features</a> ·
   <a href="docs/sync.md">Sync</a> ·
   <a href="docs/ios.md">iPhone</a> ·
+  <a href="docs/android.md">Android</a> ·
   <a href="docs/umbrel.md">Umbrel</a> ·
   <a href="docs/mcp.md">AI agents</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a>
@@ -119,6 +120,7 @@ Quicknote 4.0 is in **pre-release**. Get the latest build from the [releases pag
 | Windows, without installing | `Quicknote_…_x64-portable.exe`: just run it |
 | Linux | `Quicknote_…_amd64.AppImage` |
 | iPhone (iOS 26 or later) | `Quicknote_…_ios-unsigned.ipa`, which you [sideload](docs/ios.md) |
+| Android 8 or later | `Quicknote_…_android.apk`, which you [install yourself](docs/android.md) |
 
 On Linux, make the AppImage executable (`chmod +x Quicknote_*.AppImage`) and run it. To add it to your app menu, run [`install.sh`](install.sh) with the file you downloaded: `./install.sh ~/Downloads/Quicknote_*.AppImage`.
 
@@ -218,4 +220,4 @@ npx vite --mode web   # or, while that runs, the web app with live reload
 
 [`server/Dockerfile`](server/Dockerfile) builds both into one image. `npm run test:sync` and `npm run test:e2e` test them together.
 
-The iPhone app is in [`ios/`](ios): [how to build it](docs/ios.md#build-it).
+The iPhone app is in [`ios/`](ios): [how to build it](docs/ios.md#build-it). The Android app is in [`android/`](android): [how to build it](docs/android.md#build-it).

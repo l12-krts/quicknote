@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The access key can't be read on another phone, and a copy of the sync state
+     would make the new one believe it already has what it doesn't. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <include domain="file" path="vaults" />
+    <include domain="file" path="support/preferences.json" />
+  </cloud-backup>
+  <device-transfer>
+    <include domain="file" path="vaults" />
+    <include domain="file" path="support/preferences.json" />
+  </device-transfer>
+</data-extraction-rules>
