@@ -347,10 +347,10 @@ final class QuicknoteUITests: XCTestCase {
     settle(1)
 
     row.press(forDuration: 1.2)
-    wait(element("note-preview"))
+    waitForPreview()
     settle()
     mark("preview")
-    element("note-preview").tap()
+    tapPreview()
     wait(text)
     settle(1.5)
     mark("edge")
@@ -375,6 +375,10 @@ final class QuicknoteUITests: XCTestCase {
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y))
     start.press(forDuration: 0.02, thenDragTo: end, withVelocity: 700, thenHoldForDuration: holding)
   }
+
+  /// What's in the preview itself is hidden from tests, but its menu isn't.
+  private func waitForPreview() { wait(app.buttons["Duplicate"].firstMatch, "No preview, or no menu under it") }
+  private func tapPreview() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
 
   private func closeSearch() {
     let button = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'close' OR label CONTAINS[c] 'cancel'")).firstMatch
@@ -439,11 +443,10 @@ final class QuicknoteUITests: XCTestCase {
     settle()
     let row = note("Weekend in the hills")
     row.press(forDuration: 1.2)
-    wait(element("note-preview"))
+    waitForPreview()
     settle()
     shoot("26 Preview")
-    XCTAssert(app.buttons["Duplicate"].exists, "No menu under the preview")
-    element("note-preview").tap()
+    tapPreview()
     wait(text, "A tap on the preview doesn’t open the note")
     settle(1.5)
     shoot("27 Opened from the preview")
@@ -452,7 +455,7 @@ final class QuicknoteUITests: XCTestCase {
 
     // A tap next to it only closes it, and the menu still works.
     row.press(forDuration: 1.2)
-    wait(element("note-preview"))
+    waitForPreview()
     settle()
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
     settle(1.2)
@@ -531,9 +534,13 @@ final class QuicknoteUITests: XCTestCase {
     at(held.0.x, held.0.y).press(forDuration: 0.6, thenDragTo: at(held.0.x, held.0.y + 120), withVelocity: 200, thenHoldForDuration: 0.3)
     shoot("32 Graph, a note dragged")
     settle(2)
+    func distance() -> CGFloat { hypot(places().0.x - places().1.x, places().0.y - places().1.y) }
+    let apart = distance()
     element("graph").pinch(withScale: 2, velocity: 2)
     settle()
     shoot("33 Graph, closer")
+    print("GRAPH pinched from \(apart) to \(distance())")
+    XCTAssertGreaterThan(distance(), apart * 1.4, "Two fingers don’t zoom")
     element("graph-all").tap()
     settle(2)
     node.tap()

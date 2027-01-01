@@ -77,17 +77,16 @@ private struct DidAppear: UIViewControllerRepresentable {
       waiting = nil
     }
 
-    /// Returns once the screen has been in one place for a moment, or after a
-    /// second and a half at the latest.
+    /// Returns once the screen has all but stopped, or after a second at the latest.
     private func standStill() async {
       let clock = ContinuousClock()
       let start = clock.now
       var place = placeOnScreen
       var since = start
-      while clock.now - start < .seconds(1.5), clock.now - since < .seconds(0.25) {
+      while clock.now - start < .seconds(1), clock.now - since < .seconds(0.08) {
         do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
         let now = placeOnScreen
-        if let now, let before = place, abs(now.minX - before.minX) < 0.1, abs(now.minY - before.minY) < 0.1, abs(now.width - before.width) < 0.1 { continue }
+        if let now, let before = place, abs(now.minX - before.minX) < 0.5, abs(now.minY - before.minY) < 0.5, abs(now.width - before.width) < 0.5 { continue }
         place = now
         since = clock.now
       }

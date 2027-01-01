@@ -106,7 +106,6 @@ final class GraphView: UIView {
   func apply(_ new: Look) {
     guard new != look else { return }
     look = new
-    lines.strokeColor = look.uiColor(.muted).withAlphaComponent(0.35).cgColor
     makeDots()
   }
 
@@ -153,9 +152,9 @@ final class GraphView: UIView {
     return (min(Self.zooms.upperBound, max(Self.zooms.lowerBound, zoom)), CGPoint(x: box.midX, y: box.midY))
   }
 
-  /// The nearest place from which some of the map is still to be seen.
+  /// The nearest place that still has some of the map around the middle.
   private func inReach(_ offset: CGPoint) -> CGPoint {
-    let (box, seen) = (self.box.applying(CGAffineTransform(scaleX: zoom, y: zoom)), room.insetBy(dx: 72, dy: 72))
+    let (box, seen) = (self.box.applying(CGAffineTransform(scaleX: zoom, y: zoom)), room.insetBy(dx: room.width / 4, dy: room.height / 4))
     guard seen.width > 0, seen.height > 0 else { return offset }
     return CGPoint(
       x: min(box.maxX - seen.minX, max(box.minX - seen.maxX, offset.x)),
@@ -200,6 +199,7 @@ final class GraphView: UIView {
 
   private func makeDots() {
     still {
+      lines.strokeColor = look.uiColor(.muted).withAlphaComponent(0.45).cgColor
       dots.forEach { $0.layer.removeFromSuperlayer() }
       dots = layout.nodes.map { node in
         let dot = Dot()
@@ -352,8 +352,10 @@ final class GraphView: UIView {
   private func note(under recognizer: UIGestureRecognizer) -> Int? { layout.node(at: point(recognizer), within: 28 / zoom) }
 
   /// Nothing to hold on to where there is no note: that may still become a swipe.
+  /// Nor with two fingers: they zoom.
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    recognizer is UILongPressGestureRecognizer && recognizer.view === scroll ? note(under: recognizer) != nil : super.gestureRecognizerShouldBegin(recognizer)
+    guard recognizer is UILongPressGestureRecognizer, recognizer.view === scroll else { return super.gestureRecognizerShouldBegin(recognizer) }
+    return scroll.pinchGestureRecognizer?.numberOfTouches ?? 0 < 2 && note(under: recognizer) != nil
   }
 
   @objc private func tapped(_ tap: UITapGestureRecognizer) {

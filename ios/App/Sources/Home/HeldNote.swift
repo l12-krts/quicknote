@@ -171,7 +171,7 @@ private struct NotePreview: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(note.title).font(look.font(.title2, .bold)).accessibilityIdentifier("note-preview")
+      Text(note.title).font(look.font(.title2, .bold))
       MarkdownView(text: String(note.content.prefix(1500)), note: note)
       Spacer(minLength: 0)
     }
