@@ -51,9 +51,9 @@ private struct ResultRow: View {
     }
     .buttonStyle(CardRowStyle(place: place))
     .zoomSource(source, in: zoom)
-    .contextMenu { NoteMenu(note: note) }
-    .bareRow()
     .accessibilityIdentifier("note-\(note.title)")
+    .heldNote(note)
+    .bareRow()
   }
 
   /// `ranges` in UTF-16.
@@ -80,7 +80,6 @@ private struct ListScreen<Content: View, Menu: View>: View {
   @ViewBuilder var menu: Menu
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
-  @Environment(\.zoomSpace) private var zoom
   @State private var isTitleHidden = false
 
   var body: some View {
@@ -99,17 +98,17 @@ private struct ListScreen<Content: View, Menu: View>: View {
     .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 40 } action: { _, isPast in
       withAnimation(.easeOut(duration: 0.2)) { isTitleHidden = isPast }
     }
+    .overlay { if showsCompose { ComposeSource(id: "compose/\(title)") } }
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .principal) { Text(title).font(look.font(.headline)).opacity(isTitleHidden ? 1 : 0) }
       ToolbarItem(placement: .topBarTrailing) { menu.tint(look.text) }
-      if showsCompose, let zoom {
+      if showsCompose {
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
           AccentButton("New note", icon: "square.and.pencil") { app.newNote(from: "compose/\(title)") }
         }
-        .matchedTransitionSource(id: "compose/\(title)", in: zoom)
       }
     }
   }

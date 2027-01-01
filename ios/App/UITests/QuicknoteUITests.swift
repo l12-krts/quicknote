@@ -313,7 +313,9 @@ final class QuicknoteUITests: XCTestCase {
   /// Recorded by the build, which makes pictures of the moments marked here.
   func testMotion() {
     launch()
-    settle(1.5)
+    // While the app stands still, as it does right after a start in a simulator
+    // that's being filmed, a tap passes for a long press.
+    settle(4)
     func mark(_ name: String) { print("MARK \(name) \(Date().timeIntervalSince1970)") }
     let row = note("Weekend in the hills")
     mark("open")
@@ -339,6 +341,236 @@ final class QuicknoteUITests: XCTestCase {
       goBack()
       settle(1)
     }
+
+    mark("search")
+    app.searchFields.firstMatch.tap()
+    settle(1.5)
+    closeSearch()
+    settle(1)
+
+    row.press(forDuration: 1.2)
+    waitForPreview()
+    settle()
+    mark("preview")
+    tapPreview()
+    wait(text)
+    settle(1.5)
+    mark("swipe after a preview")
+    swipeFromEdge(y: 0.45, holding: 0.6)
+    wait(element("settings"))
+    settle(1)
+
+    row.tap()
+    wait(text)
+    settle(1.5)
+    mark("swipe")
+    swipeFromEdge(y: 0.45, holding: 0.6)
+    wait(element("settings"))
+    settle(1)
+
+    row.tap()
+    wait(text)
+    settle(1.5)
+    openGraph()
+    mark("graph")
+    FastTaps.play([NSValue(cgRect: CGRect(x: 300, y: 600, width: -130, height: -170))], gap: 0.1)
+    settle(2)
+  }
+
+  // MARK: Gestures
+
+  /// From the edge to the middle of the screen. `y`: how far down.
+  private func swipeFromEdge(y: Double, holding: Double = 0) {
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: y))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y))
+    start.press(forDuration: 0.02, thenDragTo: end, withVelocity: 700, thenHoldForDuration: holding)
+  }
+
+  /// What's in the preview itself is hidden from tests, but its menu isn't.
+  private func waitForPreview() { wait(app.buttons["Duplicate"].firstMatch, "No preview, or no menu under it") }
+  private func tapPreview() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap() }
+
+  private func closeSearch() {
+    let button = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'close' OR label CONTAINS[c] 'cancel'")).firstMatch
+    if !button.exists { print(app.debugDescription) }
+    button.tap()
+  }
+
+  private func openGraph() {
+    element("note-menu").tap()
+    app.buttons["Graph"].firstMatch.tap()
+    wait(element("graph"))
+    wait(element("node-Hut dinner"))
+    settle(2)
+  }
+
+  /// The swipe goes back from everywhere: on the title, a picture, the text, a
+  /// checkbox, an empty place, and while writing.
+  func testEdgeSwipe() {
+    func swipe(_ y: Double, holding: Double = 0, _ message: String) {
+      swipeFromEdge(y: y, holding: holding)
+      if !element("settings").waitForExistence(timeout: 4) {
+        shoot("Failed, \(message)")
+        XCTFail(message)
+        goBack()
+      }
+      settle()
+    }
+    launch()
+    settle(1.5)
+    for y in [0.14, 0.18, 0.28, 0.38, 0.5, 0.55, 0.7, 0.85] {
+      note("Weekend in the hills").tap()
+      wait(text)
+      settle(1.5)
+      swipe(y, "A swipe \(y) down doesn’t go back")
+    }
+    for y in [0.18, 0.3] {
+      note("Hut dinner").tap()
+      wait(text)
+      settle(1.5)
+      text.tap()
+      wait(app.keyboards.firstMatch)
+      settle()
+      swipe(y, "A swipe \(y) down doesn’t go back while writing")
+    }
+    for (round, y) in [0.5, 0.28, 0.85, 0.5, 0.14].enumerated() {
+      note("Weekend in the hills").press(forDuration: 1.2)
+      waitForPreview()
+      settle()
+      tapPreview()
+      wait(text)
+      settle(1.5)
+      swipe(y, holding: round.isMultiple(of: 2) ? 0 : 0.5, "A swipe \(y) down doesn’t go back from a note opened from its preview")
+    }
+    element("newNote").tap()
+    wait(app.keyboards.firstMatch)
+    settle()
+    swipeFromEdge(y: 0.3)
+    XCTAssert(element("settings").waitForExistence(timeout: 4), "A swipe doesn’t go back from a new note")
+    settle()
+    // Out of a folder one screen at a time.
+    element("folder-Recipes").tap()
+    wait(note("Hut dinner"))
+    settle()
+    note("Hut dinner").tap()
+    wait(text)
+    settle(1.5)
+    swipeFromEdge(y: 0.5)
+    wait(note("Hut dinner"), "A swipe out of a folder’s note doesn’t lead to the folder")
+    settle()
+    XCTAssertFalse(element("settings").exists, "One swipe closed two screens")
+  }
+
+  func testPreview() {
+    launch()
+    settle()
+    let row = note("Weekend in the hills")
+    row.press(forDuration: 1.2)
+    waitForPreview()
+    settle()
+    shoot("26 Preview")
+    tapPreview()
+    wait(text, "A tap on the preview doesn’t open the note")
+    settle(1.5)
+    shoot("27 Opened from the preview")
+    XCTAssertEqual(element("note-title").value as? String, "Weekend in the hills")
+    goBack()
+
+    // A tap next to it only closes it, and the menu still works.
+    row.press(forDuration: 1.2)
+    waitForPreview()
+    settle()
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.66)).tap()
+    settle(1.2)
+    XCTAssertFalse(text.exists)
+    XCTAssert(row.isHittable)
+    row.press(forDuration: 1.2)
+    wait(app.buttons["Duplicate"].firstMatch)
+    app.buttons["Duplicate"].firstMatch.tap()
+    settle(1.5)
+    XCTAssert(element("home-status").label.contains("11 Notes"), element("home-status").label)
+    // A swipe on the row does what it did.
+    note("Hut dinner").swipeLeft()
+    settle()
+    shoot("28 Swiped row")
+  }
+
+  /// The list stays where it is when the search opens.
+  func testSearchStays() {
+    launch()
+    settle()
+    let status = element("home-status")
+    let before = status.frame.minY
+    app.searchFields.firstMatch.tap()
+    wait(app.keyboards.firstMatch)
+    settle(1.2)
+    shoot("29 Search, open")
+    XCTAssertEqual(status.frame.minY, before, accuracy: 0.5, "The list jumped as the search opened")
+    closeSearch()
+    settle(1.2)
+    XCTAssertEqual(status.frame.minY, before, accuracy: 0.5, "The list jumped as the search closed")
+  }
+
+  func testGraph() {
+    launch()
+    settle(1.5)
+    note("Weekend in the hills").tap()
+    wait(text)
+    settle()
+    openGraph()
+    shoot("30 Graph")
+    let (node, other) = (element("node-Hut dinner"), element("node-Weekend in the hills"))
+    func places() -> (CGPoint, CGPoint) { (CGPoint(x: node.frame.midX, y: node.frame.midY), CGPoint(x: other.frame.midX, y: other.frame.midY)) }
+    let graph = element("graph").frame
+    func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+
+    // Slowly: as far as the finger, and no further. Starting on a note, too.
+    for start in [CGPoint(x: 60, y: graph.maxY - 180), places().0] {
+      let before = places()
+      at(start.x, start.y).press(forDuration: 0.02, thenDragTo: at(start.x + 60, start.y - 90), withVelocity: 150, thenHoldForDuration: 0.4)
+      settle()
+      let after = places()
+      print("GRAPH slow drag moved \(after.0.x - before.0.x), \(after.0.y - before.0.y)")
+      XCTAssertEqual(after.0.x - before.0.x, 60, accuracy: 14)
+      XCTAssertEqual(after.0.y - before.0.y, -90, accuracy: 14)
+      XCTAssertEqual(after.0.x - after.1.x, before.0.x - before.1.x, accuracy: 1, "One note moved without the others")
+      element("graph-all").tap()
+      settle(1)
+    }
+
+    // Quickly: it glides on.
+    let before = places()
+    FastTaps.play([NSValue(cgRect: CGRect(x: 60, y: graph.maxY - 180, width: 0, height: -90))], gap: 0.1)
+    settle(0.1)
+    let soon = places()
+    settle(2)
+    let after = places()
+    print("GRAPH flick of 90 moved \(soon.0.y - before.0.y), then \(after.0.y - before.0.y)")
+    XCTAssertLessThan(after.0.y - before.0.y, -130, "A flick doesn’t glide on")
+    shoot("31 Graph, moved")
+    element("graph-all").tap()
+    settle(1)
+    XCTAssertEqual(places().0.x, before.0.x, accuracy: 3)
+    XCTAssertEqual(places().0.y, before.0.y, accuracy: 3)
+
+    // A held note comes along, and the others stay more or less.
+    let held = places()
+    at(held.0.x, held.0.y).press(forDuration: 0.6, thenDragTo: at(held.0.x, held.0.y + 120), withVelocity: 200, thenHoldForDuration: 0.3)
+    shoot("32 Graph, a note dragged")
+    settle(2)
+    func distance() -> CGFloat { hypot(places().0.x - places().1.x, places().0.y - places().1.y) }
+    let apart = distance()
+    // A slow simulator misses the start of it.
+    element("graph").pinch(withScale: 4, velocity: 3)
+    settle()
+    shoot("33 Graph, closer")
+    print("GRAPH pinched from \(apart) to \(distance())")
+    XCTAssertGreaterThan(distance(), apart * 1.3, "Two fingers don’t zoom")
+    element("graph-all").tap()
+    settle(2)
+    node.tap()
+    settle(1.5)
+    XCTAssertEqual(element("note-title").value as? String, "Hut dinner", "A tap doesn’t open a note of the graph")
   }
 
   /// The whole way to a real server and back, when there is one.

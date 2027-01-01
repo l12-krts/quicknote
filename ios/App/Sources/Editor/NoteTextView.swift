@@ -59,9 +59,10 @@ final class NoteTextView: UITextView {
     return controller?.caretRect(at: offset(from: beginningOfDocument, to: position), from: rect) ?? rect
   }
 
-  /// A tap on a block, a checkbox or a link isn't the text's.
+  /// A tap on a block, a checkbox or a link isn't the text's. It's also asked
+  /// about what belongs to the views around it, like the swipe that goes back.
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    if let controller, !controller.mayBegin(recognizer) { return false }
+    if recognizer.view === self, let controller, !controller.mayBegin(recognizer) { return false }
     return super.gestureRecognizerShouldBegin(recognizer)
   }
 

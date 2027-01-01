@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -12,11 +13,15 @@ final class Navigator {
   private var next: (() -> Void)?
   private var turn = 0
   private lazy var gate = TouchGate(navigator: self)
+  private lazy var edge = EdgeSwipe(navigator: self)
 
   fileprivate func attach(to controller: UINavigationController?) {
     guard let controller else { return }
     self.controller = controller
-    if let window = controller.view.window, gate.view !== window { window.addGestureRecognizer(gate) }
+    if let window = controller.view.window, gate.view !== window {
+      window.addGestureRecognizer(gate)
+      window.addGestureRecognizer(edge)
+    }
   }
 
   fileprivate enum Movement {
@@ -52,6 +57,18 @@ final class Navigator {
       try? await Task.sleep(for: .seconds(1.5))
       self?.run(mine)
     }
+  }
+
+  /// Closes a screen that was swiped away, if it's still there.
+  fileprivate func finish(swipeOn screen: UIViewController, wasFollowed: Bool) {
+    guard movement == nil else {
+      return afterMovement { [weak self, weak screen] in
+        if let self, let screen, movement == nil { finish(swipeOn: screen, wasFollowed: wasFollowed) }
+      }
+    }
+    guard controller?.topViewController === screen else { return }
+    log.notice("Edge swipe: the system \(wasFollowed ? "gave up on it" : "left it to us", privacy: .public)")
+    back()
   }
 
   private func run(_ mine: Int) {
@@ -124,6 +141,81 @@ private final class TouchGate: UIGestureRecognizer, UIGestureRecognizerDelegate 
   private func goBack() {
     guard let navigator else { return }
     if navigator.movement == nil { navigator.back() } else { navigator.afterMovement { [weak navigator] in navigator?.back() } }
+  }
+}
+
+/// A swipe from the edge always goes back. The system's own follows the finger,
+/// but now and then it doesn't begin, and it drops one that slows down before
+/// the finger lifts, however far it came. This one only looks on, so that it
+/// can't be what stops the system's, and steps in when the screen is still
+/// there after a swipe that should have closed it.
+private final class EdgeSwipe: UIGestureRecognizer {
+  private weak var navigator: Navigator?
+  private weak var screen: UIViewController?
+  private var start = CGPoint.zero
+  private var isFollowed = false
+  /// The last tenth of a second or so, for the speed.
+  private var trail: [(time: TimeInterval, x: CGFloat)] = []
+
+  init(navigator: Navigator) {
+    self.navigator = navigator
+    super.init(target: nil, action: nil)
+    cancelsTouchesInView = false
+    delaysTouchesEnded = false
+  }
+
+  override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+  override func reset() {
+    super.reset()
+    trail = []
+  }
+
+  /// How far the finger is from the edge that the swipe starts at.
+  private func place(of touch: UITouch) -> CGPoint {
+    let (place, width) = (touch.location(in: view), view?.bounds.width ?? 0)
+    let isMirrored = UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft
+    return CGPoint(x: isMirrored ? width - place.x : place.x, y: place.y)
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard trail.isEmpty, touches.count == 1, let touch = touches.first, let navigator, let controller = navigator.controller,
+      controller.viewControllers.count > 1, controller.presentedViewController == nil, navigator.movement == nil
+    else { return state = .failed }
+    start = place(of: touch)
+    guard start.x < 20 else { return state = .failed }
+    screen = controller.topViewController
+    isFollowed = false
+    trail = [(touch.timestamp, start.x)]
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first else { return }
+    if navigator?.movement != nil { isFollowed = true }
+    trail.append((touch.timestamp, place(of: touch).x))
+    trail.removeAll { touch.timestamp - $0.time > 0.12 }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    defer { state = .failed }
+    guard let touch = touches.first, let navigator, let width = view?.bounds.width else { return }
+    if navigator.movement != nil { isFollowed = true }
+    let end = place(of: touch)
+    let way = end.x - start.x
+    let speed = trail.first.map { touch.timestamp > $0.time ? (end.x - $0.x) / (touch.timestamp - $0.time) : 0 } ?? 0
+    guard speed > -100, way > abs(end.y - start.y) else { return }
+    // What the screen followed may also go back to where it was: then only a
+    // swipe that left no doubt counts.
+    guard isFollowed ? way + speed * 0.15 > width * 0.55 : way > 90 || way > 30 && speed > 400 else { return }
+    Task { [weak navigator, weak screen, isFollowed] in
+      // The system's may still be about to start with the same last touch.
+      try? await Task.sleep(for: .milliseconds(60))
+      guard let navigator, let screen else { return }
+      navigator.finish(swipeOn: screen, wasFollowed: isFollowed)
+    }
   }
 }
 
