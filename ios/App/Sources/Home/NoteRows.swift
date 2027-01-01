@@ -73,11 +73,11 @@ struct NoteRow: View {
     }
     .buttonStyle(CardRowStyle(place: place))
     .zoomSource(source, in: zoom)
+    .accessibilityIdentifier("note-\(note.title)")
     .heldNote(note, source: source)
     .swipeActions(edge: .leading, allowsFullSwipe: true) { SwipeButtons(note: note, actions: list.leadingSwipe) }
     .swipeActions(edge: .trailing, allowsFullSwipe: true) { SwipeButtons(note: note, actions: list.trailingSwipe) }
     .bareRow()
-    .accessibilityIdentifier("note-\(note.title)")
   }
 }
 
@@ -191,8 +191,8 @@ struct NoteCard: View {
       .frame(maxWidth: .infinity)
     }
     .buttonStyle(PressedStyle())
-    .heldNote(note, source: source)
     .accessibilityIdentifier("note-\(note.title)")
+    .heldNote(note, source: source)
   }
 }
 

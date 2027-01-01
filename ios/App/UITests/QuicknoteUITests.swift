@@ -343,7 +343,7 @@ final class QuicknoteUITests: XCTestCase {
     mark("search")
     app.searchFields.firstMatch.tap()
     settle(1.5)
-    app.buttons["Close"].firstMatch.tap()
+    closeSearch()
     settle(1)
 
     row.press(forDuration: 1.2)
@@ -374,6 +374,12 @@ final class QuicknoteUITests: XCTestCase {
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: y))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y))
     start.press(forDuration: 0.02, thenDragTo: end, withVelocity: 700, thenHoldForDuration: holding)
+  }
+
+  private func closeSearch() {
+    let button = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'close' OR label CONTAINS[c] 'cancel'")).firstMatch
+    if !button.exists { print(app.debugDescription) }
+    button.tap()
   }
 
   private func openGraph() {
@@ -474,7 +480,7 @@ final class QuicknoteUITests: XCTestCase {
     settle(1.2)
     shoot("29 Search, open")
     XCTAssertEqual(status.frame.minY, before, accuracy: 0.5, "The list jumped as the search opened")
-    app.buttons["Close"].firstMatch.tap()
+    closeSearch()
     settle(1.2)
     XCTAssertEqual(status.frame.minY, before, accuracy: 0.5, "The list jumped as the search closed")
   }

@@ -51,9 +51,9 @@ private struct ResultRow: View {
     }
     .buttonStyle(CardRowStyle(place: place))
     .zoomSource(source, in: zoom)
+    .accessibilityIdentifier("note-\(note.title)")
     .heldNote(note, source: source)
     .bareRow()
-    .accessibilityIdentifier("note-\(note.title)")
   }
 
   /// `ranges` in UTF-16.
