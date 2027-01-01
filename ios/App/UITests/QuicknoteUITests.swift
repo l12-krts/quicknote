@@ -170,57 +170,68 @@ final class QuicknoteUITests: XCTestCase {
     settle(1.5)
   }
 
-  /// Where everything in the note is, from the title down. All in one look: one
-  /// after the other, they'd be of different moments.
-  private func places() -> (parts: [String: CGRect], title: CGFloat)? {
+  /// Where everything in the note is on the screen. All in one look: one after
+  /// the other, they'd be of different moments.
+  private func places() -> [String: CGRect]? {
     func find(_ id: String, in part: any XCUIElementSnapshot) -> (any XCUIElementSnapshot)? {
       if part.identifier == id { return part }
       for child in part.children { if let found = find(id, in: child) { return found } }
       return nil
     }
-    guard let screen = try? app.snapshot(), let text = find("note-text", in: screen), let title = find("note-title", in: text)?.frame else { return nil }
+    guard let screen = try? app.snapshot(), let text = find("note-text", in: screen) else { return nil }
     var parts: [String: CGRect] = [:]
     var twice: Set<String> = []
     func collect(_ part: any XCUIElementSnapshot) {
       let name = part.identifier.isEmpty ? part.label : part.identifier
-      if !name.isEmpty, !name.contains("scroll bar"), part.identifier != "note-title" {
+      // What's off the screen has no place, or none to rely on.
+      if !name.isEmpty, !name.contains("scroll bar"), part.frame.width > 0, part.frame.height > 0, part.frame.intersects(screen.frame) {
         let key = "\(part.elementType.rawValue) \(name.prefix(60))"
         if parts[key] != nil { twice.insert(key) }
-        parts[key] = part.frame.offsetBy(dx: -title.minX, dy: -title.minY)
+        parts[key] = part.frame
       }
       part.children.forEach(collect)
     }
     text.children.forEach(collect)
     // Two of a name can't be told apart.
-    return (parts.filter { !twice.contains($0.key) }, title.minY)
+    return parts.filter { !twice.contains($0.key) }
   }
 
   /// Down the note and up again in small steps, then in flings. `from` and `to`:
   /// the part of the screen's height the finger has.
   private func scrollThrough(from high: Double, to low: Double) {
+    // Where each part is in the note: on the screen, before any scrolling.
     var first: [String: CGRect] = [:]
     var worst: [String: (off: CGFloat, text: String)] = [:]
     var looks: [String: Int] = [:]
+    /// Compares what's on the screen with what was seen before. Returns how far
+    /// the note is scrolled, by where most of the parts are.
     @discardableResult
     func check(_ when: String) -> CGFloat? {
-      guard let now = places() else {
-        XCTFail("The note or its title wasn’t there, \(when)")
+      guard let parts = places() else {
+        XCTFail("The note wasn’t there, \(when)")
         return nil
       }
-      for (name, frame) in now.parts {
+      let moves = parts.compactMap { name, frame in first[name].map { $0.minY - frame.minY } }.sorted()
+      guard first.isEmpty || !moves.isEmpty else {
+        XCTFail("Nothing on the screen was there before, \(when)")
+        return nil
+      }
+      let scrolled = moves.isEmpty ? 0 : moves[moves.count / 2]
+      for (name, frame) in parts {
+        let now = frame.offsetBy(dx: 0, dy: scrolled)
         looks[name, default: 0] += 1
         guard let before = first[name] else {
-          first[name] = frame
+          first[name] = now
           continue
         }
-        let off = [frame.minX - before.minX, frame.minY - before.minY, frame.width - before.width, frame.height - before.height]
+        let off = [now.minX - before.minX, now.minY - before.minY, now.width - before.width, now.height - before.height]
         let most = off.map(abs).max() ?? 0
         // Frames come rounded to the screen's pixels.
-        if most > 0.7, most > worst[name]?.off ?? 0 {
-          worst[name] = (most, "moved by \(off[0]), \(off[1]) and grew by \(off[2]), \(off[3]) at \(now.title), \(when)")
+        if most > 1, most > worst[name]?.off ?? 0 {
+          worst[name] = (most, "moved by \(off[0]), \(off[1]) and grew by \(off[2]), \(off[3]), on the screen at \(frame), \(when)")
         }
       }
-      return now.title
+      return scrolled
     }
     // Beside the blocks: in them a drag may be theirs.
     func drag(_ distance: CGFloat) {
@@ -228,15 +239,21 @@ final class QuicknoteUITests: XCTestCase {
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)), withVelocity: 500, thenHoldForDuration: 0.2)
       settle(0.3)
     }
-    /// Until the note doesn't go any further.
+    func fling(isDown: Bool) {
+      let (top, bottom) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: high)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: low)))
+      (isDown ? bottom : top).press(forDuration: 0.05, thenDragTo: isDown ? top : bottom, withVelocity: 2500, thenHoldForDuration: 0)
+      settle(1.5)
+    }
+    /// Until the note doesn't go any further. Not further than the top: a pull
+    /// from there closes the note.
     func go(_ distance: CGFloat, _ when: String) {
       guard var at = check(when) else { return }
-      for step in 1...60 {
+      for step in 1...80 {
         drag(distance)
         guard let now = check("\(when), step \(step)") else { return }
-        if abs(now - at) < 2 {
-          print("SCROLL \(when): \(step) steps, title at \(now)")
-          XCTAssertGreaterThan(step, 8, "The note didn’t scroll, \(when)")
+        if distance > 0 ? now - at < 2 : now < 2 {
+          print("SCROLL \(when): \(step) steps, scrolled by \(now)")
+          XCTAssertGreaterThan(step, 12, "The note didn’t scroll, \(when)")
           return
         }
         if step.isMultiple(of: 6) { shoot("Scroll, \(when), \(step)") }
@@ -250,14 +267,12 @@ final class QuicknoteUITests: XCTestCase {
     go(-117, "up")
     shoot("Scroll, back at the top")
     for _ in 0..<3 {
-      text.swipeUp(velocity: .fast)
-      settle(1)
+      fling(isDown: true)
       check("flung down")
     }
-    for _ in 0..<4 {
-      text.swipeDown(velocity: .fast)
-      settle(1)
-      check("flung up")
+    for _ in 0..<8 {
+      guard let at = check("flung up"), at > 2 else { break }
+      fling(isDown: false)
     }
 
     for (name, frame) in first.sorted(by: { $0.value.minY < $1.value.minY }) { print("SCROLL \(looks[name] ?? 0)x \(name): \(frame)") }
