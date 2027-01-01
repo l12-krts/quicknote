@@ -25,6 +25,9 @@ final class NoteTextView: UITextView {
     alwaysBounceVertical = true
     keyboardDismissMode = .interactive
     contentInsetAdjustmentBehavior = .never
+    // Otherwise the lines above are only guessed at until they're scrolled to,
+    // and everything below them moves when they turn out higher or lower.
+    layout.allowsNonContiguousLayout = false
     allowsEditingTextAttributes = false
     dataDetectorTypes = []
     smartDashesType = .no
@@ -106,6 +109,7 @@ final class TitleField: UITextView {
   init() {
     super.init(frame: .zero, textContainer: nil)
     isScrollEnabled = false
+    contentInsetAdjustmentBehavior = .never
     backgroundColor = .clear
     textContainerInset = .zero
     textContainer.lineFragmentPadding = 0

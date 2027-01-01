@@ -413,8 +413,8 @@ final class EditorController: NSObject {
     let block = markdown.blocks[index]
     let item = BlockHost(controller: self)
     item.show(block, body: markdown[block.body], source: markdown[block.range])
-    _ = measure(item)
     textView.addSubview(item)
+    _ = measure(item)
     return item
   }
 

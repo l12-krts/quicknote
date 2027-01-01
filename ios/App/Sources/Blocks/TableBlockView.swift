@@ -24,6 +24,7 @@ final class TableBlockView: UIView {
     scroll.showsHorizontalScrollIndicator = false
     scroll.alwaysBounceHorizontal = false
     scroll.clipsToBounds = false
+    scroll.contentInsetAdjustmentBehavior = .never
     addSubview(scroll)
     scroll.addSubview(grid)
     grid.backgroundColor = .clear
@@ -339,6 +340,7 @@ private final class CellField: UITextView {
   init() {
     super.init(frame: .zero, textContainer: nil)
     isScrollEnabled = false
+    contentInsetAdjustmentBehavior = .never
     backgroundColor = .clear
     textContainerInset = .zero
     textContainer.lineFragmentPadding = 0

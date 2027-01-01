@@ -8,7 +8,7 @@ final class BlockHost: UIView {
   private(set) var block: MarkdownText.Block?
   private var body = ""
   private var source = ""
-  private var hosted: (any UIView & UIContentView)?
+  private var hosted: UIHostingController<AnyView>?
   private(set) var table: TableBlockView?
   /// An open spoiler, a loaded page.
   private var isOpen = false
@@ -79,7 +79,7 @@ final class BlockHost: UIView {
       }
       return
     }
-    let configuration = UIHostingConfiguration {
+    let root = AnyView(
       content(block, controller)
         .environment(controller.app)
         .environment(\.look, look)
@@ -89,17 +89,22 @@ final class BlockHost: UIView {
         })
         .tint(look.accent)
         .foregroundStyle(look.text)
-    }
-    .margins(.all, 0)
+        // As high as it is by itself, from the top of its room: that may still
+        // be growing or closing.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: .infinity, alignment: .top))
     if let hosted {
-      hosted.configuration = configuration
+      hosted.rootView = root
     } else {
-      let view = configuration.makeContentView()
-      view.backgroundColor = .clear
-      view.frame = bounds
-      view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      addSubview(view)
-      hosted = view
+      let host = UIHostingController(rootView: root)
+      // The note scrolls under the bars and the keyboard. A block that made way
+      // for them would move in its room, and a picture would shrink.
+      host.safeAreaRegions = []
+      host.view.backgroundColor = .clear
+      host.view.frame = bounds
+      host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      addSubview(host.view)
+      hosted = host
     }
   }
 
@@ -128,8 +133,7 @@ final class BlockHost: UIView {
   func height(for width: CGFloat) -> CGFloat {
     if let table { return table.height(for: width) }
     guard let hosted else { return 44 }
-    let fitting = CGSize(width: width, height: UIView.layoutFittingCompressedSize.height)
-    return max(24, hosted.systemLayoutSizeFitting(fitting, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+    return max(24, hosted.sizeThatFits(in: CGSize(width: width, height: 0)).height)
   }
 
   private func drawSelection() {

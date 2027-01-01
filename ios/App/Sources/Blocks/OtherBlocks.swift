@@ -131,23 +131,26 @@ private struct VaultImage: View {
   let label: String
   @Environment(\.look) private var look
   @State private var image: UIImage?
+  private static let highest: CGFloat = 640
 
   var body: some View {
+    // Its own size at most, or the one it was given.
+    let widest = width.map { CGFloat($0) } ?? max(120, size.width)
     ZStack {
       RoundedRectangle(cornerRadius: corner, style: .continuous).fill(look.card)
       if let image { Image(uiImage: image).resizable().scaledToFit().transition(.opacity) }
     }
     .aspectRatio(size, contentMode: .fit)
-    // Its own size at most, or the one it was given.
-    .frame(maxWidth: width.map { CGFloat($0) } ?? max(120, size.width), maxHeight: 640)
+    .frame(maxWidth: min(widest, Self.highest * size.width / size.height))
     .clipShape(.rect(cornerRadius: corner, style: .continuous))
+    .accessibilityElement()
+    .accessibilityLabel("Image, \(label)")
+    .frame(maxWidth: widest)
     .frame(maxWidth: .infinity, alignment: .leading)
     .task(id: url) {
       let loaded = await ImageLoader.shared.image(url, width: min(430, size.width))
       withAnimation(.easeOut(duration: 0.2)) { image = loaded }
     }
-    .accessibilityElement()
-    .accessibilityLabel("Image, \(label)")
   }
 }
 
@@ -248,6 +251,8 @@ private struct PageView: UIViewRepresentable {
     view.isOpaque = false
     view.backgroundColor = .clear
     view.allowsBackForwardNavigationGestures = false
+    // The page stays as it is while the note takes it under the bars.
+    view.scrollView.contentInsetAdjustmentBehavior = .never
     view.load(URLRequest(url: url))
     return view
   }
