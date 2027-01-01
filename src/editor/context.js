@@ -7,6 +7,9 @@ export const editorContext = Facet.define({
   combine: (values) => values[0] || {}
 });
 
+// The id of the note a state is.
+export const noteOf = Facet.define({ combine: (values) => values[0] ?? null });
+
 export function contextOf(view) {
   return view.state.facet(editorContext);
 }

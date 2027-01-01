@@ -55,6 +55,18 @@ extension String {
     String(String.UnicodeScalarView(unicodeScalars.prefix(count)))
   }
 
+  /// Of at most `count` scalars that take at most `maxBytes` as UTF-8.
+  func prefixScalars(_ count: Int, maxBytes: Int) -> String {
+    var kept = String.UnicodeScalarView()
+    var bytes = 0
+    for scalar in unicodeScalars.prefix(count) {
+      bytes += UTF8.width(scalar)
+      if bytes > maxBytes { break }
+      kept.append(scalar)
+    }
+    return String(kept)
+  }
+
   func trimmed() -> String {
     trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
   }

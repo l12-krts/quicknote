@@ -161,6 +161,9 @@ other systems couldn't hold (names with `<>:"|?*`, Windows device names like `CO
 in a dot or space; the status shows how many were skipped). Letter case and Unicode
 normalization don't make two files different, as on Windows and macOS.
 
+A file attached to a note gets a name that syncs: `~$Report.docx` becomes `_~$Report.docx`, and a
+name that's too long is shortened before its extension.
+
 ## Security
 
 - **One access key** for the whole server: 256 random bits unless you set your own. Every request

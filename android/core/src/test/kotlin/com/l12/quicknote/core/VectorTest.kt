@@ -69,7 +69,10 @@ class VectorTest {
   private class Destination(val path: String, val destination: String, val back: String)
 
   @Serializable
-  private class Paths(val segments: List<Segment>, val keys: List<Key>, val sync: List<Rule>, val unique: List<Unique>, val destinations: List<Destination>)
+  private class Attachment(val name: String, val safe: String)
+
+  @Serializable
+  private class Paths(val attachments: List<Attachment>, val segments: List<Segment>, val keys: List<Key>, val sync: List<Rule>, val unique: List<Unique>, val destinations: List<Destination>)
 
   @Test
   fun pathsAndNames() {
@@ -78,6 +81,7 @@ class VectorTest {
       assertEquals(item.name, item.safe, VaultPath.safeSegment(item.name))
       assertEquals(item.name, item.path, VaultPath.note("Folder/Sub", item.name))
     }
+    for (item in vectors.attachments) assertEquals(item.name, item.safe, VaultPath.attachmentName(item.name))
     for (item in vectors.keys) assertEquals(item.path, item.key, VaultPath.key(item.path))
     for (item in vectors.sync) {
       assertEquals(item.path, item.isProblem, SyncPath.problem(item.path) != null)

@@ -169,7 +169,8 @@ export default function CanvasWindow() {
     activeId: () => latest.current.activeId,
     settings: () => latest.current.settings,
     actions: () => actions,
-    attach: () => toast('Attach files in the main window')
+    attach: () => toast('Attach files in the main window'),
+    flush: flushPending
   }), []);
 
   const env = useMemo(() => store && settings && {

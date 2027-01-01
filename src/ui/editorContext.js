@@ -1,6 +1,6 @@
 // What the note editor asks of the app around it: following links, opening
-// files, completing note names. Each argument but `attach` is a function that
-// answers what's current.
+// files, completing note names. Each argument but `attach` and `flush` (hands
+// over what was typed) is a function that answers what's current.
 import { backend } from '../lib/backend.js';
 import { encodeNoteFile, joinPath, parentPath } from '../lib/noteFile.js';
 import { noteLinkSuggestions } from '../lib/noteLinks.js';
@@ -8,7 +8,7 @@ import { toast } from '../lib/toast.js';
 
 const errorText = (error) => String(error?.message || error);
 
-export function createEditorContext({ store, vaultId, activeId, settings, actions, attach }) {
+export function createEditorContext({ store, vaultId, activeId, settings, actions, attach, flush }) {
   const resolveFile = (dest) => {
     if (!dest || /^[a-z][a-z0-9+.-]*:/i.test(dest)) return null;
     let path = dest;
@@ -84,6 +84,12 @@ export function createEditorContext({ store, vaultId, activeId, settings, action
     linksVersion: () => store().version,
     linkSuggestions: (query) => noteLinkSuggestions(store().list, query, { excludeId: activeId(), limit: 30 }),
     saveAttachment: (name, bytes) => store().saveAttachment(name, bytes),
+    // Change a note's text whether or not an editor shows it.
+    changeNote(id, change) {
+      flush();
+      const note = store().get(id);
+      if (note) store().updateContent(id, change(note.content));
+    },
     attachFiles: attach,
     notify: (message, tone) => toast(message, { tone }),
     settings,

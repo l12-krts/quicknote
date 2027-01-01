@@ -1,5 +1,5 @@
 import { createGraphSvg, formatShare, parsePieItems, pieSlices } from '../../../src/lib/charts.js';
-import { markdownDestination, destinationValue, encodeNoteFile, notePathFor, parseNoteFile, safePathSegment, uniqueName } from '../../../src/lib/noteFile.js';
+import { attachmentName, markdownDestination, destinationValue, encodeNoteFile, notePathFor, parseNoteFile, safePathSegment, uniqueName } from '../../../src/lib/noteFile.js';
 import { mergeText, textChanges } from '../../../src/lib/merge3.js';
 import { mergeNoteText } from '../../../src/lib/sync/noteMerge.js';
 import { isExcluded, isMergeable, pathProblem, syncKey } from '../../../src/lib/sync/paths.js';
@@ -94,9 +94,11 @@ export function notes() {
 // ---- Names and paths ---------------------------------------------------------------
 
 export function paths() {
-  const names = ['Plan', 'a/b\\c', 'what? <now>: "yes" | *', '  spaces  ', '...dots...', 'CON', 'con.txt', 'nul', 'Com1 notes', '', '.', '..', '.hidden', 'tab\there', 'Grüße', 'Gru\u0308ße', 'ÇA', 'ΟΔΟΣ', 'İstanbul', 'ＦＵＬＬ', '日本', '🎉 party', 'x'.repeat(300), `${'é'.repeat(150)} end`, 'trailing.', 'trailing ', 'a\u0000b', 'line\nbreak', 'LPT9.md', 'Straße'];
+  const names = ['Plan', 'a/b\\c', 'what? <now>: "yes" | *', '  spaces  ', '...dots...', 'CON', 'con.txt', 'nul', 'Com1 notes', '', '.', '..', '.hidden', 'tab\there', 'Grüße', 'Gru\u0308ße', 'ÇA', 'ΟΔΟΣ', 'İstanbul', 'ＦＵＬＬ', '日本', '🎉 party', 'x'.repeat(300), `${'é'.repeat(150)} end`, '日'.repeat(119), '🎉'.repeat(100), 'a\u007f\u0085b', 'trailing.', 'trailing ', 'a\u0000b', 'line\nbreak', 'LPT9.md', 'Straße'];
   const full = ['a.md', 'A/B/C.md', 'a//b.md', '/a.md', 'a/../b.md', 'a/./b.md', '.trash/1/a.md', '.obsidian/x', 'node_modules/x.js', 'a/.b/c.md', 'x.qn-tmp', 'con/a.md', 'a/nul.md', 'a/b .md', 'a/b./c.md', 'a:b.md', 'attachments/pic.PNG', 'notes.TXT', 'x.json', 'x.markdown', 'Thumbs.db', '.DS_Store', 'desktop.ini', 'a\\b.md', 'ÄÖ/é.md', `${'long/'.repeat(120)}a.md`, `${'n'.repeat(300)}.md`];
+  const files = ['pic.PNG', 'My file #1 (2).pdf', `${'x'.repeat(200)}.pdf`, `${'日'.repeat(119)}.png`, '~$Report.docx', 'Thumbs.db', 'desktop.ini', 'node_modules', 'a.qn-tmp', 'a.QN-TMP', '.hidden.png', '.png', '', 'con.png', 'a\u0085b.png', 'archive.tar.gz', 'no extension', 'odd.exten sion', 'long.abcdefghijk', 'Gru\u0308ße.jpg', 'name .png', '???.png', '日.é'];
   return {
+    attachments: files.map((name) => ({ name, safe: attachmentName(name) })),
     segments: names.map((name) => ({ name, safe: safePathSegment(name), path: notePathFor('Folder/Sub', name) })),
     keys: [...names, ...full].map((path) => ({ path, key: syncKey(path) })),
     sync: full.map((path) => ({ path, isProblem: Boolean(pathProblem(path)), isExcluded: Boolean(isExcluded(path)), isMergeable: Boolean(isMergeable(path)) })),

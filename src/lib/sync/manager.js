@@ -376,6 +376,10 @@ export class SyncManager {
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') this.requestAll();
         });
+        // What one of the user's own windows saved (custom/CanvasWindow.jsx).
+        backend.onWindowMessage?.((message) => {
+          if (message?.kind === 'vault') this.runners.get(message.vault)?.changedHere();
+        });
       }
       // An agent's edits (MCP), in any vault.
       backend.onVaultChanged?.((change) => this.runners.get(change?.vault)?.changedHere());

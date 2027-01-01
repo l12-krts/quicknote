@@ -10,15 +10,30 @@
 // path can't (a stable id for links and history, timestamps, pinned). Pure, no
 // Tauri or DOM imports, so Node can test it.
 
+import { isExcluded } from './sync/paths.js';
+
 const HEADER = /^﻿?<!--\s*quicknote:\s*([\s\S]*?)-->[ \t]*(?:\r?\n)?/;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 export const NOTE_EXTENSION = '.md';
 export const ATTACHMENTS_DIR = 'attachments';
 
-// Slice by code points so a cut never leaves half of a surrogate pair (an emoji).
-function sliceChars(text, maxLength) {
-  return Array.from(text).slice(0, maxLength).join('');
+// File systems and sync take names of up to 255 bytes: this leaves room for an
+// extension and a number.
+const MAX_NAME_CHARS = 120;
+const MAX_NAME_BYTES = 240;
+const encoder = new TextEncoder();
+
+// Cut by code points, so never in half of a surrogate pair (an emoji).
+function sliceChars(text, maxLength, maxBytes) {
+  const chars = [];
+  let bytes = 0;
+  for (const char of text) {
+    bytes += encoder.encode(char).length;
+    if (chars.length === maxLength || bytes > maxBytes) break;
+    chars.push(char);
+  }
+  return chars.join('');
 }
 
 function stripSegmentEdges(text) {
@@ -26,17 +41,28 @@ function stripSegmentEdges(text) {
 }
 
 // A name that is safe as one file or folder name on Windows, macOS and Linux.
-export function safePathSegment(value, fallback = 'Untitled') {
+// `reserved`: characters to leave free for what comes after it.
+export function safePathSegment(value, fallback = 'Untitled', reserved = 0) {
   const cleaned = String(value ?? '')
     .replace(/[\\/]/g, '-')
-    .replace(/[<>:"|?*\u0000-\u001F]/g, '');
-  const segment = stripSegmentEdges(sliceChars(stripSegmentEdges(cleaned), 120)).replace(/^\.+/, '') || fallback;
+    .replace(/[<>:"|?*\u0000-\u001F\u007F-\u009F]/g, '');
+  const segment = stripSegmentEdges(sliceChars(stripSegmentEdges(cleaned), MAX_NAME_CHARS - reserved, MAX_NAME_BYTES - reserved)).replace(/^\.+/, '') || fallback;
   // Windows reserves device names even with an extension ("nul.txt" is NUL).
   const stemLength = segment.indexOf('.') === -1 ? segment.length : segment.indexOf('.');
   if (WINDOWS_RESERVED_NAME.test(segment.slice(0, stemLength).trim())) {
     return `${segment.slice(0, stemLength)}_${segment.slice(stemLength)}`;
   }
   return segment;
+}
+
+// The name a file gets as an attachment: one that syncs, with its extension
+// whole. Sync passes over some names (Office's lock files "~$…", Thumbs.db).
+export function attachmentName(value) {
+  const name = String(value ?? '');
+  const ext = name.match(/.(\.[A-Za-z0-9]{1,10})$/s)?.[1] || '';
+  let safe = safePathSegment(name.slice(0, name.length - ext.length), 'attachment', ext.length) + ext;
+  if (/\.qn-tmp$/i.test(safe)) safe += '_';
+  return isExcluded(safe) ? `_${safe}` : safe;
 }
 
 // Identity for path sets/maps. Windows and macOS file names ignore case.

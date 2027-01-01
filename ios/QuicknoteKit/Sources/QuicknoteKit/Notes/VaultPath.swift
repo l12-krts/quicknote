@@ -62,8 +62,14 @@ public enum VaultPath {
     return (UInt8(ascii: "1")...UInt8(ascii: "9")).contains(digit)
   }
 
+  // File systems and sync take names of up to 255 bytes: this leaves room for
+  // an extension and a number.
+  private static let maxNameScalars = 120
+  private static let maxNameBytes = 240
+
   /// A name that is safe as one file or folder name on every system.
-  public static func safeSegment(_ value: String, fallback: String = "Untitled") -> String {
+  /// `reserved`: characters to leave free for what comes after it.
+  public static func safeSegment(_ value: String, fallback: String = "Untitled", reserved: Int = 0) -> String {
     func stripEdges(_ text: String) -> String {
       var text = Substring(text.trimmed())
       while let last = text.unicodeScalars.last, last == "." || last == " " { text.unicodeScalars.removeLast() }
@@ -73,16 +79,35 @@ public enum VaultPath {
     for scalar in value.unicodeScalars {
       if scalar == "/" || scalar == "\\" {
         cleaned.append("-")
-      } else if !forbidden.contains(scalar), scalar.value > 0x1F {
+      } else if !forbidden.contains(scalar), scalar.value > 0x1F, !(0x7F...0x9F).contains(scalar.value) {
         cleaned.append(scalar)
       }
     }
-    var segment = Substring(stripEdges(stripEdges(String(cleaned)).prefixScalars(120)))
+    var segment = Substring(stripEdges(stripEdges(String(cleaned)).prefixScalars(maxNameScalars - reserved, maxBytes: maxNameBytes - reserved)))
     while segment.unicodeScalars.first == "." { segment.unicodeScalars.removeFirst() }
     if segment.isEmpty { return fallback }
     let stem = segment.prefix { $0 != "." }
     if isReservedOnWindows(String(stem).trimmed()) { return stem + "_" + segment.dropFirst(stem.count) }
     return String(segment)
+  }
+
+  /// The name a file gets as an attachment: one that syncs, with its extension
+  /// whole. Sync passes over some names (Office's lock files "~$…", Thumbs.db).
+  public static func attachmentName(_ name: String) -> String {
+    let scalars = Array(name.unicodeScalars)
+    var cut = scalars.count
+    if let dot = scalars.lastIndex(of: "."), dot > 0, (1...10).contains(scalars.count - dot - 1),
+      scalars[(dot + 1)...].allSatisfy({ $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil) }) {
+      cut = dot
+    }
+    func text(_ part: ArraySlice<Unicode.Scalar>) -> String {
+      var view = String.UnicodeScalarView()
+      view.append(contentsOf: part)
+      return String(view)
+    }
+    var safe = safeSegment(text(scalars[..<cut]), fallback: "attachment", reserved: scalars.count - cut) + text(scalars[cut...])
+    if safe.lowercased().hasSuffix(".qn-tmp") { safe += "_" }
+    return SyncPath.isExcluded(safe) ? "_" + safe : safe
   }
 
   /// A folder someone typed, each part safe as a name.

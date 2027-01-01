@@ -454,11 +454,11 @@ pub async fn vault_write_bytes(state: State<'_, VaultState>, request: tauri::ipc
             .ok_or_else(|| format!("Missing header {name}"))
     };
     let root = vault_root(&state, &header("x-vault")?)?;
-    let file = unique_path(&resolve(&root, &header("x-path")?)?);
-    if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent).map_err(err)?;
-    }
-    fs::write(&file, data).map_err(err)?;
+    let wanted = resolve(&root, &header("x-path")?)?;
+    // Whole or not at all: a sync may be looking at the folder meanwhile.
+    let _guard = crate::sync::write_lock();
+    let file = unique_path(&wanted);
+    write_atomic(&file, data)?;
     Ok(rel_string(&root, &file))
 }
 

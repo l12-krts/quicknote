@@ -822,7 +822,7 @@ public final class VaultStore {
   /// Saves a file in the attachments folder, numbered if its name is taken.
   /// Returns its vault path.
   public func attach(_ data: Data, named name: String) async throws -> String {
-    let path = VaultPath.unique(folder: VaultPath.attachments, name: VaultPath.safeSegment(name, fallback: "attachment"), taken: takenPaths())
+    let path = VaultPath.unique(folder: VaultPath.attachments, name: VaultPath.attachmentName(name), taken: takenPaths())
     // Taken from here on, whoever attaches next.
     filePaths[VaultPath.key(path)] = path
     let folder = folder

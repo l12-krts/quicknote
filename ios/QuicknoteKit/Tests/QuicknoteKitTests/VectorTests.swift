@@ -84,6 +84,8 @@ import Testing
       var taken: [String]
     }
     struct Destination: Decodable { var path, destination, back: String }
+    struct Attachment: Decodable { var name, safe: String }
+    var attachments: [Attachment]
     var segments: [Segment]
     var keys: [Key]
     var sync: [Rule]
@@ -97,6 +99,7 @@ import Testing
       #expect(identical(VaultPath.safeSegment(item.name), item.safe), "\(item.name.debugDescription)")
       #expect(identical(VaultPath.note(folder: "Folder/Sub", title: item.name), item.path), "\(item.name.debugDescription)")
     }
+    for item in vectors.attachments { #expect(identical(VaultPath.attachmentName(item.name), item.safe), "\(item.name.debugDescription)") }
     for item in vectors.keys { #expect(identical(VaultPath.key(item.path), item.key), "\(item.path.debugDescription)") }
     for item in vectors.sync {
       #expect((SyncPath.problem(item.path) != nil) == item.isProblem, "\(item.path)")

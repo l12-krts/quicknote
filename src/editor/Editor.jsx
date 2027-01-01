@@ -7,7 +7,7 @@
 // (`noteOf`), and who hears of an edit is asked of the view it's made in
 // (`listeners`).
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { Compartment, EditorState, Facet } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, drawSelection, dropCursor, keymap, placeholder, rectangularSelection, crosshairCursor } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
@@ -15,7 +15,7 @@ import { languages } from '@codemirror/language-data';
 import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { indentUnit } from '@codemirror/language';
-import { editorContext } from './context.js';
+import { editorContext, noteOf } from './context.js';
 import { lineBlocks } from './lineBlocks.js';
 import { codeHighlighting } from './theme.js';
 import { livePreview, setLivePreview, showTableSource } from './livePreview.js';
@@ -27,8 +27,6 @@ import { mergeText, textChanges } from '../lib/merge3.js';
 
 const onTouch = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 
-// The id of the note a state is.
-const noteOf = Facet.define({ combine: (values) => values[0] ?? null });
 const listeners = new WeakMap(); // view -> (id, state, view, external) => void
 const compartments = { autoPair: new Compartment(), attributes: new Compartment(), trigger: new Compartment() };
 

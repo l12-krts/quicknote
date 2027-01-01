@@ -713,7 +713,7 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
    * Returns its vault path.
    */
   suspend fun attach(data: ByteArray, name: String): String {
-    val path = VaultPath.unique(VaultPath.ATTACHMENTS, VaultPath.safeSegment(name, "attachment"), takenPaths())
+    val path = VaultPath.unique(VaultPath.ATTACHMENTS, VaultPath.attachmentName(name), takenPaths())
     val key = VaultPath.key(path)
     // Taken from here on, whoever attaches next.
     filePaths = filePaths + (key to path)
