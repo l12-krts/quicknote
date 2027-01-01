@@ -52,7 +52,7 @@ private struct ResultRow: View {
     .buttonStyle(CardRowStyle(place: place))
     .zoomSource(source, in: zoom)
     .accessibilityIdentifier("note-\(note.title)")
-    .heldNote(note, source: source)
+    .heldNote(note)
     .bareRow()
   }
 

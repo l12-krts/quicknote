@@ -5,20 +5,19 @@ import UIKit
 extension View {
   /// The menu and the preview of a note's row while it's held. A tap on the
   /// preview opens the note: SwiftUI's own context menu would only close it.
-  func heldNote(_ note: Note, source: String, showsPreview: Bool = true) -> some View {
-    modifier(HeldNoteMenu(note: note, source: source, showsPreview: showsPreview))
+  func heldNote(_ note: Note, showsPreview: Bool = true) -> some View {
+    modifier(HeldNoteMenu(note: note, showsPreview: showsPreview))
   }
 }
 
 private struct HeldNoteMenu: ViewModifier {
   let note: Note
-  let source: String
   let showsPreview: Bool
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
 
   func body(content: Content) -> some View {
-    content.background { Anchor(held: HeldNote(note: note, source: source, showsPreview: showsPreview, app: app, look: look)).accessibilityHidden(true) }
+    content.background { Anchor(held: HeldNote(note: note, showsPreview: showsPreview, app: app, look: look)).accessibilityHidden(true) }
   }
 
   /// Marks where the row is inside its cell, which is what answers to the finger.
@@ -32,7 +31,6 @@ private struct HeldNoteMenu: ViewModifier {
 
 private struct HeldNote {
   let note: Note
-  let source: String
   let showsPreview: Bool
   let app: AppModel
   let look: Look
@@ -146,13 +144,15 @@ private final class HeldNoteKeeper: NSObject, UIContextMenuInteractionDelegate {
     _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier identifier: any NSCopying
   ) -> UITargetedPreview? { target(interaction) }
 
-  /// The preview grows to the whole screen, with the note already under it.
+  /// The preview grows to the whole screen, with the note already under it. It
+  /// goes back by sliding away: a zoom that never opened its screen doesn't
+  /// follow the finger back either.
   func contextMenuInteraction(
     _ interaction: UIContextMenuInteraction, willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating
   ) {
     guard let held = open?.held else { return }
     animator.preferredCommitStyle = .pop
-    animator.addAnimations { held.app.open(held.note.id, from: held.source, isAnimated: false) }
+    animator.addAnimations { held.app.open(held.note.id, isAnimated: false) }
   }
 
   func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {

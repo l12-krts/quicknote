@@ -353,7 +353,15 @@ final class QuicknoteUITests: XCTestCase {
     tapPreview()
     wait(text)
     settle(1.5)
-    mark("edge")
+    mark("swipe after a preview")
+    swipeFromEdge(y: 0.45, holding: 0.6)
+    wait(element("settings"))
+    settle(1)
+
+    row.tap()
+    wait(text)
+    settle(1.5)
+    mark("swipe")
     swipeFromEdge(y: 0.45, holding: 0.6)
     wait(element("settings"))
     settle(1)
@@ -398,6 +406,7 @@ final class QuicknoteUITests: XCTestCase {
   /// checkbox, an empty place, and while writing.
   func testEdgeSwipe() {
     launch()
+    settle(1.5)
     for y in [0.14, 0.18, 0.28, 0.38, 0.5, 0.55, 0.7, 0.85] {
       note("Weekend in the hills").tap()
       wait(text)
@@ -419,6 +428,15 @@ final class QuicknoteUITests: XCTestCase {
       if !element("settings").exists { goBack() }
       settle()
     }
+    note("Hut dinner").press(forDuration: 1.2)
+    waitForPreview()
+    settle()
+    tapPreview()
+    wait(text)
+    settle(1.5)
+    swipeFromEdge(y: 0.5)
+    XCTAssert(element("settings").waitForExistence(timeout: 4), "A swipe doesn’t go back from a note opened from its preview")
+    settle()
     element("newNote").tap()
     wait(app.keyboards.firstMatch)
     settle()
@@ -457,7 +475,7 @@ final class QuicknoteUITests: XCTestCase {
     row.press(forDuration: 1.2)
     waitForPreview()
     settle()
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)).tap()
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.66)).tap()
     settle(1.2)
     XCTAssertFalse(text.exists)
     XCTAssert(row.isHittable)
@@ -490,6 +508,7 @@ final class QuicknoteUITests: XCTestCase {
 
   func testGraph() {
     launch()
+    settle(1.5)
     note("Weekend in the hills").tap()
     wait(text)
     settle()

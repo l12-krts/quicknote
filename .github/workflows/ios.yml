@@ -148,7 +148,8 @@ jobs:
           grep -E "error:|Test Case" motion.log || true
           kill -INT $film; wait $film || true
           mkdir -p ../../shots
-          grep -oE "MARK .*" motion.log | sort -u | while read -r _ name at; do
+          grep -oE "MARK .*" motion.log | sort -u | while read -r line; do
+            line=${line#MARK } at=${line##* } name=${line% *}
             swift ../scripts/frames.swift motion.mov "$(node -p "$at - $started")" "../../shots/Motion, $name.png"
           done
           [ -z "${failed:-}" ]

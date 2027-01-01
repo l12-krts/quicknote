@@ -148,7 +148,7 @@ final class GraphView: UIView {
 
   private var fitting: (zoom: CGFloat, center: CGPoint) {
     let (box, room) = (self.box, self.room.insetBy(dx: 48, dy: 48))
-    let zoom = min(1.2, room.width / max(1, box.width), room.height / max(1, box.height))
+    let zoom = min(1.5, room.width / max(1, box.width), room.height / max(1, box.height))
     return (min(Self.zooms.upperBound, max(Self.zooms.lowerBound, zoom)), CGPoint(x: box.midX, y: box.midY))
   }
 
