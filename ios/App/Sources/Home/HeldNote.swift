@@ -5,19 +5,18 @@ import UIKit
 extension View {
   /// The menu and the preview of a note's row while it's held. A tap on the
   /// preview opens the note: SwiftUI's own context menu would only close it.
-  func heldNote(_ note: Note, showsPreview: Bool = true) -> some View {
-    modifier(HeldNoteMenu(note: note, showsPreview: showsPreview))
+  func heldNote(_ note: Note) -> some View {
+    modifier(HeldNoteMenu(note: note))
   }
 }
 
 private struct HeldNoteMenu: ViewModifier {
   let note: Note
-  let showsPreview: Bool
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
 
   func body(content: Content) -> some View {
-    content.background { Anchor(held: HeldNote(note: note, showsPreview: showsPreview, app: app, look: look)).accessibilityHidden(true) }
+    content.background { Anchor(held: HeldNote(note: note, app: app, look: look)).accessibilityHidden(true) }
   }
 
   /// Marks where the row is inside its cell, which is what answers to the finger.
@@ -31,7 +30,6 @@ private struct HeldNoteMenu: ViewModifier {
 
 private struct HeldNote {
   let note: Note
-  let showsPreview: Bool
   let app: AppModel
   let look: Look
 
@@ -124,7 +122,7 @@ private final class HeldNoteKeeper: NSObject, UIContextMenuInteractionDelegate {
     guard let view = interaction.view, let anchor = anchors.allObjects.first(where: { place(of: $0, in: view)?.contains(location) == true }) else { return nil }
     let held = anchor.held
     open = (anchor, held)
-    return UIContextMenuConfiguration(previewProvider: held.showsPreview ? { held.preview() } : nil, actionProvider: { _ in held.menu() })
+    return UIContextMenuConfiguration(previewProvider: { held.preview() }, actionProvider: { _ in held.menu() })
   }
 
   /// The row alone, without the rest of its cell.
