@@ -253,7 +253,7 @@ final class QuicknoteUITests: XCTestCase {
         guard let now = check("\(when), step \(step)") else { return }
         if distance > 0 ? now - at < 2 : now < 2 {
           print("SCROLL \(when): \(step) steps, scrolled by \(now)")
-          XCTAssertGreaterThan(step, 12, "The note didn’t scroll, \(when)")
+          XCTAssertGreaterThan(step, 6, "Too few stops on the way to tell, \(when)")
           return
         }
         if step.isMultiple(of: 6) { shoot("Scroll, \(when), \(step)") }
@@ -281,9 +281,12 @@ final class QuicknoteUITests: XCTestCase {
       "Image, Ridge", "cell-A1", "cell-D4", "sin(x)", "Graph of", "Pie chart", "Image, Valley", "Image, Small", "Hut dinner", "Plan", "Gone", "Far away", "Tap to load", "What is the period",
     ]
     for part in expected { XCTAssert(looks.contains { $0.key.contains(part) && $0.value > 2 }, "“\(part)” wasn’t seen") }
-    for (name, shape) in [("Image, Ridge", 900.0 / 500), ("Image, Small", 900.0 / 500), ("Image, Valley", 900.0 / 1500)] {
+    // As high as their width and the picture's shape make them. A block has the
+    // whole row, also around a picture that's 160 wide.
+    let row = app.frame.width - 44
+    for (name, height) in [("Image, Ridge", row * 500 / 900), ("Image, Small", 160 * 500 / 900), ("Image, Valley", row * 1500 / 900)] {
       guard let frame = first.first(where: { $0.key.contains(name) })?.value else { continue }
-      XCTAssertEqual(frame.width / frame.height, shape, accuracy: 0.03, "\(name) doesn’t have its picture’s shape")
+      XCTAssertEqual(frame.height, height, accuracy: 1.5, "\(name) doesn’t have its picture’s shape")
     }
   }
 

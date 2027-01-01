@@ -143,14 +143,14 @@ private struct VaultImage: View {
     .aspectRatio(size, contentMode: .fit)
     .frame(maxWidth: min(widest, Self.highest * size.width / size.height))
     .clipShape(.rect(cornerRadius: corner, style: .continuous))
-    .accessibilityElement()
-    .accessibilityLabel("Image, \(label)")
     .frame(maxWidth: widest)
     .frame(maxWidth: .infinity, alignment: .leading)
     .task(id: url) {
       let loaded = await ImageLoader.shared.image(url, width: min(430, size.width))
       withAnimation(.easeOut(duration: 0.2)) { image = loaded }
     }
+    .accessibilityElement()
+    .accessibilityLabel("Image, \(label)")
   }
 }
 
