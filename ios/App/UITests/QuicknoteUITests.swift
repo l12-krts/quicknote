@@ -105,6 +105,44 @@ final class QuicknoteUITests: XCTestCase {
     shoot("09 Math, graph and spoiler")
   }
 
+  /// What stands under a table stays there while the table is written in.
+  func testBlocksKeepTheirRoom() {
+    launch()
+    let budget = note("Budget")
+    app.swipeUp(velocity: .slow)
+    settle()
+    if !budget.exists || !budget.isHittable { app.swipeDown(velocity: .slow) }
+    budget.tap()
+    wait(text)
+    settle(1.5)
+    let pie = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pie chart'")).firstMatch
+    wait(pie)
+    func gap() -> CGFloat { pie.frame.minY - element("cell-A5").frame.maxY }
+    let before = gap()
+    XCTAssertGreaterThan(before, 0)
+    element("cell-B2").tap()
+    let field = element("cell-field")
+    wait(field)
+    field.typeText("5")
+    settle(1.2)
+    print("ROOM before \(before), while editing \(gap())")
+    XCTAssertEqual(gap(), before, accuracy: 1, "The table lost its room while it was edited")
+    shoot("07b Under a table, editing")
+    // A pause after a space doesn’t take the space.
+    element("cell-A3").tap()
+    settle(0.5)
+    field.typeText(" and")
+    field.typeText(" ")
+    settle(1.2)
+    field.typeText("drink")
+    settle(1.2)
+    XCTAssert((text.value as? String ?? "").contains("| Food and drink |"), text.value as? String ?? "")
+    element("done").tap()
+    settle(1.2)
+    XCTAssertEqual(gap(), before, accuracy: 1, "The table lost its room after it was edited")
+    shoot("07c Under a table, edited")
+  }
+
   func testWriting() {
     launch()
     element("newNote").tap()
@@ -173,6 +211,103 @@ final class QuicknoteUITests: XCTestCase {
     wait(note("Hut dinner"))
     settle()
     shoot("23 Search")
+  }
+
+  /// Opening and closing faster than the screens move. The simulator is slower
+  /// than a phone, so the gaps are longer than a hand's.
+  func testFastTaps() {
+    for how in ["back", "edge", "drag"] { fastTaps(how, gaps: [0.35, 0.85], counts: [2, 4]) }
+  }
+
+  /// All of it takes half an hour each: the workflow runs these only when asked to.
+  func testFastTapsOnBack() { fastTaps("back") }
+  func testFastTapsWithEdgeSwipes() { fastTaps("edge") }
+  func testFastTapsWithDrags() { fastTaps("drag") }
+
+  private func fastTaps(_ how: String, gaps: [Double] = [0.15, 0.35, 0.6, 0.85, 1.1, 1.4, 1.8], counts: [Int] = [2, 3, 4, 6]) {
+    launch()
+    settle(1.5)
+    func tap(_ element: XCUIElement) -> CGRect { CGRect(x: element.frame.midX, y: element.frame.midY, width: 0, height: 0) }
+    let opens = [("new", tap(element("newNote"))), ("row", tap(note("Weekend in the hills")))]
+    // Swipes start where the list has no row.
+    let y = app.staticTexts["Today"].firstMatch.frame.midY
+    let close: CGRect
+    switch how {
+    case "back":
+      note("Weekend in the hills").tap()
+      wait(text)
+      settle(1.5)
+      close = tap(app.navigationBars.buttons.element(boundBy: 0))
+      goBack()
+    case "edge": close = CGRect(x: 1, y: y, width: 330, height: 0)
+    default: close = CGRect(x: 200, y: y, width: 0, height: 300)
+    }
+    for (what, open) in opens {
+      for gap in gaps {
+        for count in counts {
+          let round = "\(what) \(how) \(Int(gap * 1000)) ms x\(count)"
+          let touches = (0..<count).map { NSValue(cgRect: $0.isMultiple(of: 2) ? open : close) }
+          if let problem = FastTaps.play(touches, gap: gap) { return XCTFail(problem) }
+          if !comesToRest(round) {
+            app.terminate()
+            launch()
+            settle(1)
+          }
+        }
+      }
+    }
+  }
+
+  /// One screen or the other, never the bars of both; and from there, the way
+  /// back to the list and into a note.
+  private func comesToRest(_ round: String) -> Bool {
+    settle(1)
+    struct Bars: Equatable {
+      var list = false, compose = false, note = false, tools = false
+      var isList: Bool { list && compose && !note && !tools }
+      var isNote: Bool { note && !list && !compose }
+    }
+    // All in one look: one after the other, they'd be of different moments.
+    func look() -> Bars {
+      var ids: Set<String> = []
+      func collect(_ part: any XCUIElementSnapshot) {
+        ids.insert(part.identifier)
+        part.children.forEach(collect)
+      }
+      if let screen = try? app.snapshot() { collect(screen) }
+      return Bars(list: ids.contains("settings"), compose: ids.contains("newNote"), note: ids.contains("note-menu"), tools: ids.contains("attach"))
+    }
+    var same = 0
+    var last = Bars()
+    let start = Date()
+    while same < 3, Date().timeIntervalSince(start) < 25 {
+      let now = look()
+      same = now == last && (now.isList || now.isNote) ? same + 1 : 0
+      last = now
+      settle(0.3)
+    }
+    let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
+    print("FAST \(round): \(last.isList ? "list" : last.isNote ? "note" : "\(last)"), \(seconds) s")
+    shoot("Fast, \(round)")
+    guard same >= 3 else {
+      XCTFail("\(round): \(last)")
+      print(app.debugDescription)
+      return false
+    }
+    if last.isNote {
+      app.navigationBars.buttons.element(boundBy: 0).tap()
+      guard element("settings").waitForExistence(timeout: 5) else {
+        XCTFail("\(round): no way back")
+        return false
+      }
+      settle(1)
+    }
+    guard note("Weekend in the hills").isHittable, !element("attach").exists else {
+      XCTFail("\(round): the list doesn’t answer, or a note’s bar is still there")
+      shoot("Fast, \(round), after")
+      return false
+    }
+    return true
   }
 
   /// Recorded by the build, which makes pictures of the moments marked here.

@@ -48,10 +48,12 @@ final class AppModel {
 
   @ObservationIgnored private let preferencesFile: URL
   @ObservationIgnored private var savingPreferences: Task<Void, Never>?
+  @ObservationIgnored private var starting: Task<Void, Never>?
   @ObservationIgnored private var toastTask: Task<Void, Never>?
   @ObservationIgnored private let network = NWPathMonitor()
   @ObservationIgnored private var editors: [WeakEditor] = []
   @ObservationIgnored let rows = RowTexts()
+  @ObservationIgnored let navigator = Navigator()
   let isDemo: Bool
 
   private struct WeakEditor {
@@ -86,8 +88,11 @@ final class AppModel {
       folder: support.appendingPathComponent("sync", isDirectory: true), deviceName: UIDevice.current.name,
       keys: isDemo ? MemoryKeyStore() : KeychainKeyStore(folder: support),
       vaultFolder: { vaults.folder($0) })
+    navigator.back = { [weak self] in
+      if let self, !path.isEmpty { path.removeLast() }
+    }
     openStore()
-    Task { await sync.start() }
+    starting = Task { await sync.start() }
     network.pathUpdateHandler = { [weak self] path in
       guard path.status == .satisfied else { return }
       Task { @MainActor in self?.sync.lookAgain() }
@@ -145,6 +150,7 @@ final class AppModel {
     if isOpen {
       leaveStore()
       await store?.flush()
+      store?.close()
     }
     do {
       try await sync.pausing { try vaults.rename(id, to: name) }
@@ -159,6 +165,7 @@ final class AppModel {
     if isOpen {
       path = []
       sync.detach()
+      store?.close()
       store = nil
     }
     await sync.unlink(id)
@@ -217,6 +224,7 @@ final class AppModel {
   }
 
   func syncInBackground() async {
+    await starting?.value
     sync.lookAgain()
     await sync.finish()
   }

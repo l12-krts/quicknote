@@ -85,7 +85,7 @@ fun LinksSheet(editor: Editor, close: () -> Unit) {
       if (notes.isNotEmpty()) Section(title) {
         for (note in notes) row {
           LinkedNote(note, if (notes !== from) emptyList() else remember(note.content, app.version) {
-            note.content.lineSequence().filter { line -> WikiLink.all(line).any { store.resolve(it.target)?.id == editor.noteID } }.take(3).map(PlainText::inline).toList()
+            note.content.lineSequence().filter { line -> WikiLink.all(line).any { store.resolve(it.reference)?.id == editor.noteID } }.take(3).map(PlainText::inline).toList()
           }) {
             close()
             app.open(note.id)

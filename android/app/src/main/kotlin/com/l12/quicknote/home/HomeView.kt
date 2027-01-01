@@ -193,7 +193,7 @@ private fun LazyListScope.section(section: HomeSection, app: AppModel, look: Loo
       val pinned = app.notes.filter { it.isPinned }
       if (pinned.isEmpty()) return
       item("title/pinned", "title") { SectionTitle("Pinned", moving(look).padding(rowInset)) }
-      if (list.layout == NoteList.Layout.GALLERY) item("strip/pinned") { CardStrip(pinned, "pinned", moving(look)) }
+      if (list.layout == NoteList.Layout.GALLERY) item("strip/pinned") { CardStrip(NoteGroups.sorted(pinned, list), "pinned", moving(look)) }
       else plainRows(NoteGroups.sorted(pinned, list), "pinned", look)
     }
     HomeSection.FOLDERS -> foldersSection(app, "", look)

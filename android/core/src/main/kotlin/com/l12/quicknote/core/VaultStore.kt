@@ -57,6 +57,7 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
   private class Save(val job: Job, val first: TimeSource.Monotonic.ValueTimeMark)
 
   private val saves = HashMap<String, Save>()
+  private var isClosed = false
   /** Notes nobody gave a title yet: they get one from their first line. */
   private val untitled = HashSet<String>()
   private var update: Job? = null
@@ -350,8 +351,18 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
 
   // Saving
 
+  /**
+   * The vault's folder goes away or gets another name: nothing is written to
+   * where it was any more.
+   */
+  fun close() {
+    isClosed = true
+    saves.keys.toList().forEach(::cancelSave)
+    dirty.clear()
+  }
+
   private fun scheduleSave(id: String, wait: Duration = SAVE_DELAY) {
-    if (notes[id]?.isDraft != false) return
+    if (isClosed || notes[id]?.isDraft != false) return
     dirty += id
     val first = saves[id]?.first ?: TimeSource.Monotonic.markNow()
     saveAfter(id, minOf(wait, LONGEST_SAVE_DELAY - first.elapsedNow()).coerceAtLeast(Duration.ZERO), first)
@@ -371,7 +382,7 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
   private suspend fun save(id: String) {
     val note = notes[id]
     val text = note?.encoded
-    if (note == null || text == null || note.isDraft || written[VaultPath.key(note.path)] == text) {
+    if (isClosed || note == null || text == null || note.isDraft || written[VaultPath.key(note.path)] == text) {
       dirty -= id
       return
     }
@@ -454,6 +465,27 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
     notes[id]?.let { replace(it.edited(content, System.currentTimeMillis())) }
     changedByTyping()
     scheduleSave(id)
+  }
+
+  /**
+   * An editor that started from `base` has `content` now. When the note was
+   * changed since (a sync, or the same note open twice), both changes stay: in
+   * one text, or as two notes where they can't be. Returns the note's text.
+   */
+  fun edit(id: String, base: String, content: String): String {
+    val note = notes[id] ?: return content
+    if (note.content == base || note.content == content || note.isDraft) {
+      setContent(id, content)
+      return content
+    }
+    val merged = mergeText(base, content, note.content)
+    if (merged.clean) {
+      setContent(id, merged.text)
+      return merged.text
+    }
+    create(note.folder, note.title + " (conflict)", note.content)
+    setContent(id, content)
+    return content
   }
 
   /**
@@ -568,7 +600,7 @@ class VaultStore(private val scope: CoroutineScope, val id: String, val folder: 
     val after = resolver
     val all = list
     for (note in all) {
-      val content = WikiLink.retarget(note.content) { target ->
+      val content = WikiLink.retarget(note.content, before) { target ->
         val old = before.resolve(target)
         if (old == null || old !in moved || after.resolve(target) == old) null else notes[old]?.let { NoteLinks.target(it, all) }
       }

@@ -64,7 +64,9 @@ function SideBySide({ ours, theirs }) {
   );
 }
 
-function Detail({ vaultId, conflict, onDone }) {
+function Detail({ vaultId, conflict: latest, onDone }) {
+  // As it's shown: the other device may change the note again meanwhile.
+  const [conflict, setConflict] = useState(latest);
   const [ours, setOurs] = useState(undefined); // raw text, null when deleted here
   const [editing, setEditing] = useState(null); // the merge being edited
   const [busy, setBusy] = useState(false);
@@ -72,13 +74,20 @@ function Detail({ vaultId, conflict, onDone }) {
 
   useEffect(() => {
     let alive = true;
-    setOurs(undefined);
-    setEditing(null);
-    backend.readText(vaultId, conflict.path).then((text) => alive && setOurs(text), () => alive && setOurs(null));
+    backend.readText(vaultId, latest.path).catch(() => null).then((text) => {
+      if (!alive) return;
+      setOurs(text);
+      setConflict(latest);
+      if (latest.theirs.hash === conflict.theirs.hash) return;
+      // A merge being written stays, with the other's new changes in it.
+      const before = split(latest.path, conflict.theirs.text).content ?? '';
+      const after = split(latest.path, latest.theirs.text).content ?? '';
+      setEditing((now) => (now === null ? null : merge3(before, now, after).text));
+    });
     return () => {
       alive = false;
     };
-  }, [vaultId, conflict.key, conflict.theirs.rev, conflict.theirs.hash]);
+  }, [vaultId, latest.key, latest.theirs.rev, latest.theirs.hash]);
 
   useEffect(() => {
     if (editing !== null) editorRef.current?.focus();
@@ -94,7 +103,7 @@ function Detail({ vaultId, conflict, onDone }) {
   const run = async (choice, text) => {
     setBusy(true);
     try {
-      await syncManager.resolve(vaultId, conflict.key, choice, text);
+      await syncManager.resolve(vaultId, conflict.key, choice, text, conflict.theirs.hash);
       onDone(choice);
     } catch (error) {
       toast(errorText(error), { tone: 'error' });
@@ -187,7 +196,7 @@ export default function ConflictResolver({ vaultId, vaultName, onClose }) {
     load();
     return syncManager.subscribe(() => {
       syncManager.conflicts(vaultId).then((list) => {
-        setConflicts((current) => (current && current.length === list.length && current.every((item, i) => item.key === list[i].key && item.theirs.rev === list[i].theirs.rev) ? current : list));
+        setConflicts((current) => (current && current.length === list.length && current.every((item, i) => item.key === list[i].key && item.theirs.rev === list[i].theirs.rev && item.theirs.hash === list[i].theirs.hash) ? current : list));
       });
     });
   }, [vaultId]);

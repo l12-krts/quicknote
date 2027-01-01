@@ -716,7 +716,7 @@ private struct EditorSettings: View {
         }
         Toggle("New notes go in the open folder", isOn: $app.preferences.newNotesInFolder)
       } footer: {
-        Footnote("Quick capture and the calendar write in the day’s note, like \(app.preferences.dailyFolder)/\(AppModel.day()).")
+        Footnote("Quick capture and the calendar write in the day’s note, like \(VaultPath.join(app.preferences.dailyFolder, AppModel.day())).")
       }
       .listRowBackground(look.surface)
     }

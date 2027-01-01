@@ -9,6 +9,10 @@ extension AppModel {
   }
 
   func go(_ route: Route) {
+    navigator.whenStill { [self] in push(route) }
+  }
+
+  private func push(_ route: Route) {
     if preferences.reducesMotion || UIAccessibility.isReduceMotionEnabled {
       var transaction = Transaction()
       transaction.disablesAnimations = true
@@ -32,9 +36,18 @@ extension AppModel {
   }
 
   func newNote(from source: String? = nil) {
-    guard let store else { return }
-    let note = store.draft(in: newNoteFolder)
-    go(.note(id: note.id, source: source, isNew: true))
+    navigator.whenStill { [self] in
+      guard let store else { return }
+      let note = store.draft(in: newNoteFolder)
+      push(.note(id: note.id, source: source, isNew: true))
+    }
+  }
+
+  /// Closes a note that isn't there any more, wherever it is among the open
+  /// screens. Its own screen may be on its way out, with another one opening.
+  func leave(_ id: String) {
+    let left = path.filter { if case .note(id, _, _) = $0 { false } else { true } }
+    if left.count != path.count { path = left }
   }
 
   static func day(_ date: Date = Date()) -> String {
@@ -42,12 +55,14 @@ extension AppModel {
     return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
   }
 
+  private var dailyFolder: String { VaultPath.safeFolder(preferences.dailyFolder) }
+
   func dailyNote(on date: Date = Date()) -> Note? {
-    store?.note(at: VaultPath.note(folder: preferences.dailyFolder, title: Self.day(date)))
+    store?.note(at: VaultPath.note(folder: dailyFolder, title: Self.day(date)))
   }
 
   func makeDailyNote(on date: Date = Date()) -> Note? {
-    dailyNote(on: date) ?? store?.create(folder: preferences.dailyFolder, title: Self.day(date))
+    dailyNote(on: date) ?? store?.create(folder: dailyFolder, title: Self.day(date))
   }
 
   func openDailyNote(on date: Date = Date(), from source: String? = nil) {
@@ -64,7 +79,7 @@ extension AppModel {
 
   func delete(_ note: Note) {
     guard let store else { return }
-    if path.contains(where: { if case .note(note.id, _, _) = $0 { true } else { false } }) { path.removeAll { if case .note(note.id, _, _) = $0 { true } else { false } } }
+    leave(note.id)
     attempt { [self] in
       guard let deleted = try await store.delete(note.id) else { return }
       show("“\(deleted.title)” deleted", icon: "trash", action: "Undo") { [weak self] in
@@ -77,6 +92,7 @@ extension AppModel {
     guard let store else { return }
     attempt { [self] in
       let deleted = try await store.deleteFolder(folder)
+      path.removeAll { if case .folder(let open) = $0 { open == folder || VaultPath.isInside(open, folder: folder) } else { false } }
       show("“\(deleted.title)” deleted", icon: "trash", action: "Undo") { [weak self] in
         self?.attempt { try await store.restore(deleted) }
       }

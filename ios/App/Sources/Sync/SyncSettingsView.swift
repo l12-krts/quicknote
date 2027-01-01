@@ -141,6 +141,8 @@ struct SyncSettingsView: View {
   }
 
   private func connect() {
+    // A pasted key can bring a space or a line's end with it.
+    let key = self.key.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !isConnecting, !url.isEmpty, !key.isEmpty else { return }
     focus = nil
     isConnecting = true
@@ -151,7 +153,7 @@ struct SyncSettingsView: View {
         try await sync.connect(url: url, key: key)
         remotes = .found(found)
         url = sync.settings.url
-        key = ""
+        self.key = ""
         isEditing = false
       } catch {
         connectError = error.localizedDescription

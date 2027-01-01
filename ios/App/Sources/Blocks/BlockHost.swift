@@ -12,6 +12,7 @@ final class BlockHost: UIView {
   private(set) var table: TableBlockView?
   /// An open spoiler, a loaded page.
   private var isOpen = false
+  private var stored: String?
   var contentHeight: CGFloat = 0
 
   var isSelected = false {
@@ -47,6 +48,22 @@ final class BlockHost: UIView {
   }
 
   func restyle() { refresh() }
+
+  /// Shows a file or another note as the vault has it now. False when the block
+  /// has nothing to do with either, or nothing changed.
+  func followsStore() -> Bool {
+    guard let block, let controller else { return false }
+    let now: String
+    switch block.kind {
+    case .file(let destination, _, _): now = controller.store.file(destination, from: controller.note)?.path ?? ""
+    case .note(let target): now = controller.store.resolve(target).map { "\($0.title)\n\($0.content.prefix(600))" } ?? ""
+    default: return false
+    }
+    defer { stored = now }
+    guard let stored, stored != now else { return false }
+    refresh()
+    return true
+  }
 
   private func refresh() {
     guard let block, let controller else { return }

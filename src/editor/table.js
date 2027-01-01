@@ -198,15 +198,27 @@ class TableController {
   update(source) {
     if (source === this.source) return;
     this.source = source;
+    const before = this.active && this.table.rows[this.active.r]?.[this.active.c];
     this.table = parseTable(source);
     const active = this.active;
-    const hadFocus = this.input && document.activeElement === this.input;
+    const input = this.input && document.activeElement === this.input ? this.input : null;
+    const caret = input && [input.selectionStart, input.selectionEnd];
     this.render();
-    if (active && hadFocus) {
-      const r = Math.min(active.r, this.table.rows.length - 1);
-      const c = Math.min(active.c, this.table.rows[0].length - 1);
-      this.startEdit(r, c, { caret: 'keep' });
+    if (!active || !input) return;
+    const r = Math.min(active.r, this.table.rows.length - 1);
+    const c = Math.min(active.c, this.table.rows[0].length - 1);
+    const isSame = r === active.r && c === active.c;
+    this.startEdit(r, c);
+    if (!isSame) return;
+    // What's typed and not in the note yet stays, and so does the space before
+    // the next word.
+    const typed = input.value;
+    if (typed.trim() !== before || typed.trim() === this.table.rows[r][c]) {
+      this.input.value = typed;
+      this.sizeTo(this.cellEl(r, c), typed);
+      if (typed.trim() !== this.table.rows[r][c]) this.commitSoon();
     }
+    this.input.setSelectionRange(...caret);
   }
 
   isFormulaInput() {
@@ -255,8 +267,6 @@ class TableController {
     if (this.active && (this.active.r !== r || this.active.c !== c)) this.commit();
     const cell = this.cellEl(r, c);
     if (!cell) return;
-    const previous = this.input;
-    const keepCaret = caret === 'keep' && previous ? [previous.selectionStart, previous.selectionEnd] : null;
     this.tableEl.querySelectorAll('.is-editing').forEach((node) => {
       node.classList.remove('is-editing');
       node.querySelector('.cm-cell-input')?.remove();
@@ -276,8 +286,7 @@ class TableController {
     input.addEventListener('input', () => {
       this.sizeTo(cell, input.value);
       this.showReferences();
-      clearTimeout(this.commitTimer);
-      this.commitTimer = setTimeout(() => this.commit({ keepEditing: true }), 700);
+      this.commitSoon();
     });
     input.addEventListener('blur', () => {
       setTimeout(() => {
@@ -287,8 +296,7 @@ class TableController {
     input.addEventListener('paste', (event) => this.onPaste(event));
     this.sizeTo(cell, raw);
     input.focus({ preventScroll: true });
-    if (keepCaret) input.setSelectionRange(...keepCaret);
-    else if (caret === 'start') input.setSelectionRange(0, 0);
+    if (caret === 'start') input.setSelectionRange(0, 0);
     else if (caret === 'all') input.select();
     else input.setSelectionRange(raw.length, raw.length);
     this.showReferences();
@@ -342,13 +350,19 @@ class TableController {
     this.status.classList.remove('is-visible');
   }
 
+  commitSoon() {
+    clearTimeout(this.commitTimer);
+    this.commitTimer = setTimeout(() => this.commit({ keepEditing: true }), 700);
+  }
+
   // Write the cell being edited into the document.
   commit({ keepEditing = false } = {}) {
     clearTimeout(this.commitTimer);
     if (!this.active || !this.input) return;
     const { r, c } = this.active;
     const value = this.input.value;
-    if (this.table.rows[r]?.[c] === value) return;
+    // A space at its end isn't kept in a table.
+    if (this.table.rows[r]?.[c] === value.trim()) return;
     const rows = this.table.rows.map((row) => [...row]);
     rows[r][c] = value;
     this.write({ ...this.table, rows }, keepEditing);
@@ -437,6 +451,8 @@ class TableController {
   }
 
   onKey(event) {
+    // Keys that pick a character (Japanese, Chinese…) aren't for the table.
+    if (event.isComposing) return;
     const input = event.target;
     const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
     const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;

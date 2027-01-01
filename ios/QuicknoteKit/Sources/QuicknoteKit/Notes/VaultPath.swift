@@ -85,6 +85,11 @@ public enum VaultPath {
     return String(segment)
   }
 
+  /// A folder someone typed, each part safe as a name.
+  public static func safeFolder(_ value: String) -> String {
+    value.split { $0 == "/" || $0 == "\\" }.map { safeSegment(String($0), fallback: "") }.filter { !$0.isEmpty }.joined(separator: "/")
+  }
+
   /// `name` inside `folder`, numbered (` 1`, ` 2`, …) until its key isn't taken.
   public static func unique(folder: String, name: String, taken: Set<String>) -> String {
     let (stem, ext) = splitExtension(name)

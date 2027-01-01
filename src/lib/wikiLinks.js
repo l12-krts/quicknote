@@ -36,20 +36,22 @@ function inRanges(ranges, pos) {
   return ranges.some(([from, to]) => pos >= from && pos < to);
 }
 
-// `Target#Heading|Shown text` → { target, subpath, alias }.
+// `Target#Heading|Shown text` → { ref, target, subpath, alias }. `ref` is all of
+// it before the bar: a title can have a `#` in it, which only the notes tell.
 export function parseLinkInner(inner) {
   const bar = inner.indexOf('|');
   const ref = bar === -1 ? inner : inner.slice(0, bar);
   const alias = bar === -1 ? '' : inner.slice(bar + 1);
   const hash = ref.search(/[#^]/);
   return {
+    ref: ref.trim(),
     target: (hash === -1 ? ref : ref.slice(0, hash)).trim(),
     subpath: hash === -1 ? '' : ref.slice(hash),
     alias: alias.trim()
   };
 }
 
-// Every [[link]] outside code: [{ from, to, target, subpath, alias, embed }].
+// Every [[link]] outside code: [{ from, to, ref, target, subpath, alias, embed }].
 export function extractLinks(text) {
   const source = String(text ?? '');
   if (!source.includes('[[')) return [];
@@ -65,16 +67,19 @@ export function extractLinks(text) {
 
 // `text` with links pointed elsewhere: `mapTarget(target)` returns the new
 // target for a link, or null to leave it (its #heading and |shown text are
-// kept). Unchanged text is returned as the same string.
-export function retargetLinks(text, mapTarget) {
+// kept). `split(ref)` tells the target from the heading, as { target, subpath };
+// without it the target ends at the first `#`. Unchanged text is returned as
+// the same string.
+export function retargetLinks(text, mapTarget, split = null) {
   const source = String(text ?? '');
   let out = '';
   let last = 0;
   for (const link of extractLinks(source)) {
-    const next = link.target ? mapTarget(link.target) : null;
-    if (next == null || next === link.target) continue;
+    const { target, subpath } = split ? split(link.ref) : link;
+    const next = target ? mapTarget(target) : null;
+    if (next == null || next === target) continue;
     out += source.slice(last, link.from);
-    out += `[[${next}${link.subpath}${link.alias ? `|${link.alias}` : ''}]]`;
+    out += `[[${next}${subpath}${link.alias ? `|${link.alias}` : ''}]]`;
     last = link.to;
   }
   return last === 0 ? source : out + source.slice(last);

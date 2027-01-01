@@ -242,7 +242,7 @@ class SyncManager internal constructor(
   suspend fun resolve(conflict: SyncConflict, vault: String, choice: SyncEngine.Choice) {
     val runner = runners[vault] ?: return
     runner.flush()
-    runner.engine.resolve(conflict.key, choice)
+    runner.engine.resolve(conflict.key, choice, conflict.theirs.hash)
     openStore?.let { if (it.id == vault) it.refresh() }
     runner.updateConflicts()
     runner.request()

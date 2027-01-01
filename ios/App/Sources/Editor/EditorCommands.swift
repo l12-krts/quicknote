@@ -230,13 +230,23 @@ extension EditorController {
       }
     guard var edit else { return }
     edit.isNew = isNew
+    editedItem = items.indices.contains(index) ? items[index] : nil
     endEditing()
     state.blockEdit = edit
   }
 
   func save(_ edit: BlockEdit) {
-    guard markdown.blocks.indices.contains(edit.index) else { return }
-    let block = markdown.blocks[edit.index]
+    // A sync may have put lines above it, or taken it away.
+    var index = edit.index
+    if let editedItem {
+      guard let now = self.index(of: editedItem) else {
+        app.show("That block isn’t in the note any more", icon: "exclamationmark.triangle")
+        return
+      }
+      index = now
+    }
+    guard markdown.blocks.indices.contains(index) else { return }
+    let block = markdown.blocks[index]
     let source = markdown[block.range]
     // The fence it has, longer than any in the text.
     func fenced(_ info: String) -> String {
@@ -257,7 +267,7 @@ extension EditorController {
       text = "![\(name)\(edit.width.map { "|\($0)" } ?? "")](\(VaultPath.markdownDestination(edit.body)))"
     default: return
     }
-    replaceBlock(edit.index, with: text)
+    replaceBlock(index, with: text)
   }
 
   func copyBlock(_ item: BlockHost) {

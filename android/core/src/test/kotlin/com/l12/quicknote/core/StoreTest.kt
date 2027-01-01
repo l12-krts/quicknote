@@ -31,6 +31,49 @@ class StoreTest {
   }
 
   @Test
+  fun anEditorBehindTheNoteTakesNothingBack() = scratch.main {
+    val start = "one\ntwo\nthree\n"
+    scratch.write("A.md", start)
+    store.load()
+    val id = store.noteAt("A.md")!!.id
+
+    // A sync added a line; the editor hasn't seen it when the next key comes.
+    store.setContent(id, "one\ntwo\nthree\nfrom the desktop\n")
+    assertEquals("one, typed\ntwo\nthree\nfrom the desktop\n", store.edit(id, start, "one, typed\ntwo\nthree\n"))
+    assertEquals("one, typed\ntwo\nthree\nfrom the desktop\n", store.note(id)?.content)
+    assertEquals(1, store.list.size)
+
+    // In step: just the new text.
+    assertEquals("all new", store.edit(id, store.note(id)!!.content, "all new"))
+
+    // The same words changed twice: both texts stay.
+    store.setContent(id, "all blue")
+    assertEquals("all green", store.edit(id, "all new", "all green"))
+    assertEquals("all green", store.note(id)?.content)
+    assertEquals("all blue", store.noteAt("A (conflict).md")?.content)
+  }
+
+  @Test
+  fun aClosedStoreWritesNothing() = scratch.main {
+    scratch.write("A.md", "text")
+    store.load()
+    val id = store.noteAt("A.md")!!.id
+    store.setContent(id, "unsaved")
+    store.close()
+    scratch.folder.root.deleteRecursively()
+    store.setContent(id, "later")
+    store.flush()
+    delay(700)
+    assertTrue(!scratch.folder.root.exists())
+  }
+
+  @Test
+  fun typedFolders() {
+    assertEquals("Work notes/Daily", VaultPath.safeFolder(" /Work: notes//Daily/ "))
+    assertEquals("", VaultPath.safeFolder("../.."))
+  }
+
+  @Test
   fun draftsBecomeNotes() = scratch.main {
     store.load()
     val draft = store.draft("Ideas")
@@ -74,6 +117,29 @@ class StoreTest {
     delay(1200)
     assertEquals("3", scratch.content("A.md"))
     assertEquals(2, changes)
+  }
+
+  @Test
+  fun linksToTitlesWithAHash() = scratch.main {
+    scratch.write("C.md", "The letter")
+    scratch.write("C# notes.md", "The language")
+    scratch.write("Index.md", "[[C# notes]], [[C# notes#Types|types]], [[C#History]] and [[Gone#x]]")
+    store.load()
+    val letter = store.noteAt("C.md")!!.id
+    val language = store.noteAt("C# notes.md")!!.id
+    val index = store.noteAt("Index.md")!!.id
+    val links = NoteIndexer().index(store.list)
+    assertEquals(setOf(letter, language), links.outgoing[index]?.toSet())
+    assertEquals(mapOf("Gone" to 1), links.missing)
+
+    // The note called "C" moves: links to the other one stay.
+    store.rename(letter, "Letter C")
+    assertEquals("[[C# notes]], [[C# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
+    store.rename(language, "F# notes")
+    assertEquals("[[F# notes]], [[F# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
+    assertEquals(language, store.resolve("F# notes#Types")?.id)
+    store.rename(language, "Languages")
+    assertEquals("[[Languages]], [[Languages#Types|types]], [[Letter C#History]] and [[Gone#x]]", store.note(index)?.content)
   }
 
   @Test

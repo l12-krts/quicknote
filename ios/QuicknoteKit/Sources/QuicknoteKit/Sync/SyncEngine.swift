@@ -155,11 +155,12 @@ public actor SyncEngine {
     }
     let task = Task { try await self.cycles() }
     running = task
-    defer { running = nil }
     return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
   }
 
   private func cycles() async throws -> SyncReport {
+    // In the same step as the last look at `goAgain`: a request that comes later starts anew.
+    defer { running = nil }
     var total = SyncReport()
     repeat {
       goAgain = false
@@ -915,10 +916,12 @@ public actor SyncEngine {
 
   /// Settle a conflict. The chosen text is written here and pushed over the
   /// other device's version by the next sync.
-  public func resolve(_ key: String, _ choice: Choice) async throws {
+  /// With the hash of the other version that was `seen`, a newer one is refused.
+  public func resolve(_ key: String, _ choice: Choice, seen: String? = nil) async throws {
     try await serially {
       try await load()
       guard let conflict = state.conflicts[key] else { return }
+      if let seen, seen != conflict.theirs.hash { throw ResolveError.changed }
       let path = conflict.path
       let theirs = conflict.theirs
       var chosen: String?

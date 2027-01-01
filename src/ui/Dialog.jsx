@@ -48,7 +48,7 @@ function DialogSurface({ dialog, onClose }) {
       event.preventDefault();
       event.stopPropagation();
       finish(dialog.kind === 'prompt' ? null : false);
-    } else if (event.key === 'Enter' && dialog.kind === 'prompt') {
+    } else if (event.key === 'Enter' && dialog.kind === 'prompt' && !event.nativeEvent?.isComposing) {
       event.preventDefault();
       if (value.trim()) finish(value.trim());
     } else if (event.key === 'Tab') {

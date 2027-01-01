@@ -154,8 +154,14 @@ struct AppSyncTests {
     let conflict = try #require(b.status?.conflicts.first)
     #expect(conflict.theirs.deviceName == "A" && conflict.title == "Note")
 
-    try await b.sync.resolve(conflict, in: b.store.id, .theirs)
-    #expect(b.store.note(note.id)?.content == "The meeting is on Tuesday")
+    // A writes on while B looks at the two versions: what B chose by is old.
+    a.store.setContent(note.id, "The meeting is on Wednesday")
+    try await eventually("the newer version shows") { b.status?.conflicts.first.map { $0.theirs.hash != conflict.theirs.hash } == true }
+    await #expect(throws: SyncEngine.ResolveError.changed) { try await b.sync.resolve(conflict, in: b.store.id, .text("The meeting is on Thursday")) }
+    #expect(b.store.note(note.id)?.content == "The meeting is on Friday")
+
+    try await b.sync.resolve(#require(b.status?.conflicts.first), in: b.store.id, .theirs)
+    #expect(b.store.note(note.id)?.content == "The meeting is on Wednesday")
     #expect(b.status?.conflicts.isEmpty == true)
   }
 

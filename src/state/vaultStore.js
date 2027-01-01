@@ -133,10 +133,9 @@ export class VaultStore {
         if (note.scratch) continue;
         const targets = new Set();
         for (const link of linksOf(note)) {
-          if (!link.target) continue;
-          const found = this.resolver(link.target);
+          const found = this.resolver(link.ref);
           if (found && found.id !== note.id) targets.add(found.id);
-          else if (!found) unresolved.set(link.target, (unresolved.get(link.target) || 0) + 1);
+          else if (!found && link.target) unresolved.set(link.target, (unresolved.get(link.target) || 0) + 1);
         }
         outgoing.set(note.id, targets);
         for (const target of targets) {
@@ -400,6 +399,8 @@ export class VaultStore {
       this.folders = folders;
       changed = true;
     }
+    // What shows a file waits to hear of it.
+    if (files.size !== this.files.size || [...files].some((f) => !this.files.has(f))) changed = true;
     this.files = files;
     if (changed) this.emit();
   }
@@ -640,7 +641,7 @@ export class VaultStore {
         if (after(target)?.id === old.id) return null;
         const moved = this.get(old.id);
         return linkTextFor(moved, list) || null;
-      });
+      }, before.split);
       if (content !== note.content) {
         this.notes.set(note.id, { ...this.get(note.id), content });
         this.scheduleSave(note.id, 0);
@@ -715,6 +716,8 @@ export class VaultStore {
 
   // To the vault's .trash. Returns an undo function.
   async deleteNote(id) {
+    // Edits not saved yet go to the trash with it.
+    if (this.get(id) && !this.get(id).scratch) await this.flushNote(id);
     const note = this.get(id);
     if (!note) return null;
     const timer = this.timers.get(id);
@@ -789,7 +792,7 @@ export class VaultStore {
         const old = before(t);
         if (!old || !movedIds.has(old.id) || after(t)?.id === old.id) return null;
         return linkTextFor(this.get(old.id), list) || null;
-      });
+      }, before.split);
       if (content !== note.content) {
         this.notes.set(note.id, { ...this.get(note.id), content });
         this.scheduleSave(note.id, 0);
@@ -806,6 +809,7 @@ export class VaultStore {
 
   // The folder and everything in it to .trash. Returns an undo function.
   async deleteFolder(folder) {
+    for (const note of this.notesIn(folder)) await this.flushNote(note.id);
     const inside = this.notesIn(folder);
     for (const note of inside) {
       const timer = this.timers.get(note.id);

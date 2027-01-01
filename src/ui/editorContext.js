@@ -68,6 +68,15 @@ export function createEditorContext({ store, vaultId, activeId, settings, action
     },
     revealFile: (path) => actions().reveal(path),
     resolveFile,
+    // `found()` once the vault has the file; answers how to stop waiting.
+    whenFile(dest, found) {
+      const stop = store().subscribe(() => {
+        if (!resolveFile(dest)) return;
+        stop();
+        found();
+      });
+      return stop;
+    },
     assetUrl: (path) => backend.assetUrl(store().root, path),
     fileSize: () => 0,
     resolveLink: (target) => store().resolve(target),

@@ -359,7 +359,13 @@ export class EmbedWidget extends WidgetType {
       wrap.classList.add('is-missing');
       wrap.append(this.fileCard(view, name, null, 'Not found in this vault'));
       editOnClick(wrap, view);
-      return blockShell(wrap);
+      const shell = blockShell(wrap);
+      // A sync brings a note's pictures after the note.
+      shell.qnStop = ctx.whenFile?.(this.dest, () => {
+        shell.replaceChildren(...this.toDOM(view).childNodes);
+        view.requestMeasure();
+      });
+      return shell;
     }
 
     const withSrc = (callback) => {
@@ -432,6 +438,10 @@ export class EmbedWidget extends WidgetType {
     }
     card.append(actions);
     return card;
+  }
+
+  destroy(dom) {
+    dom.qnStop?.();
   }
 
   ignoreEvent() {

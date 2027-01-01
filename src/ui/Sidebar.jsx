@@ -83,6 +83,8 @@ function InlineRename({ value, onDone, className = '' }) {
       spellCheck={false}
       onKeyDown={(event) => {
         event.stopPropagation();
+        // The Enter that ends writing a character (Japanese, Chinese…) isn't one.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter') finish(true);
         if (event.key === 'Escape') finish(false);
       }}
@@ -163,6 +165,15 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
     });
   };
 
+  // The field shows in the tree: out of the search, with the folders above open.
+  const startRename = (key) => {
+    const path = key.startsWith('f:') ? key.slice(2) : `${store.get(key.slice(2))?.folder || ''}/x`;
+    setQuery('');
+    reveal(path);
+    setRenaming(key);
+    setFocusKey(key);
+  };
+
   useImperativeHandle(ref, () => ({
     focusSearch(text) {
       if (typeof text === 'string') setQuery(text);
@@ -183,12 +194,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
       setFocusKey(`f:${path}`);
       requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }));
     },
-    rename(key) {
-      setQuery('');
-      if (key.startsWith('f:')) reveal(key.slice(2));
-      setRenaming(key);
-      setFocusKey(key);
-    }
+    rename: startRename
   }));
 
   // Show the open note in the tree.
@@ -223,7 +229,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
     'separator',
     note.scratch
       ? { label: 'Keep as a note', icon: IconScratch, run: () => actions.keepScratch(note.id) }
-      : { label: 'Rename', icon: IconRename, shortcut: 'F2', run: () => setRenaming(`n:${note.id}`) },
+      : { label: 'Rename', icon: IconRename, shortcut: 'F2', run: () => startRename(`n:${note.id}`) },
     !note.scratch && { label: note.pinned ? 'Unpin' : 'Pin', icon: note.pinned ? IconUnpin : IconPin, run: () => actions.pin(note.id, !note.pinned) },
     !note.scratch && { label: 'Duplicate', icon: IconCopy, run: () => actions.duplicate(note.id) },
     !note.scratch && { label: 'Move to…', icon: IconMove, run: () => actions.moveNote(note.id) },
@@ -334,8 +340,8 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
       else actions.open(row.note.id, { focus: key === 'Enter' });
     } else if (key === 'F2' && row) {
       event.preventDefault();
-      if (row.kind === 'folder') setRenaming(row.key);
-      else if (!row.note.scratch) setRenaming(`n:${row.note.id}`);
+      if (row.kind === 'folder') startRename(row.key);
+      else if (!row.note.scratch) startRename(`n:${row.note.id}`);
     } else if ((key === 'Delete' || (key === 'Backspace' && (event.metaKey || event.ctrlKey))) && row) {
       event.preventDefault();
       if (row.kind === 'folder') actions.deleteFolder(row.folder.path);
@@ -383,7 +389,11 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
 
   const dragOver = (event, folder, expandPath = null) => {
     if (!dragItem || !canDrop(folder)) {
-      if (dragItem) event.stopPropagation();
+      if (dragItem) {
+        event.stopPropagation();
+        clearTimeout(hoverTimer.current);
+        setDropTarget(null);
+      }
       return;
     }
     event.preventDefault();
@@ -561,6 +571,7 @@ const Sidebar = memo(forwardRef(function Sidebar(props, ref) {
             setFocusKey(null);
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === 'ArrowDown' || (event.key === 'Enter' && results.length)) {
               event.preventDefault();
               if (event.key === 'Enter' && results[0]) {

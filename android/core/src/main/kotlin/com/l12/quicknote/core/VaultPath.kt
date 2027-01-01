@@ -57,6 +57,9 @@ object VaultPath {
     return if (isReservedOnWindows(stem.trimmed())) stem + "_" + segment.drop(stem.length) else segment
   }
 
+  /** A folder someone typed, each part safe as a name. */
+  fun safeFolder(value: String): String = value.split('/', '\\').map { safeSegment(it, "") }.filter { it.isNotEmpty() }.joinToString("/")
+
   /** `name` inside `folder`, numbered (` 1`, ` 2`, …) until its key isn't taken. */
   fun unique(folder: String, name: String, taken: Set<String>): String {
     val (stem, ext) = splitExtension(name)

@@ -54,10 +54,9 @@ export function useColumns({ columns, ownBar, active, layoutId, dockRef, placeOv
     settleDock();
   };
 
-  // dockview measures a group once per frame. One that gets its size later in
-  // that frame (a new one does, when the app starts) would keep its page at
-  // the old size, 60px high: an empty note. So once the frames after a layout
-  // are through, the pages are put over their groups again.
+  // dockview measures a group once per frame, and a group can move later in
+  // that frame. So once the frames after a layout are through, the pages are
+  // put over their groups again (Dock.jsx follows their sizes).
   const settling = useRef(0);
   const settleDock = () => {
     cancelAnimationFrame(settling.current);

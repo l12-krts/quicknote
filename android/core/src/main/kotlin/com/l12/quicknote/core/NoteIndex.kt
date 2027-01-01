@@ -94,9 +94,11 @@ class NoteIndexer {
         facts.tasks.filter { !it.isDone }.mapTo(open) { NoteIndex.TaskEntry(note.id, it) }
         for (tag in facts.tags) tags.getOrPut(tag.lower()) { tag to mutableSetOf() }.second += note.id
         for (target in facts.links) {
-          val found = resolver.resolve(target)
-          if (found == null) missing.merge(target, 1, Int::plus)
-          else if (found != note.id) {
+          val link = resolver.split(target)
+          val found = link.id
+          if (found == null) {
+            if (link.target.isNotEmpty()) missing.merge(link.target, 1, Int::plus)
+          } else if (found != note.id) {
             outgoing.getOrPut(note.id) { mutableSetOf() } += found
             incoming.getOrPut(found) { mutableSetOf() } += note.id
           }
@@ -109,7 +111,7 @@ class NoteIndexer {
 
   private fun facts(note: Note): Facts {
     facts[note.id]?.let { if (it.content == note.content) return it }
-    return Facts(note.content, WikiLink.all(note.content).map { it.target }.filter { it.isNotEmpty() }, NoteTask.all(note.content), tags(note.content))
+    return Facts(note.content, WikiLink.all(note.content).map { it.reference }, NoteTask.all(note.content), tags(note.content))
       .also { facts[note.id] = it }
   }
 

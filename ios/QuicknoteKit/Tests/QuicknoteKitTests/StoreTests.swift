@@ -45,6 +45,47 @@ final class Scratch {
     #expect(scratch.read("Work/Deep/Other.md") == "No header")
   }
 
+  @Test func anEditorBehindTheNoteTakesNothingBack() async throws {
+    let start = "one\ntwo\nthree\n"
+    scratch.write("A.md", start)
+    await store.load()
+    let id = try #require(store.note(at: "A.md")?.id)
+
+    // A sync added a line; the editor hasn't seen it when the next key comes.
+    store.setContent(id, "one\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.edit(id, from: start, to: "one, typed\ntwo\nthree\n") == "one, typed\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.note(id)?.content == "one, typed\ntwo\nthree\nfrom the desktop\n")
+    #expect(store.list.count == 1)
+
+    // In step: just the new text.
+    let now = try #require(store.note(id)?.content)
+    #expect(store.edit(id, from: now, to: "all new") == "all new")
+
+    // The same words changed twice: both texts stay.
+    store.setContent(id, "all blue")
+    #expect(store.edit(id, from: "all new", to: "all green") == "all green")
+    #expect(store.note(id)?.content == "all green")
+    #expect(store.note(at: "A (conflict).md")?.content == "all blue")
+  }
+
+  @Test func aClosedStoreWritesNothing() async throws {
+    scratch.write("A.md", "text")
+    await store.load()
+    let id = try #require(store.note(at: "A.md")?.id)
+    store.setContent(id, "unsaved")
+    store.close()
+    try FileManager.default.removeItem(at: scratch.url)
+    store.setContent(id, "later")
+    await store.flush()
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(!FileManager.default.fileExists(atPath: scratch.url.path))
+  }
+
+  @Test func typedFolders() {
+    #expect(VaultPath.safeFolder(" /Work: notes//Daily/ ") == "Work notes/Daily")
+    #expect(VaultPath.safeFolder("../..") == "")
+  }
+
   @Test func draftsBecomeNotes() async throws {
     await store.load()
     let draft = store.draft(in: "Ideas")
@@ -87,6 +128,28 @@ final class Scratch {
     try await Task.sleep(for: .milliseconds(900))
     #expect(scratch.content("A.md") == "3")
     #expect(changes == 2)
+  }
+
+  @Test func linksToTitlesWithAHash() async throws {
+    scratch.write("C.md", "The letter")
+    scratch.write("C# notes.md", "The language")
+    scratch.write("Index.md", "[[C# notes]], [[C# notes#Types|types]], [[C#History]] and [[Gone#x]]")
+    await store.load()
+    let letter = try #require(store.note(at: "C.md")).id
+    let language = try #require(store.note(at: "C# notes.md")).id
+    let index = try #require(store.note(at: "Index.md")).id
+    let links = try #require(await NoteIndexer().index(store.list))
+    #expect(links.outgoing[index] == [letter, language])
+    #expect(links.missing == ["Gone": 1])
+
+    // The note called "C" moves: links to the other one stay.
+    try await store.rename(letter, to: "Letter C")
+    #expect(store.note(index)?.content == "[[C# notes]], [[C# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]")
+    try await store.rename(language, to: "F# notes")
+    #expect(store.note(index)?.content == "[[F# notes]], [[F# notes#Types|types]], [[Letter C#History]] and [[Gone#x]]")
+    #expect(store.resolve("F# notes#Types")?.id == language)
+    try await store.rename(language, to: "Languages")
+    #expect(store.note(index)?.content == "[[Languages]], [[Languages#Types|types]], [[Letter C#History]] and [[Gone#x]]")
   }
 
   @Test func renamesFollowLinks() async throws {

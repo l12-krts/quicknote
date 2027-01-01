@@ -55,6 +55,28 @@ export function placeOverlays(api) {
   }
 }
 
+// The visible pages stay over their groups. dockview measures a group once
+// per frame and can do it too early (a new group on a busy computer), which
+// left its page 60px high: an empty note. So whenever a group or a page gets
+// another size, by whoever, the pages are placed again: an observer hears of
+// it after everything else in that frame.
+function keepPlaced(api) {
+  const observer = new ResizeObserver(() => placeOverlays(api));
+  const followed = new WeakSet();
+  const follow = (el) => {
+    if (!el || followed.has(el)) return;
+    followed.add(el);
+    observer.observe(el);
+  };
+  const followAll = () => {
+    for (const group of api.groups) follow(group.element?.querySelector(':scope > .dv-content-container'));
+    for (const panel of api.panels) follow(panel.view?.content?.element?.closest('.dv-render-overlay'));
+  };
+  followAll();
+  api.onDidLayoutChange(followAll);
+  return () => observer.disconnect();
+}
+
 // ---- Panels ---------------------------------------------------------------------
 
 function NotePanel({ params, api }) {
@@ -477,6 +499,8 @@ const theme = {
 export default function Dock({ value, onReady, onDidDrop, onUnhandledDragOver }) {
   // Tabs animate once the layout that came with the dock has settled.
   const settledAt = useRef(Infinity);
+  const stopPlacing = useRef(null);
+  useEffect(() => () => stopPlacing.current?.(), []);
   const animateTabs = useCallback(() => performance.now() > settledAt.current && !reducedMotion(), []);
   return (
     <DockContext.Provider value={value}>
@@ -501,6 +525,8 @@ export default function Dock({ value, onReady, onDidDrop, onUnhandledDragOver })
           onReady={(event) => {
             if (onUnhandledDragOver) event.api.onUnhandledDragOver(onUnhandledDragOver);
             onReady(event.api);
+            stopPlacing.current?.();
+            stopPlacing.current = keepPlaced(event.api);
             settledAt.current = performance.now() + 400;
           }}
           onDidDrop={onDidDrop}

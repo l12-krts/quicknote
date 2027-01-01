@@ -16,7 +16,9 @@ final class EditorController: NSObject {
   private(set) lazy var accessory = AccessoryBar(controller: self)
 
   /// The views of the blocks drawn as one thing, by the block's index.
-  private var items: [BlockHost?] = []
+  private(set) var items: [BlockHost?] = []
+  /// The one open in a sheet.
+  var editedItem: BlockHost?
   private var checks: [Int: CheckButton] = [:]
   private var reveals: [Range<Int>: Reveal] = [:]
   private var link: CADisplayLink?
@@ -24,6 +26,13 @@ final class EditorController: NSObject {
   private var isApplying = false
   private var isSelecting = false
   private var lastSelection = NSRange(location: 0, length: 0)
+  /// The text as this editor and the store last agreed on it, and the title it
+  /// was given to show. What differs from them was written here.
+  private var agreed = ""
+  private var shownTitle = ""
+  /// Where characters were replaced since the text was last read: they may
+  /// read the same as before and still have lost their look.
+  private var edited: Range<Int>?
   private var toggledLine: Int?
   private weak var selectedBlock: BlockHost?
   private let linkTap = UITapGestureRecognizer()
@@ -52,6 +61,7 @@ final class EditorController: NSObject {
     (textView.layoutManager as? EditorLayoutManager)?.controller = self
     textView.delegate = self
     textView.titleField.delegate = self
+    textView.textStorage.delegate = self
     linkTap.addTarget(self, action: #selector(tappedLink))
     linkTap.delegate = self
     textView.addGestureRecognizer(linkTap)
@@ -77,14 +87,23 @@ final class EditorController: NSObject {
       textView.titleField.updatePlaceholder()
       placeTitle()
     }
+    shownTitle = title
     state.title = title
   }
 
   /// The text as the store has it: a sync may have changed it.
   func storeChanged() {
-    guard let note, textView.markedTextRange == nil else { return }
+    refreshItems()
+    guard textView.markedTextRange == nil else { return }
+    write()
+    guard let note else { return }
     showTitle(note)
+    showStored(note)
+  }
+
+  private func showStored(_ note: Note) {
     let shown = currentText
+    agreed = note.content
     guard !identical(shown, note.content) else { return }
     let offset = textView.contentOffset
     var selection = textView.selectedRange
@@ -116,10 +135,23 @@ final class EditorController: NSObject {
 
   private var currentText: String { textView.textStorage.string }
 
-  /// Everything the editor still holds goes to the store.
+  /// What was written here goes to the store. A sync may have changed the note
+  /// since: then both stay. Returns whether the store has something else now.
+  @discardableResult
+  private func write() -> Bool {
+    let text = currentText
+    guard !identical(text, agreed) else { return false }
+    let kept = store.edit(noteID, from: agreed, to: text)
+    agreed = text
+    return !identical(kept, text)
+  }
+
+  /// Everything the editor still holds goes to the store. It may hold nothing,
+  /// and an older text than the store: a note can be open twice, or under
+  /// another one.
   func flush() {
     state.table?.view?.commit()
-    store.setContent(noteID, currentText)
+    write()
     commitTitle()
   }
 
@@ -134,14 +166,18 @@ final class EditorController: NSObject {
   }
 
   private var savingTitle: Task<Void, Never>?
+  private var titlesSaving = 0
 
   func titleSaved() async { await savingTitle?.value }
 
   func commitTitle() {
     let title = (textView.titleField.text ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-    guard let note, !title.isEmpty, title != note.title || store.isUntitled(noteID) else { return }
+    guard let note, !title.isEmpty, title != shownTitle, title != note.title || store.isUntitled(noteID) else { return }
+    shownTitle = title
     let before = savingTitle
+    titlesSaving += 1
     savingTitle = Task {
+      defer { titlesSaving -= 1 }
       await before?.value
       do {
         try await store.rename(noteID, to: title)
@@ -166,16 +202,26 @@ final class EditorController: NSObject {
     textView.typingAttributes = styler.plain
     markdown = MarkdownText(units: units())
     items = markdown.blocks.map { _ in nil }
+    edited = nil
+    agreed = text
   }
 
   /// Read the text again and restyle the lines that aren't what they were.
   private func textChanged(isTyping: Bool, isFromStore: Bool = false) {
     let old = markdown
     markdown = MarkdownText(units: units())
-    guard isReady else { return }
+    let replaced = edited
+    edited = nil
+    guard isReady else {
+      // The first layout makes the blocks' views.
+      items = markdown.blocks.map { _ in nil }
+      if !isFromStore { write() }
+      return
+    }
     let (head, tail) = Self.same(old.units, markdown.units)
     deselectBlock()
     var dirty = dirtyLines(old, head: head, tail: tail)
+    if let replaced { dirty.insert(integersIn: markdown.lineIndex(at: replaced.lowerBound)...markdown.lineIndex(at: replaced.upperBound)) }
     // Marks that were out may be on a line the edit didn't touch.
     for mark in reveals.keys {
       let index = old.lineIndex(at: mark.lowerBound)
@@ -186,10 +232,12 @@ final class EditorController: NSObject {
     dirty.formUnion(setReveals(animated: false))
     restyle(dirty)
     updateTyping()
-    if !isFromStore { store.setContent(noteID, currentText) }
+    let isOther = !isFromStore && write()
     updateState()
     textView.setNeedsLayout()
     if isTyping { updateTrigger() }
+    // Not in the middle of this change.
+    if isOther { Task { storeChanged() } }
   }
 
   /// How much two texts have in common at the start and at the end.
@@ -424,6 +472,12 @@ final class EditorController: NSObject {
   }
 
   func index(of item: BlockHost) -> Int? { items.firstIndex { $0 === item } }
+
+  /// A file a block shows came in, or the note it shows was changed.
+  private func refreshItems() {
+    guard isReady else { return }
+    for item in items { if let item, item.followsStore() { sizeChanged(item, isAnimated: false) } }
+  }
 
   /// A picture came in, a spoiler opened: more or less room.
   func sizeChanged(_ item: BlockHost, isAnimated: Bool = true) {
@@ -759,6 +813,22 @@ final class EditorController: NSObject {
 
 // MARK: - The text view's events
 
+extension EditorController: NSTextStorageDelegate {
+  nonisolated func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorage.EditActions, range: NSRange, changeInLength change: Int) {
+    guard mask.contains(.editedCharacters) else { return }
+    MainActor.assumeIsolated { replaced(range.location..<NSMaxRange(range), growing: change) }
+  }
+
+  private func replaced(_ range: Range<Int>, growing change: Int) {
+    guard let before = edited else {
+      edited = range
+      return
+    }
+    func moved(_ at: Int) -> Int { at >= range.upperBound - change ? at + change : min(at, range.upperBound) }
+    edited = min(range.lowerBound, moved(before.lowerBound))..<max(range.upperBound, moved(before.upperBound))
+  }
+}
+
 extension EditorController: UITextViewDelegate, UIGestureRecognizerDelegate {
   func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
 
@@ -777,11 +847,15 @@ extension EditorController: UITextViewDelegate, UIGestureRecognizerDelegate {
     if textView === self.textView {
       state.isEditing = false
       state.trigger = nil
+      // The end of what an input method was composing.
+      if textView.markedTextRange == nil, !identical(currentText, agreed) { textChanged(isTyping: false) }
       deselectBlock()
       restyle(setReveals(animated: true))
     } else {
       state.isEditingTitle = false
       commitTitle()
+      // Left as it was, or empty: the note may have another title by now.
+      if titlesSaving == 0, let note { showTitle(note) }
     }
   }
 

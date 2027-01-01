@@ -21,16 +21,19 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -51,6 +54,8 @@ import com.l12.quicknote.note.NoteScreen
 import com.l12.quicknote.shared.LocalMenus
 import com.l12.quicknote.shared.MenuLayer
 import com.l12.quicknote.shared.Menus
+import com.l12.quicknote.shared.barHeight
+import com.l12.quicknote.shared.statusBar
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
@@ -223,6 +228,12 @@ private fun Layer(entry: Entry?, over: Entry?, content: @Composable BoxScope.() 
       shadowElevation = 12.dp.toPx()
     }
   }
+  // A screen that's on its way, or under one that's coming, takes no touches:
+  // they are meant for what was there before. Only the way back stays open.
+  val covering by rememberUpdatedState(over)
+  fun takesTouches(): Boolean =
+    covering.let { it == null || it.isLeaving } && (entry == null || !entry.isLeaving && !(entry.shown.isRunning && entry.shown.value < 0.95f))
+  val back = with(LocalDensity.current) { Offset(76.dp.toPx(), (statusBar + barHeight).toPx()) }
   Box(
     Modifier.fillMaxSize()
       .graphicsLayer {
@@ -238,6 +249,13 @@ private fun Layer(entry: Entry?, over: Entry?, content: @Composable BoxScope.() 
         if (by > 0 && !isStill) drawRect(Color.Black.copy(alpha = (if (look.isDark) 0.45f else 0.16f) * by))
       }
       .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier)
+      .pointerInput(back) {
+        awaitPointerEventScope {
+          while (true) for (change in awaitPointerEvent(PointerEventPass.Initial).changes) {
+            if (!takesTouches() && (entry == null || change.position.x > back.x || change.position.y > back.y)) change.consume()
+          }
+        }
+      }
       .then(if (entry == null) Modifier else Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }),
   ) { CompositionLocalProvider(LocalIsFront provides (over == null || over.isLeaving), LocalEntry provides entry) { content() } }
 }

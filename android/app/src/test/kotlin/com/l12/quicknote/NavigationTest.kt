@@ -56,6 +56,39 @@ class NavigationTest {
     tag("settings").assertIsDisplayed()
   }
 
+  /** Taps that come faster than the screens move open one note, and leave none half open. */
+  @Test
+  fun fastTaps() {
+    rule.compose.mainClock.autoAdvance = false
+    fun touch(x: Float, y: Float) = rule.scenario.onActivity { activity ->
+      val view = activity.window.decorView
+      val now = android.os.SystemClock.uptimeMillis()
+      for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+        val event = android.view.MotionEvent.obtain(now, now, action, x, y, 0)
+        view.dispatchTouchEvent(event)
+        event.recycle()
+      }
+    }
+    val button = tag("NEW_NOTE").fetchSemanticsNode().boundsInRoot.center
+    for (gap in listOf(32L, 64L, 96L, 160L)) {
+      repeat(2) {
+        touch(button.x, button.y)
+        rule.frames(gap)
+      }
+      assertTrue("After $gap ms: ${app.path}", app.path.count { it is Route.Note } <= 1)
+      rule.frames(2000)
+      rule.scenario.onActivity { app.path = emptyList() }
+      rule.frames(gap)
+      touch(button.x, button.y)
+      rule.frames(2000)
+      rule.scenario.onActivity { app.path = emptyList() }
+      rule.frames(2000)
+      tag("settings").assertIsDisplayed()
+      tag("back").assertDoesNotExist()
+    }
+    rule.compose.mainClock.autoAdvance = true
+  }
+
   @Test
   fun aNewNote() {
     tag("NEW_NOTE").tap()

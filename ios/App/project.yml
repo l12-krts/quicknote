@@ -87,6 +87,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: UITests/Support/FastTaps.h
         # XCTestCase isn't on the main actor; the tests say so themselves.
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 

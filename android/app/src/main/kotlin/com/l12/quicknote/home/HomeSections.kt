@@ -198,6 +198,9 @@ fun TaskRow(entry: NoteIndex.TaskEntry, place: RowPlace, modifier: Modifier, sho
             // The tick is seen before the row goes.
             delay(450)
             app.setTask(entry, isDone = true)
+            // Still here: the note says something else by now.
+            delay(2000)
+            isDone = false
           }
         }.size(24.dp),
       ) {

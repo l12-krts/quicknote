@@ -6,16 +6,22 @@ class WikiLink private constructor(
   val range: Range,
   inner: String,
 ) {
+  /**
+   * All of it before the bar: a title can have a `#` in it, which only the
+   * notes tell (`LinkResolver.split`).
+   */
+  val reference: String
   val target: String
   /** `#Heading` or `^block`, with its mark. */
   val place: String
   val alias: String
 
   init {
-    val reference = inner.substringBefore('|')
-    val mark = reference.indexOfFirst { it == '#' || it == '^' }.let { if (it < 0) reference.length else it }
-    target = reference.substring(0, mark).trimmed()
-    place = reference.substring(mark)
+    val whole = inner.substringBefore('|')
+    val mark = whole.indexOfFirst { it == '#' || it == '^' }.let { if (it < 0) whole.length else it }
+    reference = whole.trimmed()
+    target = whole.substring(0, mark).trimmed()
+    place = whole.substring(mark)
     alias = inner.substringAfter('|', "").trimmed()
   }
 
@@ -47,17 +53,20 @@ class WikiLink private constructor(
 
     /**
      * `text` with links pointed elsewhere. `target` gives the new target for a
-     * link, or null to leave it; its heading and shown text are kept.
+     * link, or null to leave it; its heading and shown text are kept. `resolver`
+     * tells the target from the heading; without it the target ends at the first `#`.
      */
-    fun retarget(text: String, target: (String) -> String?): String {
+    fun retarget(text: String, resolver: LinkResolver? = null, target: (String) -> String?): String {
       val out = StringBuilder()
       var copied = 0
       for (link in all(text)) {
-        if (link.target.isEmpty()) continue
-        val next = target(link.target) ?: continue
-        if (next == link.target) continue
+        val known = resolver?.split(link.reference)
+        val name = known?.target ?: link.target
+        if (name.isEmpty()) continue
+        val next = target(name) ?: continue
+        if (next == name) continue
         out.append(text, copied, link.range.from)
-        out.append("[[").append(next).append(link.place).append(if (link.alias.isEmpty()) "" else "|" + link.alias).append("]]")
+        out.append("[[").append(next).append(known?.place ?: link.place).append(if (link.alias.isEmpty()) "" else "|" + link.alias).append("]]")
         copied = link.range.to
       }
       return if (copied == 0) text else out.append(text, copied, text.length).toString()
@@ -139,23 +148,31 @@ class LinkResolver(notes: Iterable<Note>) {
   }
 
   /** The id of the note. A full path wins over a bare title. */
-  fun resolve(target: String): String? {
-    for (candidate in listOf(target, withoutPlace(target))) {
-      val key = key(candidate)
-      if (key.isEmpty()) continue
-      (byPath[key] ?: byTitle[key])?.let { return it }
+  fun resolve(target: String): String? = split(target).id
+
+  internal class Split(val id: String?, val target: String, val place: String)
+
+  /**
+   * The note, and where in the reference its name ends. The longest name that
+   * is a note's wins, so a title with a `#` in it matches, with or without a
+   * heading after it.
+   */
+  internal fun split(reference: String): Split {
+    var end = reference.length
+    while (end > 0) {
+      val key = key(reference.substring(0, end))
+      if (key.isNotEmpty()) (byPath[key] ?: byTitle[key])?.let { return Split(it, reference.substring(0, end).trimmed(), reference.substring(end)) }
+      end = reference.substring(0, end).indexOfLast { it == '#' || it == '^' }
     }
-    return null
+    val target = withoutPlace(reference)
+    return Split(null, target.trimmed(), reference.substring(target.length))
   }
 
   companion object {
     /** `folder/title`, however it's spelled: `\` as `/`, parts trimmed, lowercase. */
     fun key(value: String): String = value.split('/', '\\').map { it.trimmed() }.filter { it.isNotEmpty() }.joinToString("/").lower()
 
-    /**
-     * `Title#Heading` names a place in a note. Tried after the whole target, so
-     * a title with a `#` in it still matches.
-     */
+    /** `Title#Heading` names a place in a note. */
     internal fun withoutPlace(target: String): String = target.takeWhile { it != '#' && it != '^' }
   }
 }

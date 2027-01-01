@@ -17,8 +17,7 @@ function linkKey(value) {
 }
 
 // `Title#Heading` / `Title^block` name a place inside a note: the note is the
-// part before. Tried after the whole target, so a title with a `#` in it still
-// matches.
+// part before.
 function withoutSubpath(target) {
   return String(target || '').split(/[#^]/)[0];
 }
@@ -31,6 +30,10 @@ function notePath(note) {
 // A lookup of `notes` by link target, built once per notes list: target -> the
 // note, or null. A full `folder/title` (or the note file's path) wins over a
 // bare title; among notes sharing a title, the first in `notes`.
+//
+// Its `split(ref)` also tells where in the reference the note's name ends:
+// { note, target, subpath }. The longest name that is a note's wins, so a title
+// with a `#` in it matches, with or without a heading after it.
 export function createLinkResolver(notes) {
   const byPath = new Map();
   const byTitle = new Map();
@@ -44,15 +47,19 @@ export function createLinkResolver(notes) {
     add(byTitle, linkKey(note.title));
   });
 
-  return (target) => {
-    for (const candidate of new Set([target, withoutSubpath(target)])) {
-      const key = linkKey(candidate);
-      if (!key) continue;
-      const found = byPath.get(key) || byTitle.get(key);
-      if (found) return found;
+  const split = (value) => {
+    const ref = String(value || '');
+    for (let end = ref.length; end > 0; end = Math.max(ref.lastIndexOf('#', end - 1), ref.lastIndexOf('^', end - 1))) {
+      const key = linkKey(ref.slice(0, end));
+      const note = key && (byPath.get(key) || byTitle.get(key));
+      if (note) return { note, target: ref.slice(0, end).trim(), subpath: ref.slice(end) };
     }
-    return null;
+    const target = withoutSubpath(ref);
+    return { note: null, target: target.trim(), subpath: ref.slice(target.length) };
   };
+  const resolve = (target) => split(target).note;
+  resolve.split = split;
+  return resolve;
 }
 
 export function findLinkedNote(notes, target) {

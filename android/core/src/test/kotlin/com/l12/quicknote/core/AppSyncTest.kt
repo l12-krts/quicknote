@@ -140,8 +140,14 @@ class AppSyncTest {
     val conflict = b.status!!.conflicts.first()
     assertEquals("A" to "Note", conflict.theirs.deviceName to conflict.title)
 
-    b.sync.resolve(conflict, b.vault.id, SyncEngine.Choice.Theirs)
-    assertEquals("The meeting is on Tuesday", b.store.note(note.id)?.content)
+    // A writes on while B looks at the two versions: what B chose by is old.
+    a.store.setContent(note.id, "The meeting is on Wednesday")
+    eventually("the newer version shows") { b.status?.conflicts?.firstOrNull()?.let { it.theirs.hash != conflict.theirs.hash } == true }
+    assertTrue(runCatching { b.sync.resolve(conflict, b.vault.id, SyncEngine.Choice.Text("The meeting is on Thursday")) }.isFailure)
+    assertEquals("The meeting is on Friday", b.store.note(note.id)?.content)
+
+    b.sync.resolve(b.status!!.conflicts.first(), b.vault.id, SyncEngine.Choice.Theirs)
+    assertEquals("The meeting is on Wednesday", b.store.note(note.id)?.content)
     assertEquals(emptyList<Any>(), b.status?.conflicts)
   }
 

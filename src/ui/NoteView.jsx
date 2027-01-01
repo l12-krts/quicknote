@@ -12,9 +12,14 @@ import { IconChevronRight, IconScratch } from './icons.js';
 function TitleField({ note, onRename, onFocusEditor, titleRef }) {
   const [value, setValue] = useState(note.title);
   const editing = useRef(false);
+  // The title the field was given: only another one was written here. The note
+  // may get a new one from elsewhere while the caret is in the field.
+  const given = useRef(note.title);
 
   useEffect(() => {
-    if (!editing.current) setValue(note.title);
+    if (editing.current) return;
+    given.current = note.title;
+    setValue(note.title);
   }, [note.title, note.id]);
 
   useLayoutEffect(() => {
@@ -29,15 +34,30 @@ function TitleField({ note, onRename, onFocusEditor, titleRef }) {
     editing.current = false;
     const clean = value.replace(/\s+/g, ' ').trim();
     if (inFlight.current === clean) return;
-    if (!clean || clean === note.title) {
+    if (!clean || clean === note.title || clean === given.current) {
+      given.current = note.title;
       setValue(note.title);
       return;
     }
+    given.current = clean;
     inFlight.current = clean;
     const ok = await onRename(clean);
     inFlight.current = null;
-    if (!ok) setValue(note.title);
+    if (!ok) {
+      given.current = note.title;
+      setValue(note.title);
+    }
   };
+
+  // Another note opens while the caret is still here (by a shortcut): the
+  // field goes without being left.
+  const latest = useRef(null);
+  latest.current = { value, note, onRename };
+  useEffect(() => () => {
+    const { value: written, note: left, onRename: rename } = latest.current;
+    const clean = written.replace(/\s+/g, ' ').trim();
+    if (editing.current && clean && clean !== given.current && clean !== left.title) rename(clean);
+  }, []);
 
   return (
     <textarea
@@ -55,6 +75,8 @@ function TitleField({ note, onRename, onFocusEditor, titleRef }) {
       onBlur={commit}
       onKeyDown={(event) => {
         const el = event.currentTarget;
+        // Keys that pick a character (Japanese, Chinese…) aren't for the title.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter') {
           event.preventDefault();
           commit();
@@ -63,6 +85,7 @@ function TitleField({ note, onRename, onFocusEditor, titleRef }) {
           event.preventDefault();
           event.stopPropagation();
           editing.current = false;
+          given.current = note.title;
           setValue(note.title);
           requestAnimationFrame(() => onFocusEditor());
         } else if ((event.key === 'ArrowDown' && el.selectionStart === el.value.length) || (event.key === 'ArrowRight' && el.selectionStart === el.value.length && el.selectionEnd === el.value.length)) {
@@ -77,7 +100,7 @@ function TitleField({ note, onRename, onFocusEditor, titleRef }) {
 
 function backlinkContext(source, target) {
   for (const link of extractLinks(source.content)) {
-    if (!link.target || !target(link.target)) continue;
+    if (!target(link.ref)) continue;
     const start = source.content.lastIndexOf('\n', link.from - 1) + 1;
     let end = source.content.indexOf('\n', link.to);
     if (end === -1) end = source.content.length;

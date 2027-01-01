@@ -213,7 +213,7 @@ class GraphMap {
     var dy = 0f
   }
 
-  class Edge(val a: Int, val b: Int)
+  data class Edge(val a: Int, val b: Int)
 
   var nodes: List<Node> = emptyList()
     private set
@@ -240,15 +240,17 @@ class GraphMap {
         val a = index[from] ?: continue
         val b = index[target] ?: continue
         if (a == b || !seen.add(minOf(a, b) to maxOf(a, b))) continue
-        add(Edge(a, b))
+        add(Edge(minOf(a, b), maxOf(a, b)))
         made[a].links++
         made[b].links++
       }
     }
-    if (made.map { it.id } == nodes.map { it.id } && joined.size == edges.size) {
+    if (made.map { it.id } == nodes.map { it.id } && joined.toSet() == edges.toSet()) {
       made.forEachIndexed { number, node -> nodes[number].title = node.title }
       return
     }
+    // The numbers mean other notes now.
+    held = null
     nodes = made
     edges = joined
     heat = maxOf(heat, if (before.isEmpty()) 1f else 0.4f)

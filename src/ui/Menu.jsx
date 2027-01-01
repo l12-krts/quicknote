@@ -39,7 +39,7 @@ export function closeMenu() {
 function MenuSurface({ menu, onClose }) {
   const ref = useRef(null);
   const [position, setPosition] = useState(null);
-  const actionable = menu.items.map((item, index) => (item && item !== 'separator' && !item.disabled ? index : -1)).filter((i) => i >= 0);
+  const actionable = menu.items.map((item, index) => (item && item !== 'separator' && !item.heading && !item.disabled ? index : -1)).filter((i) => i >= 0);
   const [active, setActive] = useState(menu.options.keyboard ? actionable[0] ?? -1 : -1);
   const restoreFocus = useRef(document.activeElement);
 

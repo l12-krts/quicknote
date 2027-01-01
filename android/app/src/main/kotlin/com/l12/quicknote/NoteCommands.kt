@@ -58,10 +58,12 @@ fun AppModel.newNote(source: String? = null) {
   go(Route.Note(note.id, source, isNew = true))
 }
 
-fun AppModel.dailyNote(day: LocalDate = LocalDate.now()): Note? =
-  version.let { store?.noteAt(VaultPath.note(preferences.dailyFolder, day.toString())) }
+private val AppModel.dailyFolder: String get() = VaultPath.safeFolder(preferences.dailyFolder)
 
-private fun AppModel.makeDailyNote(day: LocalDate = LocalDate.now()): Note? = dailyNote(day) ?: store?.create(preferences.dailyFolder, day.toString())
+fun AppModel.dailyNote(day: LocalDate = LocalDate.now()): Note? =
+  version.let { store?.noteAt(VaultPath.note(dailyFolder, day.toString())) }
+
+private fun AppModel.makeDailyNote(day: LocalDate = LocalDate.now()): Note? = dailyNote(day) ?: store?.create(dailyFolder, day.toString())
 
 fun AppModel.openDailyNote(day: LocalDate = LocalDate.now(), source: String? = null) {
   makeDailyNote(day)?.let { open(it.id, source) }
@@ -89,6 +91,7 @@ fun AppModel.deleteFolder(folder: String) {
   val store = store ?: return
   attempt {
     val deleted = store.deleteFolder(folder)
+    path = path.filterNot { it is Route.Folder && (it.path == folder || VaultPath.isInside(it.path, folder)) }
     show("“${deleted.title}” deleted", R.drawable.ic_delete, "Undo") { attempt { store.restore(deleted) } }
   }
 }

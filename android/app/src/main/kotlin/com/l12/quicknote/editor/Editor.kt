@@ -61,6 +61,14 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
   private var lastSelection = Range.at(0)
   private var selectedBlock: BlockHost? = null
   private val undoing = UndoStack()
+  /** The one open in a sheet. */
+  var editedItem: BlockHost? = null
+  /**
+   * The text as this editor and the store last agreed on it, and the title it
+   * was given to show. What differs from them was written here.
+   */
+  private var agreed = ""
+  private var shownTitle = ""
 
   /** What changed since the text was last read, and how it was before that. */
   private var touched: Range? = null
@@ -118,15 +126,19 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
     if (state.isEditingTitle) return
     val shown = note?.let { if (store.isUntitled(it.id)) "" else it.title } ?: ""
     if (title.text.toString() != shown) title.setText(shown)
+    shownTitle = shown
     state.title = shown
   }
 
   /** The text as the store has it: a sync may have changed it. */
   fun storeChanged() {
+    if (isChanging) return
+    write()
     val note = note ?: return
     showTitle()
     val shown = markdown.text
-    if (shown == note.content || isChanging) return
+    agreed = note.content
+    if (shown == note.content) return
     var caret = selection
     val edits = textEdits(shown, note.content)
     finishComposing()
@@ -153,10 +165,25 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
     }
   }
 
-  /** Everything the editor still holds goes to the store. */
+  /**
+   * What was written here goes to the store. A sync may have changed the note
+   * since: then both stay.
+   */
+  private fun write() {
+    val text = markdown.text
+    if (text == agreed) return
+    store.edit(noteID, agreed, text)
+    agreed = text
+  }
+
+  /**
+   * Everything the editor still holds goes to the store. It may hold nothing,
+   * and an older text than the store: a note can be open twice, or under
+   * another one.
+   */
   override fun flush() {
     state.table?.commit()
-    store.setContent(noteID, markdown.text)
+    write()
     commitTitle()
   }
 
@@ -191,7 +218,10 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
 
   fun titleFocusChanged(isFocused: Boolean) {
     state.isEditingTitle = isFocused
-    if (!isFocused) commitTitle()
+    if (isFocused) return
+    commitTitle()
+    // Nothing of its own: the title may be another by now.
+    if (title.text.toString().trim().let { it.isEmpty() || it == shownTitle } && savingTitle?.isActive != true) showTitle()
   }
 
   private var savingTitle: Job? = null
@@ -200,7 +230,8 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
   fun commitTitle() {
     val new = title.text.toString().trim()
     val note = note ?: return
-    if (new.isEmpty() || new == note.title && !store.isUntitled(noteID)) return
+    if (new.isEmpty() || new == shownTitle || new == note.title && !store.isUntitled(noteID)) return
+    shownTitle = new
     val before = savingTitle
     savingTitle = app.scope.launch {
       before?.join()
@@ -223,6 +254,7 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
     isApplying = false
     touched = null
     markdown = MarkdownText(content)
+    agreed = content
     items = markdown.blocks.indices.map { if (isWidget(markdown.blocks[it])) makeItem(it) else null }
   }
 
@@ -355,7 +387,7 @@ class Editor(val context: Context, val app: AppModel, val store: VaultStore, val
     dirty += updateItems(old, head, tail)
     dirty += setReveals(isAnimated = false)
     restyle(dirty)
-    if (!isFromStore) store.setContent(noteID, now)
+    if (!isFromStore) write()
     updateState()
     page.requestLayout()
   }

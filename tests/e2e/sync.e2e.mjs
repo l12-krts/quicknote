@@ -191,6 +191,10 @@ test('two devices set up sync in the interface and stay in step, offline include
     .replace(/<<<<<<< This device\n([^\n]*)\n=======\n([^\n]*)\n>>>>>>> Other device\n/, (_, mine, theirs) => `${mine}\n${theirs}\n`);
   assert.doesNotMatch(resolved, /<<<<<<<|>>>>>>>/);
   await a.page.getByLabel('Merged text').fill(resolved);
+  // B writes on meanwhile: that joins what's written in the merge.
+  await typeAtEnd(b.page, '\n- B wrote on');
+  await a.page.waitForFunction(() => /B wrote on/.test(document.querySelector('.resolver-textarea')?.value), null, { timeout: SETTLE });
+  assert.match(await a.page.getByLabel('Merged text').inputValue(), /A says left\nB says right\n[^]*B wrote on/);
   await a.page.getByRole('button', { name: 'Save merged' }).click();
   await a.page.locator('.resolver').waitFor({ state: 'detached', timeout: SETTLE });
   await openNote(a.page, 'Ideas');
@@ -198,6 +202,8 @@ test('two devices set up sync in the interface and stay in step, offline include
   await waitForText(a.page, 'B says right');
   await waitForText(b.page, 'A says left');
   await waitForText(b.page, 'B says right');
+  await waitForText(a.page, 'B wrote on');
+  await waitForText(b.page, 'B wrote on');
   const final = await sameFile(a.page, b.page, 'Ideas.md');
   assert.match(final, /A says left/);
   assert.match(final, /B says right/);
