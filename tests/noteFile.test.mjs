@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   destinationValue, encodeNoteFile, joinPath, markdownDestination, noteLocation, notePathFor,
-  noteTimestamp, parseNoteFile, safePathSegment, uniqueName, pathKey
+  noteTimestamp, parseNoteFile, safePathSegment, uniqueName, pathKey, attachmentName
 } from '../src/lib/noteFile.js';
+import { isExcluded, pathProblem } from '../src/lib/sync/paths.js';
 
 test('header round-trips and keeps only what a path cannot say', () => {
   const text = encodeNoteFile({ id: 'n-1', title: 'ignored', createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-02T00:00:00.000Z', pinned: true }, '# Hi\nthere');
@@ -55,6 +56,21 @@ test('safePathSegment keeps names valid on every OS', () => {
   assert.equal(safePathSegment('..hidden'), 'hidden');
   assert.equal(safePathSegment(''), 'Untitled');
   assert.equal(safePathSegment('a<b>c?'), 'abc');
+});
+
+test('attachments get names that sync, with their extension whole', () => {
+  for (const name of ['pic.PNG', 'My file #1 (2).pdf', 'archive.tar.gz', 'no extension']) assert.equal(attachmentName(name), name);
+  assert.equal(attachmentName('con.png'), 'con_.png');
+  assert.equal(attachmentName('~$Report.docx'), '_~$Report.docx');
+  assert.equal(attachmentName('Thumbs.db'), '_Thumbs.db');
+  assert.equal(attachmentName(''), 'attachment');
+  assert.equal(attachmentName(`${'x'.repeat(200)}.pdf`), `${'x'.repeat(116)}.pdf`);
+  const odd = ['日'.repeat(119) + '.png', '🎉'.repeat(200) + '.jpeg', 'a\u0085b.png', '.hidden.png', '.png', '???.png', 'a.qn-tmp', 'node_modules', 'desktop.ini', 'a. .png', 'x '.repeat(100), 'nul', '...'];
+  for (const name of odd) {
+    const path = uniqueName('attachments', attachmentName(name), new Set([pathKey(`attachments/${attachmentName(name)}`)]));
+    assert.equal(pathProblem(path), null, name);
+    assert.equal(isExcluded(`attachments/${attachmentName(name)}`), false, name);
+  }
 });
 
 test('uniqueName numbers taken names case-insensitively', () => {

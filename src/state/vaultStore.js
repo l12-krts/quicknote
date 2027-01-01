@@ -6,6 +6,7 @@
 import { backend } from '../lib/backend.js';
 import {
   ATTACHMENTS_DIR,
+  attachmentName,
   baseName,
   encodeNoteFile,
   isNotePath,
@@ -836,8 +837,7 @@ export class VaultStore {
   // Save bytes as an attachment (attachments/<name>, numbered if taken).
   // Returns its vault path.
   async saveAttachment(name, bytes) {
-    const fileName = safePathSegment(name || 'attachment', 'attachment');
-    const path = await backend.writeBytes(this.vault.id, joinPath(ATTACHMENTS_DIR, fileName), bytes);
+    const path = await backend.writeBytes(this.vault.id, joinPath(ATTACHMENTS_DIR, attachmentName(name)), bytes);
     this.files.add(path);
     this.addFolderChain(ATTACHMENTS_DIR);
     this.touched();

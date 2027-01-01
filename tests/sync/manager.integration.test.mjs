@@ -11,6 +11,13 @@ import { KEY, lines, note, startServer } from './harness.mjs';
 let server;
 let count = 0;
 const cleanups = [];
+// What the in-memory backend reads files with, which Node doesn't have.
+globalThis.FileReader ??= class {
+  async readAsDataURL(blob) {
+    this.result = `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`;
+    this.onload?.();
+  }
+};
 // Well under the 25 s a long-poll waits: what's slower missed its cue.
 const SOON = 6000;
 
@@ -56,7 +63,7 @@ async function pair(files = {}, target = server) {
   return { manager, a, b };
 }
 
-test('saves, renames, deletes and attachments all reach the other device by themselves', async () => {
+test('saves, renames and deletes all reach the other device by themselves', async () => {
   const { a, b } = await pair({ 'One.md': note('n-1', 'one\n'), 'Two.md': note('n-2', 'two\n') });
   a.store.updateContent('n-1', 'one, edited\n');
   await until(() => b.store.get('n-1')?.content === 'one, edited\n', 'the edit');
@@ -73,6 +80,20 @@ test('saves, renames, deletes and attachments all reach the other device by them
   await a.store.refresh();
   a.store.touched();
   await until(() => b.store.get('n-1')?.content === 'from outside\n', 'the outside edit');
+});
+
+test('an attached file reaches the other device, whatever its name', async () => {
+  const { a, b, manager } = await pair({ 'A.md': note('n-a', 'text\n') });
+  const bytes = crypto.getRandomValues(new Uint8Array(50000));
+  const paths = [];
+  for (const name of ['pic.png', '~$Report.docx', 'Thumbs.db', `${'日'.repeat(119)}.png`, 'a\u0085b.pdf']) paths.push(await a.store.saveAttachment(name, bytes));
+  a.store.updateContent('n-a', paths.map((path) => `![](<${path}>)`).join('\n'));
+  await until(() => b.store.get('n-a').content === a.store.get('n-a').content, 'the links');
+  for (const path of paths) {
+    await until(() => b.store.files.has(path), path);
+    assert.deepEqual(new Uint8Array(await backend.syncReadFile(b.id, path)), bytes, path);
+  }
+  assert.equal(manager.status(a.id).state, 'synced');
 });
 
 test('a change arrives in a note that is being typed in', async () => {

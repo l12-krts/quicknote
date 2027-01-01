@@ -86,6 +86,20 @@ val String.withUnixLineBreaks: String
 internal fun String.prefixCodePoints(count: Int): String =
   if (codePointCount(0, length) <= count) this else substring(0, offsetByCodePoints(0, count))
 
+/** Of at most [count] code points that take at most [maxBytes] as UTF-8. */
+internal fun String.prefixCodePoints(count: Int, maxBytes: Int): String {
+  var end = 0
+  var bytes = 0
+  for (n in 0 until count) {
+    if (end == length) break
+    val code = codePointAt(end)
+    bytes += if (code < 0x80) 1 else if (code < 0x800) 2 else if (code < 0x10000) 3 else 4
+    if (bytes > maxBytes) break
+    end += Character.charCount(code)
+  }
+  return substring(0, end)
+}
+
 /** Bytes as text when they are valid UTF-8. */
 fun decodeUTF8(data: ByteArray): String? =
   try {

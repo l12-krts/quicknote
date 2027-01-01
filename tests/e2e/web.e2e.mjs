@@ -226,3 +226,50 @@ test('on a phone notes are found, ticked, moved, deleted and brought back', asyn
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   assert.deepEqual(errors, []);
 });
+
+test('a file attached to a note gets there when the note is left meanwhile', async (t) => {
+  const { server, desktop, phone, errors } = await start(t);
+  // An upload that takes until `arrive`.
+  const slowly = async (page) => {
+    let arrive;
+    const arrived = new Promise((resolve) => { arrive = resolve; });
+    await page.route(/attachments/, async (route) => {
+      if (route.request().method() === 'PUT') await arrived;
+      await route.continue();
+    });
+    return arrive;
+  };
+  const file = (name) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('a file') });
+  const uploading = (name) => until(async () => (await filesOf(server))['Trip.md']?.includes(`Uploading ${name}`), `${name} on its way`);
+  const attached = (title, name) => until(async () => {
+    const files = await filesOf(server);
+    return files[`attachments/${name}`] !== undefined && files[`${title}.md`]?.includes(`[${name}](attachments/${name})`) && !files[`${title}.md`].includes('Uploading');
+  }, `${name} in ${title}`);
+
+  const small = await phone();
+  await writeNote(small, 'Trip', 'Tickets: ');
+  const sent = await slowly(small);
+  const [chooser] = await Promise.all([small.waitForEvent('filechooser'), small.getByRole('button', { name: 'Attach a photo or file' }).tap()]);
+  await chooser.setFiles(file('ticket.pdf'));
+  await uploading('ticket.pdf');
+  await small.getByRole('button', { name: 'Back' }).tap();
+  await small.locator('.phone-row', { hasText: 'Trip' }).waitFor();
+  sent();
+  await attached('Trip', 'ticket.pdf');
+
+  // A computer shows the next note in the same editor.
+  await writeNote(small, 'Other', 'Something else');
+  await until(async () => (await filesOf(server))['Other.md']?.includes('Something else'), 'the other note');
+  const big = await desktop();
+  await big.getByText('Trip', { exact: true }).first().click();
+  await editor(big).getByText('Tickets').waitFor();
+  const done = await slowly(big);
+  await big.locator('input[type=file]').first().setInputFiles(file('map.pdf'));
+  await uploading('map.pdf');
+  await big.getByText('Other', { exact: true }).first().click();
+  await editor(big).getByText('Something else').waitFor();
+  done();
+  await attached('Trip', 'map.pdf');
+  assert.ok(!(await filesOf(server))['Other.md'].includes('map.pdf'));
+  assert.deepEqual(errors, []);
+});

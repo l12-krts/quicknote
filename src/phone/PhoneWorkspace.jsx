@@ -236,7 +236,8 @@ export default function PhoneWorkspace({ vault, vaults, settings, update, app })
     activeId: () => latest.current.noteId,
     settings: () => latest.current.settings,
     actions: () => actionsRef.current,
-    attach: attach.open
+    attach: attach.open,
+    flush: flushPending
   }), [store]);
 
   // ---- Menus -----------------------------------------------------------------------

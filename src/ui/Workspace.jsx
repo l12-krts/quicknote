@@ -1107,7 +1107,8 @@ export default function Workspace({ vault, vaults, settings, update, app, platfo
     attach(view) {
       attachView.current = view;
       fileInputRef.current?.click();
-    }
+    },
+    flush: flushPending
   }), []);
 
   // ---- Global shortcuts -----------------------------------------------------------

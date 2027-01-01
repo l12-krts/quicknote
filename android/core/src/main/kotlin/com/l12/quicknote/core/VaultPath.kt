@@ -43,18 +43,39 @@ object VaultPath {
       (name.length == 4 && (name.startsWith("com") || name.startsWith("lpt")) && name[3] in '1'..'9')
   }
 
-  /** A name that is safe as one file or folder name on every system. */
-  fun safeSegment(value: String, fallback: String = "Untitled"): String {
+  // File systems and sync take names of up to 255 bytes: this leaves room for
+  // an extension and a number.
+  private const val MAX_NAME_CHARS = 120
+  private const val MAX_NAME_BYTES = 240
+
+  private val extension = Regex("(?<=.)\\.[A-Za-z0-9]{1,10}\\z", RegexOption.DOT_MATCHES_ALL)
+
+  /**
+   * A name that is safe as one file or folder name on every system.
+   * [reserved]: characters to leave free for what comes after it.
+   */
+  fun safeSegment(value: String, fallback: String = "Untitled", reserved: Int = 0): String {
     fun stripEdges(text: String) = text.trimmed().trimEnd('.', ' ')
     val cleaned = buildString {
       for (char in value) {
-        if (char == '/' || char == '\\') append('-') else if (char !in "<>:\"|?*" && char > '\u001F') append(char)
+        if (char == '/' || char == '\\') append('-') else if (char !in "<>:\"|?*" && char > '\u001F' && char !in '\u007F'..'\u009F') append(char)
       }
     }
-    val segment = stripEdges(stripEdges(cleaned).prefixCodePoints(120)).trimStart('.')
+    val segment = stripEdges(stripEdges(cleaned).prefixCodePoints(MAX_NAME_CHARS - reserved, MAX_NAME_BYTES - reserved)).trimStart('.')
     if (segment.isEmpty()) return fallback
     val stem = segment.substringBefore('.')
     return if (isReservedOnWindows(stem.trimmed())) stem + "_" + segment.drop(stem.length) else segment
+  }
+
+  /**
+   * The name a file gets as an attachment: one that syncs, with its extension
+   * whole. Sync passes over some names (Office's lock files "~$…", Thumbs.db).
+   */
+  fun attachmentName(name: String): String {
+    val ext = extension.find(name)?.value ?: ""
+    var safe = safeSegment(name.dropLast(ext.length), "attachment", ext.length) + ext
+    if (safe.endsWith(".qn-tmp", ignoreCase = true)) safe += "_"
+    return if (SyncPath.isExcluded(safe)) "_$safe" else safe
   }
 
   /** A folder someone typed, each part safe as a name. */

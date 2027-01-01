@@ -7,7 +7,7 @@ import { isolateHistory } from '@codemirror/commands';
 import { EditorView, keymap, showTooltip, ViewPlugin } from '@codemirror/view';
 import { completionStatus } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
-import { contextOf } from './context.js';
+import { contextOf, noteOf } from './context.js';
 import { ICONS } from './icons.js';
 import { livePreviewField } from './livePreview.js';
 import { tableControllerNear } from './table.js';
@@ -119,6 +119,7 @@ export async function attachFiles(view, files, pos = view.state.selection.main.h
   const ctx = contextOf(view);
   const list = [...files];
   if (!list.length) return;
+  const noteId = view.state.facet(noteOf);
   const items = list.map((file) => {
     uploadCounter += 1;
     const name = file.name || 'pasted-image.png';
@@ -140,18 +141,31 @@ export async function attachFiles(view, files, pos = view.state.selection.main.h
     } catch (error) {
       ctx.notify?.(`Couldn't attach “${item.name}”: ${error?.message || error}`, 'error');
     }
-    const text = view.state.doc.toString();
-    const at = text.indexOf(item.token);
-    if (at === -1) continue;
-    let to = at + item.token.length;
-    let from = at;
-    if (!replacement) {
-      // Drop the placeholder's line too.
-      if (text[to] === '\n') to += 1;
-      else if (from > 0 && text[from - 1] === '\n') from -= 1;
+    // The editor may be gone by now, or show another note: then the link goes
+    // into the note itself.
+    if (view.dom.isConnected && view.state.facet(noteOf) === noteId) {
+      const changes = uploadChange(view.state.doc.toString(), item.token, replacement);
+      if (changes) view.dispatch({ changes, userEvent: 'input.paste' });
+    } else {
+      ctx.changeNote?.(noteId, (text) => {
+        const change = uploadChange(text, item.token, replacement);
+        return change ? text.slice(0, change.from) + change.insert + text.slice(change.to) : text;
+      });
     }
-    view.dispatch({ changes: { from, to, insert: replacement }, userEvent: 'input.paste' });
   }
+}
+
+// What puts `link` where the placeholder `token` is in `text` ('' takes its line
+// out too); null when someone deleted it.
+function uploadChange(text, token, link) {
+  let from = text.indexOf(token);
+  if (from === -1) return null;
+  let to = from + token.length;
+  if (!link) {
+    if (text[to] === '\n') to += 1;
+    else if (from > 0 && text[from - 1] === '\n') from -= 1;
+  }
+  return { from, to, insert: link };
 }
 
 function insertUrl(view, url, kind) {
