@@ -12,11 +12,15 @@ final class Navigator {
   private var next: (() -> Void)?
   private var turn = 0
   private lazy var gate = TouchGate(navigator: self)
+  private lazy var edge = EdgeSwipe(navigator: self)
 
   fileprivate func attach(to controller: UINavigationController?) {
     guard let controller else { return }
     self.controller = controller
-    if let window = controller.view.window, gate.view !== window { window.addGestureRecognizer(gate) }
+    if let window = controller.view.window, gate.view !== window {
+      window.addGestureRecognizer(gate)
+      window.addGestureRecognizer(edge)
+    }
   }
 
   fileprivate enum Movement {
@@ -124,6 +128,53 @@ private final class TouchGate: UIGestureRecognizer, UIGestureRecognizerDelegate 
   private func goBack() {
     guard let navigator else { return }
     if navigator.movement == nil { navigator.back() } else { navigator.afterMovement { [weak navigator] in navigator?.back() } }
+  }
+}
+
+/// A swipe from the edge always goes back. The system's own follows the finger,
+/// but it gives way when something in the screen wants the touch, as a text being
+/// written does. This one only steps in when nothing has moved by the end.
+private final class EdgeSwipe: UIScreenEdgePanGestureRecognizer, UIGestureRecognizerDelegate {
+  private weak var navigator: Navigator?
+  private weak var screen: UIViewController?
+  private var isTaken = false
+
+  init(navigator: Navigator) {
+    self.navigator = navigator
+    super.init(target: nil, action: nil)
+    addTarget(self, action: #selector(swiped))
+    edges = Self.isMirrored ? .right : .left
+    cancelsTouchesInView = false
+    delegate = self
+  }
+
+  private static var isMirrored: Bool { UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft }
+
+  func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+    guard let navigator, let controller = navigator.controller else { return false }
+    return controller.viewControllers.count > 1 && controller.presentedViewController == nil && navigator.movement == nil
+  }
+
+  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+  @objc private func swiped() {
+    guard let navigator, let controller = navigator.controller else { return }
+    if state == .began {
+      isTaken = false
+      screen = controller.topViewController
+    }
+    if navigator.movement != nil { isTaken = true }
+    guard state == .ended, !isTaken else { return }
+    let side: CGFloat = Self.isMirrored ? -1 : 1
+    let (way, speed) = (translation(in: view).x * side, velocity(in: view).x * side)
+    guard speed > -100, way > 90 || way > 30 && speed > 400 else { return }
+    // The system's may still be about to start with the same last touch.
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(60))
+      guard let screen = self?.screen, navigator.movement == nil, controller.topViewController === screen else { return }
+      log.notice("Edge swipe: the system left it to us")
+      navigator.back()
+    }
   }
 }
 

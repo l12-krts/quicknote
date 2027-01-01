@@ -6,10 +6,11 @@ import UIKit
 struct HomeView: View {
   @Environment(AppModel.self) private var app
   @Environment(\.look) private var look
-  @Environment(\.zoomSpace) private var zoom
   @State private var search = ""
   @State private var results: [NoteSearch.Result]?
 
+  /// The compose button alone at the end of the bar.
+  private var hasComposeButton: Bool { app.preferences.homeBar == [.newNote] }
   private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
   var body: some View {
@@ -29,6 +30,7 @@ struct HomeView: View {
     }
     .cardList(look)
     .overlay(alignment: .top) { BarCover() }
+    .overlay { if hasComposeButton { ComposeSource(id: "compose") } }
     .background { NavigationReader(navigator: app.navigator).accessibilityHidden(true) }
     .animation(look.spring, value: app.store?.version)
     .animation(look.spring, value: app.preferences.list)
@@ -42,6 +44,8 @@ struct HomeView: View {
       await app.store?.refresh()
     }
     .searchable(text: $search, prompt: "Search")
+    // The bar at the top would go, and the list jump up into its place.
+    .searchPresentationToolbarBehavior(.avoidHidingContent)
     .navigationTitle(app.vaultName)
     .toolbar(removing: .title)
     .navigationBarTitleDisplayMode(.inline)
@@ -61,9 +65,8 @@ struct HomeView: View {
       }
       DefaultToolbarItem(kind: .search, placement: .bottomBar)
       ToolbarSpacer(.flexible, placement: .bottomBar)
-      if app.preferences.homeBar == [.newNote], let zoom {
+      if hasComposeButton {
         ToolbarItem(placement: .bottomBar) { HomeActionButton(action: .newNote, source: "compose") }
-          .matchedTransitionSource(id: "compose", in: zoom)
       } else {
         ToolbarItemGroup(placement: .bottomBar) {
           ForEach(app.preferences.homeBar) { HomeActionButton(action: $0) }
@@ -83,6 +86,28 @@ struct HomeView: View {
       try? await Task.sleep(for: .milliseconds(150))
       if !Task.isCancelled { await app.store?.updateIndex() }
     }
+  }
+}
+
+/// Where a new note grows out of: right behind the compose button. The button
+/// itself leaves with its bar halfway through, and the zoom would stop there.
+struct ComposeSource: View {
+  let id: String
+  @Environment(\.zoomSpace) private var zoom
+
+  var body: some View {
+    Color.clear
+      .overlay(alignment: .bottomTrailing) {
+        if let zoom {
+          Color.clear
+            .frame(width: 48, height: 48)
+            .matchedTransitionSource(id: id, in: zoom) { $0.clipShape(.rect(cornerRadius: 24)) }
+            .padding(28)
+        }
+      }
+      .ignoresSafeArea()
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }
 

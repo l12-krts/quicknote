@@ -73,11 +73,7 @@ struct NoteRow: View {
     }
     .buttonStyle(CardRowStyle(place: place))
     .zoomSource(source, in: zoom)
-    .contextMenu {
-      NoteMenu(note: note)
-    } preview: {
-      NotePreview(note: note).environment(app).environment(\.look, look)
-    }
+    .heldNote(note, source: source)
     .swipeActions(edge: .leading, allowsFullSwipe: true) { SwipeButtons(note: note, actions: list.leadingSwipe) }
     .swipeActions(edge: .trailing, allowsFullSwipe: true) { SwipeButtons(note: note, actions: list.trailingSwipe) }
     .bareRow()
@@ -195,7 +191,7 @@ struct NoteCard: View {
       .frame(maxWidth: .infinity)
     }
     .buttonStyle(PressedStyle())
-    .contextMenu { NoteMenu(note: note) }
+    .heldNote(note, source: source)
     .accessibilityIdentifier("note-\(note.title)")
   }
 }
@@ -226,40 +222,5 @@ private struct SwipeButtons: View {
       }
       .tint(action.tint)
     }
-  }
-}
-
-/// The menu on a long press.
-struct NoteMenu: View {
-  let note: Note
-  @Environment(AppModel.self) private var app
-
-  var body: some View {
-    ForEach(Preferences.NoteAction.forRows.filter { $0 != .delete }) { button($0) }
-    Divider()
-    button(.delete)
-  }
-
-  private func button(_ action: Preferences.NoteAction) -> some View {
-    Button(action.title(for: note), systemImage: action.symbol(for: note), role: action == .delete ? .destructive : nil) {
-      app.perform(action, on: note) { app.prompt = .renameNote($0) }
-    }
-  }
-}
-
-/// The top of a note, while its row is held.
-private struct NotePreview: View {
-  let note: Note
-  @Environment(\.look) private var look
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text(note.title).font(look.font(.title2, .bold))
-      MarkdownView(text: String(note.content.prefix(1500)), note: note)
-      Spacer(minLength: 0)
-    }
-    .padding(22)
-    .frame(width: 330, height: 420, alignment: .topLeading)
-    .background(look.page)
   }
 }

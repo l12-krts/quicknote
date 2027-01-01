@@ -4,16 +4,16 @@ import UIKit
 
 /// What rows, swipes and menus do with a note.
 extension AppModel {
-  func open(_ id: String, from source: String? = nil) {
-    go(.note(id: id, source: source))
+  func open(_ id: String, from source: String? = nil, isAnimated: Bool = true) {
+    go(.note(id: id, source: source), isAnimated: isAnimated)
   }
 
-  func go(_ route: Route) {
-    navigator.whenStill { [self] in push(route) }
+  func go(_ route: Route, isAnimated: Bool = true) {
+    navigator.whenStill { [self] in push(route, isAnimated: isAnimated) }
   }
 
-  private func push(_ route: Route) {
-    if preferences.reducesMotion || UIAccessibility.isReduceMotionEnabled {
+  private func push(_ route: Route, isAnimated: Bool = true) {
+    if !isAnimated || preferences.reducesMotion || UIAccessibility.isReduceMotionEnabled {
       var transaction = Transaction()
       transaction.disablesAnimations = true
       withTransaction(transaction) { path.append(route) }
