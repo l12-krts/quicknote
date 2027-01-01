@@ -9,7 +9,7 @@ final class GraphView: UIView {
   var hasHaptics = true
 
   private var layout = GraphLayout()
-  private var center: String?
+  private var mainNote: String?
   private var look = Look.standard
   private let scroll = UIScrollView()
   private let world = UIView()
@@ -85,7 +85,7 @@ final class GraphView: UIView {
   func show(_ notes: [Note], links: [String: Set<String>], around center: String?) async {
     var next = layout
     let isFirst = next.nodes.isEmpty
-    self.center = center
+    mainNote = center
     guard next.show(notes.map { ($0.id, $0.title) }, links: links, around: center) else {
       layout = next
       dots.forEach { $0.forgetName() }
@@ -203,7 +203,7 @@ final class GraphView: UIView {
       dots.forEach { $0.layer.removeFromSuperlayer() }
       dots = layout.nodes.map { node in
         let dot = Dot()
-        let isCenter = node.id == center
+        let isCenter = node.id == mainNote
         dot.radius = 4 + min(10, CGFloat(node.links).squareRoot() * 2.2)
         let color = isCenter || node.links > 0 ? look.uiColor(.accent).withAlphaComponent(isCenter ? 1 : 0.8) : look.uiColor(.muted)
         dot.circle.bounds = CGRect(x: 0, y: 0, width: dot.radius * 2, height: dot.radius * 2)
@@ -260,7 +260,7 @@ final class GraphView: UIView {
     let shown = CGRect(origin: scroll.contentOffset, size: bounds.size).insetBy(dx: -120, dy: -60)
     still {
       for (dot, node) in zip(dots, layout.nodes) {
-        let strength = node.id == center ? 1 : strength
+        let strength = node.id == mainNote ? 1 : strength
         let isShown = strength > 0 && shown.contains(dot.layer.position.applying(CGAffineTransform(scaleX: zoom, y: zoom)))
         guard isShown else {
           dot.forgetName()
@@ -407,7 +407,7 @@ final class GraphView: UIView {
 private final class GraphNodeElement: UIAccessibilityElement {
   var activate: () -> Void = {}
 
-  init() { super.init(accessibilityContainer: NSNull()) }
+  override init() { super.init(accessibilityContainer: NSNull()) }
 
   override func accessibilityActivate() -> Bool {
     activate()
