@@ -143,6 +143,135 @@ final class QuicknoteUITests: XCTestCase {
     shoot("07c Under a table, edited")
   }
 
+  // MARK: Scrolling
+
+  /// Blocks keep their place in the text and their size wherever the note is
+  /// scrolled to: also halfway under the bars, and after a fling.
+  func testBlocksStayWhileScrolling() {
+    openEveryBlock()
+    scrollThrough(from: 0.3, to: 0.72)
+  }
+
+  /// The same over the keyboard, which covers more of the blocks.
+  func testBlocksStayWhileWriting() {
+    openEveryBlock()
+    element("note-title").tap()
+    wait(app.keyboards.firstMatch)
+    settle()
+    scrollThrough(from: 0.2, to: 0.45)
+    XCTAssert(app.keyboards.firstMatch.exists, "The keyboard went away, so this didn’t test what it’s for")
+  }
+
+  private func openEveryBlock() {
+    app.launchArguments.append("-blocks")
+    launch()
+    note("Every block").tap()
+    wait(text)
+    settle(1.5)
+  }
+
+  /// Where everything in the note is, from the title down. All in one look: one
+  /// after the other, they'd be of different moments.
+  private func places() -> (parts: [String: CGRect], title: CGFloat)? {
+    func find(_ id: String, in part: any XCUIElementSnapshot) -> (any XCUIElementSnapshot)? {
+      if part.identifier == id { return part }
+      for child in part.children { if let found = find(id, in: child) { return found } }
+      return nil
+    }
+    guard let screen = try? app.snapshot(), let text = find("note-text", in: screen), let title = find("note-title", in: text)?.frame else { return nil }
+    var parts: [String: CGRect] = [:]
+    var twice: Set<String> = []
+    func collect(_ part: any XCUIElementSnapshot) {
+      let name = part.identifier.isEmpty ? part.label : part.identifier
+      if !name.isEmpty, !name.contains("scroll bar"), part.identifier != "note-title" {
+        let key = "\(part.elementType.rawValue) \(name.prefix(60))"
+        if parts[key] != nil { twice.insert(key) }
+        parts[key] = part.frame.offsetBy(dx: -title.minX, dy: -title.minY)
+      }
+      part.children.forEach(collect)
+    }
+    text.children.forEach(collect)
+    // Two of a name can't be told apart.
+    return (parts.filter { !twice.contains($0.key) }, title.minY)
+  }
+
+  /// Down the note and up again in small steps, then in flings. `from` and `to`:
+  /// the part of the screen's height the finger has.
+  private func scrollThrough(from high: Double, to low: Double) {
+    var first: [String: CGRect] = [:]
+    var worst: [String: (off: CGFloat, text: String)] = [:]
+    var looks: [String: Int] = [:]
+    @discardableResult
+    func check(_ when: String) -> CGFloat? {
+      guard let now = places() else {
+        XCTFail("The note or its title wasn’t there, \(when)")
+        return nil
+      }
+      for (name, frame) in now.parts {
+        looks[name, default: 0] += 1
+        guard let before = first[name] else {
+          first[name] = frame
+          continue
+        }
+        let off = [frame.minX - before.minX, frame.minY - before.minY, frame.width - before.width, frame.height - before.height]
+        let most = off.map(abs).max() ?? 0
+        // Frames come rounded to the screen's pixels.
+        if most > 0.7, most > worst[name]?.off ?? 0 {
+          worst[name] = (most, "moved by \(off[0]), \(off[1]) and grew by \(off[2]), \(off[3]) at \(now.title), \(when)")
+        }
+      }
+      return now.title
+    }
+    // Beside the blocks: in them a drag may be theirs.
+    func drag(_ distance: CGFloat) {
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: distance > 0 ? low : high))
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)), withVelocity: 500, thenHoldForDuration: 0.2)
+      settle(0.3)
+    }
+    /// Until the note doesn't go any further.
+    func go(_ distance: CGFloat, _ when: String) {
+      guard var at = check(when) else { return }
+      for step in 1...60 {
+        drag(distance)
+        guard let now = check("\(when), step \(step)") else { return }
+        if abs(now - at) < 2 {
+          print("SCROLL \(when): \(step) steps, title at \(now)")
+          XCTAssertGreaterThan(step, 8, "The note didn’t scroll, \(when)")
+          return
+        }
+        if step.isMultiple(of: 6) { shoot("Scroll, \(when), \(step)") }
+        at = now
+      }
+      XCTFail("The note has no end, \(when)")
+    }
+    // Not the same steps, so that blocks stop at other places on the way up.
+    go(130, "down")
+    shoot("Scroll, the end")
+    go(-117, "up")
+    shoot("Scroll, back at the top")
+    for _ in 0..<3 {
+      text.swipeUp(velocity: .fast)
+      settle(1)
+      check("flung down")
+    }
+    for _ in 0..<4 {
+      text.swipeDown(velocity: .fast)
+      settle(1)
+      check("flung up")
+    }
+
+    for (name, frame) in first.sorted(by: { $0.value.minY < $1.value.minY }) { print("SCROLL \(looks[name] ?? 0)x \(name): \(frame)") }
+    for (name, problem) in worst.sorted(by: { $0.value.off > $1.value.off }) { XCTFail("SCROLL “\(name)” \(problem.text)") }
+    let expected = [
+      "Image, Ridge", "cell-A1", "cell-D4", "sin(x)", "Graph of", "Pie chart", "Image, Valley", "Image, Small", "Hut dinner", "Plan", "Gone", "Far away", "Tap to load", "What is the period",
+    ]
+    for part in expected { XCTAssert(looks.contains { $0.key.contains(part) && $0.value > 2 }, "“\(part)” wasn’t seen") }
+    for (name, shape) in [("Image, Ridge", 900.0 / 500), ("Image, Small", 900.0 / 500), ("Image, Valley", 900.0 / 1500)] {
+      guard let frame = first.first(where: { $0.key.contains(name) })?.value else { continue }
+      XCTAssertEqual(frame.width / frame.height, shape, accuracy: 0.03, "\(name) doesn’t have its picture’s shape")
+    }
+  }
+
   func testWriting() {
     launch()
     element("newNote").tap()

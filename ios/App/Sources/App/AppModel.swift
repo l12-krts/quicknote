@@ -72,7 +72,7 @@ final class AppModel {
       try? manager.removeItem(at: folder)
       documents = folder.appendingPathComponent("vaults", isDirectory: true)
       support = folder.appendingPathComponent("support", isDirectory: true)
-      DemoVault.write(to: documents)
+      DemoVault.write(to: documents, hasBlocks: arguments.contains("-blocks"))
     }
     return AppModel(vaults: documents, support: support, isDemo: isDemo)
   }

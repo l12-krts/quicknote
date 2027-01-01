@@ -3,12 +3,13 @@ import OSLog
 import QuicknoteKit
 import UIKit
 
-/// The notes behind the screenshots and the interface tests (`-demo`).
+/// The notes behind the screenshots and the interface tests (`-demo`, and with
+/// `-blocks` also a note of everything a note can show).
 enum DemoVault {
-  static func write(to root: URL) {
+  static func write(to root: URL, hasBlocks: Bool = false) {
     let vault = VaultFolder(root: root.appendingPathComponent("Notes", isDirectory: true))
     let day: TimeInterval = 86_400
-    for (index, note) in notes.enumerated() {
+    for (index, note) in (notes + (hasBlocks ? [everyBlock] : [])).enumerated() {
       let when = Date(timeIntervalSinceNow: -note.daysAgo * day - Double(index) * 60)
       let meta = NoteMeta(id: "demo-\(index)", createdAt: Stamp.text(when), updatedAt: Stamp.text(when), pinned: note.isPinned)
       do {
@@ -20,6 +21,10 @@ enum DemoVault {
       }
     }
     if let picture = picture().pngData() { _ = try? vault.write("attachments/ridge.png", picture) }
+    if hasBlocks {
+      if let picture = picture(CGSize(width: 900, height: 1500)).pngData() { _ = try? vault.write("attachments/valley.png", picture) }
+      _ = try? vault.write("attachments/plan.txt", Data("Up, and down again.\n".utf8))
+    }
     try? vault.createFolder("Recipes")
     try? FileManager.default.createDirectory(at: root.appendingPathComponent("Work", isDirectory: true), withIntermediateDirectories: true)
   }
@@ -150,8 +155,91 @@ enum DemoVault {
     Entry(path: "Guitar.md", daysAgo: 130, text: "Fingerpicking, twenty minutes a day. Slowly, then a little less slowly.\n"),
   ]
 
-  private static func picture() -> UIImage {
-    let size = CGSize(width: 900, height: 500)
+  /// Every kind of line and block, with text between them. What the tests look
+  /// for has a name of its own.
+  private static let everyBlock = Entry(
+    path: "Every block.md", daysAgo: 0, isPinned: true,
+    text: #"""
+      ---
+      place: the hills
+      ---
+      The front matter is above, and a picture comes next.
+
+      ![Ridge](attachments/ridge.png)
+
+      ## Lists
+      - A bullet
+        - One inside
+      1. First
+      2. Second
+      - [x] Something done
+
+      | Item | Price | Count | Total |
+      | --- | ---: | ---: | ---: |
+      | Coffee | 3.5 | 4 | =B2*C2 |
+      | Bread | 4 | 2 | =B3*C3 |
+      | **Sum** | | | =SUM(D2:D3) |
+
+      A wave is $y = A \sin(kx - \omega t)$, and two of them add up. This goes on for long enough to take more than one row.
+
+      $$
+      \int_0^{\pi} \sin(x)\,dx = 2
+      $$
+
+      > Less, but better.
+
+      ```qn-graph
+      sin(x)
+      sin(x) + sin(2*x)/2
+      ```
+
+      > [!tip] Leave early
+      > The car park is full by eight.
+
+      ```qn-pie
+      Rent: 900
+      Food: 214
+      Trips: 95
+      ```
+
+      ### Files
+      ![Valley](attachments/valley.png)
+
+      Between a tall picture and a small one.
+
+      ![Small|160](attachments/ridge.png)
+
+      [[Hut dinner]] comes after this.
+
+      ![[Hut dinner]]
+
+      ![Plan](attachments/plan.txt)
+
+      ![Gone](attachments/gone.pdf)
+
+      ![Far away](https://example.com/far.png)
+
+      ---
+
+      ```qn-embed
+      https://example.com
+      ```
+
+      ```swift
+      let seats = people.count + 2
+      print("Bring \(seats) chairs")
+      ```
+
+      ```qn-spoiler What is the period?
+      Half of $2\pi$, so $\pi$.
+      ```
+
+      - [ ] Something to do
+
+      The last line, with **bold** and `code`.
+      """#)
+
+  private static func picture(_ size: CGSize = CGSize(width: 900, height: 500)) -> UIImage {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     return UIGraphicsImageRenderer(size: size, format: format).image { context in
