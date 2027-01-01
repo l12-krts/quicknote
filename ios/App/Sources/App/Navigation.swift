@@ -145,9 +145,10 @@ private final class TouchGate: UIGestureRecognizer, UIGestureRecognizerDelegate 
 }
 
 /// A swipe from the edge always goes back. The system's own follows the finger,
-/// but now and then it doesn't begin, or gives up halfway. This one only looks
-/// on, so that it can't be what stops the system's, and steps in when the screen
-/// is still there after a swipe that should have closed it.
+/// but now and then it doesn't begin, and it drops one that slows down before
+/// the finger lifts, however far it came. This one only looks on, so that it
+/// can't be what stops the system's, and steps in when the screen is still
+/// there after a swipe that should have closed it.
 private final class EdgeSwipe: UIGestureRecognizer {
   private weak var navigator: Navigator?
   private weak var screen: UIViewController?

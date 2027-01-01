@@ -313,7 +313,9 @@ final class QuicknoteUITests: XCTestCase {
   /// Recorded by the build, which makes pictures of the moments marked here.
   func testMotion() {
     launch()
-    settle(1.5)
+    // While the app stands still, as it does right after a start in a simulator
+    // that's being filmed, a tap passes for a long press.
+    settle(4)
     func mark(_ name: String) { print("MARK \(name) \(Date().timeIntervalSince1970)") }
     let row = note("Weekend in the hills")
     mark("open")
