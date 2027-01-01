@@ -59,6 +59,18 @@ final class Navigator {
     }
   }
 
+  /// Closes a screen that was swiped away, if it's still there.
+  fileprivate func finish(swipeOn screen: UIViewController, wasFollowed: Bool) {
+    guard movement == nil else {
+      return afterMovement { [weak self, weak screen] in
+        if let self, let screen, movement == nil { finish(swipeOn: screen, wasFollowed: wasFollowed) }
+      }
+    }
+    guard controller?.topViewController === screen else { return }
+    log.notice("Edge swipe: the system \(wasFollowed ? "gave up on it" : "left it to us", privacy: .public)")
+    back()
+  }
+
   private func run(_ mine: Int) {
     guard mine == turn, let step = next else { return }
     next = nil
@@ -200,12 +212,8 @@ private final class EdgeSwipe: UIGestureRecognizer {
     Task { [weak navigator, weak screen, isFollowed] in
       // The system's may still be about to start with the same last touch.
       try? await Task.sleep(for: .milliseconds(60))
-      func step() {
-        guard let navigator, let screen, navigator.movement == nil, navigator.controller?.topViewController === screen else { return }
-        log.notice("Edge swipe: the system \(isFollowed ? "gave up on it" : "left it to us", privacy: .public)")
-        navigator.back()
-      }
-      if navigator?.movement == nil { step() } else { navigator?.afterMovement(step) }
+      guard let navigator, let screen else { return }
+      navigator.finish(swipeOn: screen, wasFollowed: isFollowed)
     }
   }
 }
